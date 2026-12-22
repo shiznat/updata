@@ -17,6 +17,7 @@ class Job:
         self.finished: float | None = None
         self.rc: int | None = None
         self.reboot_required = False
+        self.verified: bool | None = None  # None = not assessed
         self.log: list[dict] = []
         self._lock = threading.Lock()
 
@@ -37,6 +38,7 @@ class Job:
             "finished": self.finished,
             "rc": self.rc,
             "reboot_required": self.reboot_required,
+            "verified": self.verified,
             "log": log,
         }
 

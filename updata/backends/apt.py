@@ -77,3 +77,15 @@ class AptBackend(Backend):
                 job.line(f"REBOOT REQUIRED: {out.strip()}")
         except Exception:  # noqa: BLE001
             pass
+
+    def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
+        """Confirm upgraded packages actually left the upgradable list."""
+        rem_names = {i.name for i in remaining}
+        if names:
+            stragglers = [n for n in names if n in rem_names]
+            if stragglers:
+                return (False, f"still upgradable after upgrade: {', '.join(stragglers)}")
+            return (True, f"{len(names)}/{len(names)} package(s) no longer upgradable")
+        if remaining:
+            return (False, f"{len(remaining)} item(s) still pending after dist-upgrade")
+        return (True, "nothing pending after dist-upgrade")

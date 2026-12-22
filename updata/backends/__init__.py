@@ -53,6 +53,14 @@ class Backend:
         """Apply updates. Sets job.rc, streams output via job.line()."""
         raise NotImplementedError
 
+    def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
+        """Post-upgrade verification against the refreshed listing.
+
+        `remaining` is the list of items still pending after the upgrade.
+        Returns (ok, detail) for the job log.
+        """
+        return (True, "no verification for this backend")
+
 
 def get_backend(host) -> Backend:
     t = (getattr(host, "type", None) or "apt").lower()

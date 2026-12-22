@@ -17,6 +17,11 @@ APT_UPDATE = "apt-get update"
 LIST_CMD = "apt list --upgradable 2>/dev/null"
 REBOOT_CHECK = "cat /var/run/reboot-required 2>/dev/null || true"
 REBOOT_PKGS = "cat /var/run/reboot-required.pkgs 2>/dev/null || true"
+# changes on every boot — used to prove a reboot actually happened
+BOOT_ID_CMD = (
+    "cat /proc/sys/kernel/random/boot_id 2>/dev/null "
+    "|| awk '/^btime/ {print $2}' /proc/stat"
+)
 
 _DPFOPTS = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 

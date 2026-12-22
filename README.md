@@ -31,6 +31,11 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 - **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
   per-host install guide (incl. the QNAP authorized_keys location), copy
   button, and a per-host *Test SSH* connection check
+- **Verification** — after an upgrade the listing is re-read to confirm the
+  packages actually left it; reboots are proven via the kernel boot id
+  (`/proc/sys/kernel/random/boot_id` — changed means it really rebooted) and
+  the reboot-required flag must clear; job pages carry a ✓/⚠ verified badge
+  and history records the result
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping

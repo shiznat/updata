@@ -4,6 +4,12 @@
 {% block content %}
 <h1 class="mono">{{ job.kind }} <span class="dim">#{{ job.id }}</span></h1>
 <div class="dim mono">{{ job.host }} · {{ job.status }} · rc={{ job.rc if job.rc is not none else '—' }}</div>
+{% if job.verified is not none %}
+<div style="margin-top:8px">
+  {% if job.verified %}<span class="pill pill-ok" title="updates applied and/or reboot proven">✓ verified</span>
+  {% else %}<span class="pill pill-reboot" title="verification failed or skipped">⚠ unverified</span>{% endif %}
+</div>
+{% endif %}
 {% if job.reboot_required %}<div class="stat sec" style="margin-top:8px">⚠ reboot required</div>{% endif %}
 <pre class="joblog tall" id="joblog"></pre>
 <script>

@@ -72,10 +72,17 @@ APT_RESPONSES = [
 
 
 class FakeSSH:
-    """Drop-in for SSHHost backed by canned command outputs."""
+    """Drop-in for SSHHost backed by canned command outputs.
+
+    Class-level state (rebooted/upgraded/dist_done) simulates persistence
+    across the fresh SSHHost instances each job creates.
+    """
 
     delay = 0.0
     waited = False
+    rebooted: set = set()   # host names rebooted so far
+    upgraded: dict = {}     # host name -> set of upgraded package names
+    dist_done: set = set()  # host names that ran dist-upgrade
 
     def __init__(self, host):
         self.host = host
@@ -84,15 +91,41 @@ class FakeSSH:
         else:
             self.responses = APT_RESPONSES
 
+    def _filtered_list(self):
+        gone = FakeSSH.upgraded.get(self.host.name, set())
+        keep = []
+        for ln in SAMPLE_APT_LIST.splitlines():
+            if ln.startswith("Listing..."):
+                keep.append(ln)
+                continue
+            if self.host.name in FakeSSH.dist_done or ln.split("/")[0] in gone:
+                continue
+            keep.append(ln)
+        return "\n".join(keep) + "\n"
+
     def _match(self, cmd):
+        name = self.host.name
         if cmd.strip() == "reboot":
+            FakeSSH.rebooted.add(name)
             return (0, "Broadcast message from root...\n", "")
+        if "random/boot_id" in cmd:
+            b = "bootid-after-222" if name in FakeSSH.rebooted else "bootid-before-111"
+            return (0, b + "\n", "")
         for needle, resp in self.responses:
             if needle in cmd:
+                if needle == apt.LIST_CMD:
+                    return (0, self._filtered_list(), "")
+                if needle == apt.REBOOT_CHECK and name in FakeSSH.rebooted:
+                    return (0, "", "")  # reboot cleared the flag
                 return resp
         if cmd.startswith("apt-get update"):
             return (0, "Hit:1 http://archive.ubuntu.com jammy InRelease\n", "")
-        if "--only-upgrade" in cmd or "dist-upgrade" in cmd:
+        if "--only-upgrade" in cmd:
+            FakeSSH.upgraded.setdefault(name, set()).update(
+                cmd.split("install")[-1].split())
+            return (0, "Reading package lists... Done\n", "")
+        if "dist-upgrade" in cmd:
+            FakeSSH.dist_done.add(name)
             return (0, "Reading package lists... Done\n", "")
         return (0, "", "")
 
@@ -217,8 +250,8 @@ def test_history():
     os.unlink(tmp.name)  # History creates it fresh
     h = History(tmp.name)
     h.record("hx", "upgrade", packages=["bash", "acl"], rc=0,
-             reboot_required=True, remaining=3)
-    h.record("hx", "reboot", reason="manual")
+             reboot_required=True, remaining=3, verified=True)
+    h.record("hx", "reboot", reason="manual", verified=True)
     h.record("hx", "check", count=5, reboot_required=True)
     rows = h.recent("hx")
     check("history count", len(rows) == 3, str(len(rows)))
@@ -226,10 +259,12 @@ def test_history():
     up = next(r for r in rows if r["kind"] == "upgrade")
     check("upgrade summary",
           "bash, acl" in up["summary"] and "rc=0" in up["summary"]
-          and "reboot required" in up["summary"] and "3 remaining" in up["summary"],
+          and "reboot required" in up["summary"] and "3 remaining" in up["summary"]
+          and "verified" in up["summary"],
           up["summary"])
     rb = next(r for r in rows if r["kind"] == "reboot")
-    check("reboot summary", "manual" in rb["summary"], rb["summary"])
+    check("reboot summary", "manual" in rb["summary"] and "verified" in rb["summary"],
+          rb["summary"])
     check("check summary", "5 update item(s)" in rows[0]["summary"]
           and "reboot pending" in rows[0]["summary"], rows[0]["summary"])
     check("host filter", h.recent("other") == [])
@@ -277,6 +312,27 @@ def test_keys():
     shutil.rmtree(tmpdir2, ignore_errors=True)
 
 
+def test_verify():
+    print("post-upgrade verify:")
+    from updata.backends import UpdateItem, get_backend
+
+    host = Host(name="v", host="10.0.0.1")
+    b = get_backend(host)
+    rem = [UpdateItem(name="bash", old_version="1", new_version="2", origin="x")]
+    ok, detail = b.verify(FakeJob(), ["bash"], rem)
+    check("straggler detected", not ok and "bash" in detail, detail)
+    ok, detail = b.verify(FakeJob(), ["bash", "acl"], [])
+    check("clean verify", ok and "2/2" in detail, detail)
+    ok, detail = b.verify(FakeJob(), [], rem)
+    check("all: remaining reported", not ok and "1 item(s)" in detail, detail)
+    ok, detail = b.verify(FakeJob(), [], [])
+    check("all: clean", ok, detail)
+    qh = Host(name="q", host="10.0.0.2", type="qnap")
+    qb = get_backend(qh)
+    ok, detail = qb.verify(FakeJob(), ["QTS firmware"], [])
+    check("qnap deferred to reboot", ok and "reboot" in detail.lower(), detail)
+
+
 def test_app():
     print("app flow:")
     import os
@@ -307,6 +363,9 @@ def test_app():
     os.environ["UPDATA_KEYS"] = keysdir
 
     ssh_mod.SSHHost = FakeSSH
+    FakeSSH.rebooted.clear()
+    FakeSSH.upgraded.clear()
+    FakeSSH.dist_done.clear()
     import updata.app as app_mod
 
     orig_init = FakeSSH.__init__
@@ -388,6 +447,13 @@ def test_app():
     check("upgrade done", job["status"] == "done", job["status"])
     check("upgrade rc 0", job["rc"] == 0)
     check("reboot flagged", job["reboot_required"] is True)
+    check("post-update remaining",
+          any("post-update: 3 item(s)" in l["text"] for l in job["log"]),
+          str([l["text"] for l in job["log"]]))
+    check("upgrade verified", job["verified"] is True, str(job["verified"]))
+    check("verify log", any("no longer upgradable" in l["text"] for l in job["log"]))
+    r = client.get(f"/job/{uid}")
+    check("job page verified badge", "✓ verified" in r.get_data(as_text=True))
 
     # history panel on host page
     r = client.get("/h/fake")
@@ -409,7 +475,10 @@ def test_app():
     check("reboot done", job["status"] == "done", job["status"])
     texts = [l["text"] for l in job["log"]]
     check("reboot waited", any("back online" in t for t in texts))
-    check("reboot rechecked", any("still reboot-required" in t for t in texts))
+    check("boot id verified", any("boot id changed" in t for t in texts), str(texts))
+    check("flag cleared", any("reboot-required flag cleared" in t for t in texts), str(texts))
+    check("post-reboot refresh", any("post-reboot: 3 item(s)" in t for t in texts), str(texts))
+    check("reboot job verified", job["verified"] is True, str(job["verified"]))
 
     # reboot recorded in history
     r = client.get("/h/fake")
@@ -449,6 +518,7 @@ def test_app():
 
     r = client.get(f"/job/{quid}")
     check("job page 200", r.status_code == 200)
+    check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
 
     Path(tmp.name).unlink()
     Path(db.name).unlink()
@@ -588,6 +658,7 @@ test_cmds()
 test_qnap_backend()
 test_history()
 test_keys()
+test_verify()
 test_app()
 test_hosts()
 

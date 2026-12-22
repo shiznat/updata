@@ -188,3 +188,8 @@ class QnapBackend(Backend):
                 "flash complete — the NAS needs a reboot "
                 "(run `reboot` over SSH, or use the reboot button once it lands)"
             )
+
+    def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
+        # Firmware only takes effect after the reboot; the reboot job's
+        # post-reboot check re-reads the version from getcfg.
+        return (True, "firmware verification deferred until reboot")

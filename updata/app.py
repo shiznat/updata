@@ -123,7 +123,7 @@ def create_app() -> Flask:
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
         backend.upgrade(job, job.packages)
-        # refresh listing
+        # refresh listing + verify the updates actually applied
         result = None
         try:
             result = backend.check(job)
@@ -131,16 +131,33 @@ def create_app() -> Flask:
             job.line(f"post-update: {len(result.items)} item(s) remaining")
         except Exception as exc:  # noqa: BLE001
             job.line(f"post-update refresh failed: {exc}")
+        if job.rc == 0 and result is not None:
+            ok, detail = backend.verify(job, job.packages, result.items)
+            job.verified = ok
+            job.line(f"VERIFY: {detail}")
+        elif job.rc == 0:
+            job.line("VERIFY skipped: post-update refresh failed")
+        else:
+            job.line(f"VERIFY skipped: upgrade exited {job.rc}")
         hist.record(job.host, "upgrade",
                     packages=job.packages or "all",
                     rc=job.rc,
                     reboot_required=job.reboot_required,
-                    remaining=len(result.items) if result else None)
+                    remaining=len(result.items) if result else None,
+                    verified=job.verified)
 
     def job_reboot(job) -> None:
         host = job.host_obj
         h = ssh.SSHHost(host)
-        hist.record(host.name, "reboot", reason="manual")
+        backend = get_backend(host)
+        # boot id before, so we can prove the reboot actually happened
+        boot_before = None
+        try:
+            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15)
+            if rc == 0 and out.strip():
+                boot_before = out.strip()
+        except Exception:  # noqa: BLE001
+            pass
         job.line(f"issuing reboot on {host.name}")
         try:
             rc = h.stream("reboot", job.line)
@@ -148,19 +165,54 @@ def create_app() -> Flask:
         except Exception as exc:  # noqa: BLE001
             job.line(f"connection closed ({type(exc).__name__}) — expected during reboot")
         job.line("waiting for host to come back (up to 15 min)")
-        if h.wait_online(timeout=900, interval=20):
-            job.line("host is back online")
+        if not h.wait_online(timeout=900, interval=20):
+            job.line("host did not come back within 15 minutes — check it manually")
+            job.verified = False
+            job.rc = 1
+            hist.record(host.name, "reboot", reason="manual", verified=False)
+            return
+        job.line("host is back online")
+        verified = True
+        # 1. did it actually reboot?
+        boot_after = None
+        try:
+            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15)
+            if rc == 0 and out.strip():
+                boot_after = out.strip()
+        except Exception:  # noqa: BLE001
+            pass
+        if boot_before and boot_after:
+            if boot_before != boot_after:
+                job.line(
+                    f"verified reboot: boot id changed "
+                    f"({boot_before[:8]}… → {boot_after[:8]}…)"
+                )
+            else:
+                job.line("VERIFY FAILED: boot id unchanged — host did not actually reboot")
+                verified = False
+        else:
+            job.line("boot id unavailable before/after — reboot not independently verified")
+        # 2. reboot-required flag (apt hosts)
+        if backend.type_name == "apt":
             try:
                 _, out, _ = h.run(apt.REBOOT_CHECK)
                 if out.strip():
                     job.reboot_required = True
                     job.line(f"still reboot-required: {out.strip()}")
+                    verified = False
                 else:
                     job.line("reboot-required flag cleared")
             except Exception as exc:  # noqa: BLE001
                 job.line(f"post-reboot check failed: {exc}")
-        else:
-            job.line("host did not come back within 15 minutes — check it manually")
+        # 3. refresh listing so the host page shows post-reboot reality
+        try:
+            result = backend.check(job)
+            store_result(job, host, result)
+            job.line(f"post-reboot: {len(result.items)} item(s) still upgradable")
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"post-reboot refresh failed: {exc}")
+        job.verified = verified
+        hist.record(host.name, "reboot", reason="manual", verified=verified)
 
     # -- dashboard / host pages ----------------------------------------------------
 

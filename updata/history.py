@@ -30,9 +30,20 @@ def summarize(kind: str, d: dict) -> str:
         rem = d.get("remaining")
         if rem is not None:
             bits.append(f"{rem} remaining")
+        v = d.get("verified")
+        if v is True:
+            bits.append("verified")
+        elif v is False:
+            bits.append("UNVERIFIED")
         return " · ".join(bits)
     if kind == "reboot":
-        return f"reboot ({d.get('reason', 'manual')})"
+        s = f"reboot ({d.get('reason', 'manual')})"
+        v = d.get("verified")
+        if v is True:
+            s += " · verified"
+        elif v is False:
+            s += " · unverified"
+        return s
     if kind == "check":
         s = f"{d.get('count', 0)} update item(s) available"
         if d.get("reboot_required"):
