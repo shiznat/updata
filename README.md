@@ -1,7 +1,7 @@
 # updata
 
 Lightweight web UI for updating a small fleet — **Proxmox VE 1/2, an Ubuntu
-VM, and optionally the QNAP NAS itself** — driven from an isolated device.
+VM, a QNAP NAS, Home Assistant** — driven from an isolated device.
 Built to run bare-metal on a **Raspberry Pi 3B**: no Docker required, no
 compiler, ~60 MB RAM, outbound SSH only.
 
@@ -57,6 +57,8 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 - **Discord notifications** — high-priority findings (security/kernel/
   reboot/firmware/qpkg/ha, each toggleable) pushed to a webhook with per-host
   fingerprint dedupe; findings are logged on every check regardless
+- **Scheduled checks** — optional interval (hours) from the 🔔 page; every
+  idle host is checked automatically, findings deduped per host
 - **Settings hub** — username, password and server port from `/settings`;
   no config-file digging for the UI's own knobs
 - **System info + threshold alerts** — 60s sampler (CPU/mem/disk/uptime over
@@ -64,6 +66,8 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   dashboard cards, and Discord alerts on disk/mem/CPU-sustained thresholds
 - **Containers** — `docker ps` view per host (Container Station path
   fallback for QNAP), status pills + ports, 🐳 running/total dashboard pill
+- **Self-hosting** — the runner can be its own host; a self-reboot is
+  detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping
@@ -194,14 +198,15 @@ High-priority findings go to a Discord webhook — noise-controlled:
 
 - **Categories** (each toggleable at `/notifications`, 🔔 in the topbar):
   security updates, kernel updates (`linux-image*`, `pve-kernel*`, …),
-  pending reboot, QNAP firmware, QNAP qpkg updates
+  pending reboot, QNAP firmware, QNAP qpkg updates, Home Assistant releases
 - **Deduplicated per host**: findings are fingerprinted; you're notified
   when the set *changes* (a new security update, a new kernel), not on
   every check — Proxmox's pile of point releases stays quiet
 - Every check job logs its findings (`high priority: 2 security, 1 reboot`)
   regardless of webhook config
-- **Scheduled checks**: set an interval (hours) on the settings page and
-  the app checks every idle host on its own (daemon thread, 30s tick)
+- **Scheduled checks**: set an interval (hours) on the 🔔 Notifications
+  page (0 = manual only) and the app checks every idle host on its own
+  (daemon thread, 30s tick)
 - Config + last-notified state in `data/notify.json` (0600); the "Send
   test message" button verifies the webhook end to end
 - Create the webhook: Discord channel → Settings → Integrations →
@@ -347,6 +352,7 @@ updata/
     history.py          # SQLite event log (upgrades/reboots/checks)
     keys.py             # runner SSH key generation (ssh-keygen/paramiko)
     auth.py             # single-admin password gate (pbkdf2-sha256)
+    sessions.py         # server-side session registry (single active session)
     settings.py         # server settings (username, port)
     notify.py           # Discord webhook notifications + fingerprint dedupe
     stats.py            # system stats sampler (CPU/mem/disk) + thresholds
@@ -356,10 +362,12 @@ updata/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
+      ha.py             # Home Assistant version-check backend (REST API)
     templates/          # dashboard, host, job, hosts, host form/edit,
-                        # keys, login, account, notifications, settings
+                        # keys, login, account, mfa, recovery,
+                        # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (273 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (360 checks)
 ```
 
 ## Docker (optional)
@@ -404,6 +412,9 @@ cd deploy && docker compose up -d  # build + start on :8099
       deferred — Dockhand is the planned docker manager)
 - [x] Two-factor authentication (TOTP) on login
 - [x] Session hardening (server-side registry, single session, revocation)
+- [x] Self-hosting — updata as its own endpoint (boot-id self-reboot
+      verification)
+- [x] Home Assistant update detection (`type: ha` — check + notify)
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
 
 ## Notes
