@@ -47,7 +47,8 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   maintains. Updated headlessly: download the `.qpkg` (SHA-1 verified when the
   feed ships a checksum), install with `qpkg_cli -m` (QTS 6.x). On older QTS
   without `qpkg_cli`, the file is left on the NAS for App Center → Install
-  Manually
+  Manually. The QNAP host page groups these into an **App Center Updates**
+  section; Plex is subtly flagged *direct from Plex* (feed, not catalog)
 - **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
   session cookie; `/api/*` returns 401 JSON when unauthenticated
 - **Two-factor authentication** — TOTP (2FAS / Authy / Google
@@ -194,8 +195,9 @@ hashlib, so the Pi needs no bcrypt/passlib:
 - Session cookie (`HttpOnly`, `SameSite=Lax`) signed by a persisted secret
   in `data/secret` (0600, generated on first boot)
 - `/account` (⚙ in the topbar) — change password, sign out
-- Headless bootstrap: `UPDATA_PASSWORD=*** updata` seeds the password
-  on first boot (user defaults to `admin`, override with `UPDATA_USER`)
+- Headless bootstrap: set the `UPDATA_PASSWORD` environment variable to
+  seed the password on first boot (user defaults to `admin`, override
+  with `UPDATA_USER`)
 - `/api/*` returns 401 JSON instead of a redirect when unauthenticated,
   so the dashboard's fetch pollers fail cleanly
 

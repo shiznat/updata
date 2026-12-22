@@ -6,8 +6,8 @@ so no bcrypt/passlib. State lives in data/:
   - auth.json    {"user": ..., "password_hash": "pbkdf2:sha256:600000$salt$dk"}
 
 First run (no auth.json): the /login page doubles as the setup page.
-Headless bootstrap: UPDATA_PASSWORD=*** seeds the password on first
-boot (user: UPDATA_USER, default "admin").
+Headless bootstrap: set UPDATA_PASSWORD in the environment to seed the
+password on first boot (user: UPDATA_USER, default "admin").
 """
 
 import base64

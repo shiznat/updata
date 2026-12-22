@@ -1232,7 +1232,10 @@ def test_app():
     r = client.get("/h/nope")
     check("404 unknown host", r.status_code == 404)
 
-    # qnap host end to end
+    # qnap host end to end — Plex via the feed (badge), HBS3 via the catalog
+    import updata.qpkg_feeds as qf_app
+    qf_app._fetch_json = lambda url, timeout=15: PLEX_FEED_DATA
+    qf_app.reset_cache()
     r = client.post("/h/qnap1/check")
     check("qnap check submitted", r.status_code == 200)
     for _ in range(50):
@@ -1246,6 +1249,11 @@ def test_app():
     check("qnap page shows versions", "5.2.10" in body and "5.2.12" in body)
     check("qnap info panel", "TS-253E" in body)
     check("qnap page shows plex", "Plex Media Server" in body)
+    check("app center section", "App Center Updates" in body)
+    check("plex feed badge", "direct from Plex" in body)
+    check("catalog app on page", "HBS 3" in body)
+    qf_app._fetch_json = lambda url, timeout=15: None
+    qf_app.reset_cache()
 
     r = client.post("/h/qnap1/upgrade", json={"packages": ["QTS firmware"]})
     check("qnap upgrade submitted", r.status_code == 200)

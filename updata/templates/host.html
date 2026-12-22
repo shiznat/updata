@@ -92,6 +92,29 @@
 <div style="margin-top:8px"><button class="btn btn-sm" id="btn-containers">Refresh</button></div>
 {% endif %}
 
+{% set qpkgs = state.items | selectattr('kind', 'eq', 'qpkg') | list %}
+{% if qpkgs %}
+<h2 class="form-title">App Center Updates</h2>
+<table class="pkgs" id="appcenter-table" style="max-width:860px">
+  <thead>
+    <tr><th class="col-check"></th><th>App</th><th>Current</th><th>Available</th><th>Source</th></tr>
+  </thead>
+  <tbody>
+    {% for p in qpkgs %}
+    <tr data-name="{{ p.name }}">
+      <td class="col-check">
+        {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
+      </td>
+      <td class="mono">{{ p.name }}{% if p.origin == 'plex feed' %} <span class="tag tag-feed" title="Plex updates come directly from Plex — not the App Center catalog">direct from Plex</span>{% endif %}</td>
+      <td class="mono dim">{{ p.old_version }}</td>
+      <td class="mono">{{ p.new_version }}</td>
+      <td>{% if p.security %}<span class="tag tag-sec">security</span>{% endif %}<span class="dim small mono">{{ p.origin }}</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
 {% if state.reboot_required %}
 <div class="reboot-banner">
   <span>⟳ <b>Reboot required</b>{% if state.reboot_pkgs %} — kernel packages: <span class="mono">{{ state.reboot_pkgs | join(', ') }}</span>{% endif %}</span>
@@ -114,7 +137,7 @@
     <tr><th class="col-check"></th><th>Item</th><th>Current</th><th>Available</th><th>Origin</th></tr>
   </thead>
   <tbody>
-    {% for p in state.items %}
+    {% for p in state.items | rejectattr('kind', 'eq', 'qpkg') %}
     <tr data-name="{{ p.name }}">
       <td class="col-check">
         {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
@@ -178,7 +201,7 @@ $('#sel-all').addEventListener('change', (e) => {
 // -- filter --------------------------------------------------------------------
 $('#filter').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase();
-  document.querySelectorAll('#pkg-table tbody tr[data-name]').forEach(tr => {
+  document.querySelectorAll('#pkg-table tbody tr[data-name], #appcenter-table tbody tr[data-name]').forEach(tr => {
     tr.hidden = q && !tr.dataset.name.toLowerCase().includes(q);
   });
 });
