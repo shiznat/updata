@@ -15,7 +15,7 @@
 #
 # qnap-only:
 #   firmware_image — path to the firmware .img ON THE NAS, e.g.
-#                    /share/Public/TS-253E.img (from QNAP Download Center)
+#                    /share/Public/TS-NAS.img (from QNAP Download Center)
 #
 # sudo tip — on the target, /etc/sudoers.d/updata:
 #   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
@@ -40,11 +40,13 @@ hosts:
     key_file: ~/.ssh/id_ed25519
     labels: [vm]
 
-  # QNAP example — firmware-level updates:
-  # - name: qnap
-  #   host: 10.0.0.250
-  #   user: admin
-  #   type: qnap
-  #   key_file: ~/.ssh/id_ed25519
-  #   firmware_image: /share/Public/TS-253E.img
-  #   labels: [nas]
+  # QNAP TS-NAS (x86_64 → qpkg platform i64) — firmware + App Center apps:
+  # qpkg_cli exists on QTS 6.x / QuTS hero 6.x; on older QTS the download
+  # still happens and the job points at App Center → Install Manually.
+  - name: qnap
+    host: 10.0.0.250
+    user: admin
+    type: qnap
+    key_file: ~/.ssh/id_ed25519
+    firmware_image: /share/Public/TS-NAS.img
+    labels: [nas]
