@@ -655,15 +655,18 @@ def test_settings():
     check("username changed", "account saved" in r.get_data(as_text=True))
     check("username on page", 'value="youruser"' in r.get_data(as_text=True))
 
-    # username + password change together
+    # username + password change together — the change revokes ALL sessions,
+    # so the actor is bounced to login and must re-authenticate with the new one
+    np456 = "newpass-456"
     r = c.post("/settings", data={"action": "account", "username": "youruser",
-                                  "old": pw, "new": "newpass-456",
-                                  "new2": "newpass-456"}, follow_redirects=True)
+                                  "old": pw, "new": np456,
+                                  "new2": np456}, follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("password change killed session", "Sign in" in body
+          and "account saved" not in body, body[:200])
+    r = c.post("/login", data={"password": np456}, follow_redirects=True)
     check("password changed via settings",
-          "account saved" in r.get_data(as_text=True))
-    c.get("/logout")
-    r = c.post("/login", data={"password": "newpass-456"}, follow_redirects=True)
-    check("login with new password", "Dashboard" in r.get_data(as_text=True))
+          "Dashboard" in r.get_data(as_text=True))
 
     # wrong current password rejected
     r = c.post("/settings", data={"action": "account", "username": "youruser",
@@ -821,6 +824,37 @@ def test_containers():
 
     items3, err3 = list_containers(FlakySSH())
     check("exception tolerated", len(items3) == 3 and err3 is None, str(err3))
+
+
+def test_sessions():
+    print("sessions:")
+    import tempfile
+
+    from updata.sessions import SessionManager
+
+    d = tempfile.mkdtemp()
+    sm = SessionManager(d)
+    s1 = sm.issue()
+    check("issue + active", sm.active(s1) and len(s1) >= 20, s1)
+    check("unknown sid", not sm.active("nope"))
+    check("empty sid", not sm.active("") and not sm.active(None))
+    # single-session policy: a second issue revokes the first
+    s2 = sm.issue()
+    check("single session", not sm.active(s1) and sm.active(s2))
+    sm.revoke(s2)
+    check("revoke", not sm.active(s2))
+    s3 = sm.issue()
+    check("count", sm.count() == 1, str(sm.count()))
+    sm.revoke_all()
+    check("revoke_all", not sm.active(s3) and sm.count() == 0)
+    # file-backed: a fresh manager (app restart) sees the same registry
+    s4 = sm.issue()
+    sm2 = SessionManager(d)
+    check("survives restart", sm2.active(s4))
+    sm2.revoke_all()
+    check("file 0600",
+          oct((Path(d) / "sessions.json").stat().st_mode)[-3:] == "600",
+          oct((Path(d) / "sessions.json").stat().st_mode))
 
 
 def test_mfa():
@@ -1196,12 +1230,27 @@ def test_app():
     r = c3.get("/api/host/fake/active")
     check("api works when authenticated", r.status_code == 200)
 
+    # -- session management --
+    # c2's login revoked the main client's session (single-session policy);
+    # the password change revoked c2's session
+    r = client.get("/")
+    check("duplicate login killed old session", r.status_code == 302
+          and "/login" in r.headers.get("Location", ""), str(r.status_code))
+    r = c2.get("/")
+    check("password change killed sessions", r.status_code == 302
+          and "/login" in r.headers.get("Location", ""), str(r.status_code))
+    r = c3.get("/")
+    check("current session alive", r.status_code == 200)
+    # main client re-logins for the MFA block (its session was revoked)
+    mfa_pw = "newpass-123"
+    r = client.post("/login", data={"password": mfa_pw}, follow_redirects=True)
+    check("re-login after session kill", "Dashboard" in r.get_data(as_text=True))
+
     # -- MFA: enroll via settings, verify a code, re-login with 2FA --
     # (live password is "newpass-123" — changed by the c2 section above)
     import importlib.util
 
     from updata.auth import totp_code as _totp_code
-    mfa_pw = "newpass-123"
     r = client.post("/settings", data={"action": "mfa_setup",
                                        "password": mfa_pw},
                     follow_redirects=True)
@@ -1383,6 +1432,7 @@ test_notify()
 test_settings()
 test_stats()
 test_containers()
+test_sessions()
 test_mfa()
 test_app()
 test_hosts()

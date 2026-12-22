@@ -25,6 +25,7 @@ from .history import History
 from .hosts import Host
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
+from .sessions import SessionManager
 from .settings import SettingsManager
 from .stats import StatsSampler
 from . import jobs as jobs_mod
@@ -106,6 +107,7 @@ def create_app() -> Flask:
     notify = NotifyManager()
     settings = SettingsManager()
     auth = AuthManager()
+    sessions = SessionManager()
     sampler = StatsSampler(lambda h: ssh.SSHHost(h), interval=60)
     app.secret_key = auth.secret_key()
     app.config.update(
@@ -453,7 +455,9 @@ def create_app() -> Flask:
         if request.endpoint in ("static", "login"):
             return None
         if session.get("auth"):
-            return None
+            if sessions.active(session.get("sid")):
+                return None
+            session.clear()  # revoked: logout elsewhere / password change
         if request.path.startswith("/api/"):
             return jsonify(error="auth required"), 401
         return redirect(url_for("login", next=request.full_path))
@@ -466,7 +470,7 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
-        if session.get("auth"):
+        if session.get("auth") and sessions.active(session.get("sid")):
             return redirect(_safe_next(request.values.get("next")))
         rec = auth.get()
         setup = rec is None
@@ -499,7 +503,9 @@ def create_app() -> Flask:
                     "login.html", setup=False, user=user, next=nxt,
                     totp=True, error="invalid 2FA code",
                 ), 401
+            session.clear()
             session["auth"] = True
+            session["sid"] = sessions.issue()  # single-session: others revoked
             return redirect(nxt)
         return render_template(
             "login.html", setup=setup, user=user,
@@ -509,6 +515,7 @@ def create_app() -> Flask:
 
     @app.route("/logout")
     def logout():
+        sessions.revoke(session.get("sid"))
         session.clear()
         return redirect(url_for("login"))
 
@@ -532,6 +539,7 @@ def create_app() -> Flask:
                 return render_template(
                     "account.html", user=user, error="current password is wrong",
                 ), 401
+            sessions.revoke_all()  # every session dies, including this one
             return render_template("account.html", user=user, msg="password changed")
         return redirect(url_for("settings_page"))
 
@@ -546,6 +554,7 @@ def create_app() -> Flask:
             ("auth.json", str(auth.auth_path)),
             ("session secret", str(auth.secret_path)),
             ("notify.json", str(notify.path)),
+            ("sessions.json", str(sessions.path)),
             ("settings.json", str(settings.path)),
         ]
         return render_template(
@@ -599,6 +608,7 @@ def create_app() -> Flask:
             if not auth.change(old, new):
                 return redirect(url_for("settings_page",
                                         err="current password is wrong"))
+            sessions.revoke_all()  # every session dies, including this one
         settings.set_username(username)
         auth.set_username(username)
         return redirect(url_for("settings_page", msg="account saved"))

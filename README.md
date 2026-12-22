@@ -47,6 +47,9 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 - **Two-factor authentication** — TOTP (2FAS / Authy / Google
   Authenticator), enrolled from Settings with a QR or manual key;
   login requires password + code
+- **Session management** — server-side session registry (the cookie alone
+  grants nothing), single active session per login, revocation on logout
+  and password change; old password required for any password change
 - **Discord notifications** — high-priority findings (security/kernel/
   reboot/firmware/qpkg, each toggleable) pushed to a webhook with per-host
   fingerprint dedupe; findings are logged on every check regardless
@@ -256,6 +259,21 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - Forgot 2FA? Delete `totp_secret` from `data/auth.json` (or the whole
   file) and re-run first-run setup.
 
+## Sessions
+
+- **Server-side registry** (`data/sessions.json`, 0600) — the login
+  cookie alone grants nothing; every login issues a session ID checked
+  against the registry on every request. Revocations survive app
+  restarts.
+- **Single active session** — a new login revokes every other session:
+  logging in on your phone kicks the browser (and vice versa).
+- **Logout** revokes that session. **Password change** revokes *all*
+  sessions, including the one that changed it — re-login with the new
+  password verifies the change took effect.
+- **Old password is required** for any password change (settings form or
+  `/account`): blank current-password means "keep current", and a new
+  password without the old one is rejected.
+
 ## Layout
 
 ```
@@ -314,6 +332,7 @@ cd deploy && docker compose up -d
 - [x] Containers view (docker ps + Container Station fallback; management
       deferred — Dockhand is the planned docker manager)
 - [x] Two-factor authentication (TOTP) on login
+- [x] Session hardening (server-side registry, single session, revocation)
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
 
 ## Notes
