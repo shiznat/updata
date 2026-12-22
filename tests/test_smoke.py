@@ -1231,6 +1231,23 @@ def test_app():
     r = client.get("/")
     check("dashboard container pill", "🐳 2/3" in r.get_data(as_text=True))
 
+    # headless alerts: stats + violations run always; the container
+    # listing is the UI-only part — paused while the UI is idle
+    cycle = app.extensions["stats_cycle"]
+    st = app.extensions["states"]
+    act["ts"] = time.time()
+    cycle()
+    check("cycle active: system + containers",
+          st["fake"].system is not None
+          and len(st["fake"].containers or []) == 3,
+          str(st["fake"].containers))
+    st["fake"].containers = []
+    act["ts"] = time.time() - 300  # idle: no requests within the grace
+    cycle()
+    check("cycle idle: system kept, containers skipped",
+          st["fake"].system is not None and st["fake"].containers == [],
+          str(st["fake"].containers))
+
     # notifications settings page + save round-trip
     r = client.get("/notifications")
     check("notifications page 200", r.status_code == 200)

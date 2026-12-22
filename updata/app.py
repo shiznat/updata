@@ -158,6 +158,7 @@ def create_app() -> Flask:
     app.jinja_env.tests["match"] = lambda value, pattern: (
         re.match(pattern, str(value or "")) is not None)
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
+    app.extensions["states"] = states
     mgr = jobs_mod.JobManager()
 
     # self-reboot verification across restart: if a reboot of THIS host was
@@ -830,34 +831,42 @@ def create_app() -> Flask:
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
 
-    def _stats_loop() -> None:
-        """Sample every host on the configured interval; alert on violations.
+    def _stats_cycle() -> None:
+        """One sampling pass: stats + threshold alerts for every host.
 
-        Pauses while the UI is idle (no requests within IDLE_GRACE) —
-        nobody connected, nothing to feed.
+        Runs always — headless alerts (storage full / CPU maxed) notify
+        Discord even when nobody's connected. The container listing is
+        the UI-only part: it pauses while the UI is idle (no requests
+        within IDLE_GRACE).
         """
-        while True:
-            if not stats_idle(activity):
-                for h in store.all():
-                    if getattr(h, "type", "apt") == "ha":
-                        continue  # API-monitored — no SSH stats/containers
+        idle = stats_idle(activity)
+        for h in store.all():
+            if getattr(h, "type", "apt") == "ha":
+                continue  # API-monitored — no SSH stats/containers
+            try:
+                snap = sampler.sample(h)
+                if snap is None:
+                    continue
+                states[h.name].system = snap
+                if not idle:
                     try:
-                        snap = sampler.sample(h)
-                        if snap is None:
-                            continue
-                        states[h.name].system = snap
-                        try:
-                            items, err = list_containers(ssh.SSHHost(h))
-                            states[h.name].containers = items
-                            states[h.name].containers_error = err
-                        except Exception:  # noqa: BLE001
-                            pass
-                        viols = sampler.violations(
-                            h.name, snap,
-                            notify.config().get("system_alerts", {}))
-                        notify.notify_system(h.name, viols)
+                        items, err = list_containers(ssh.SSHHost(h))
+                        states[h.name].containers = items
+                        states[h.name].containers_error = err
                     except Exception:  # noqa: BLE001
                         pass
+                viols = sampler.violations(
+                    h.name, snap,
+                    notify.config().get("system_alerts", {}))
+                notify.notify_system(h.name, viols)
+            except Exception:  # noqa: BLE001
+                pass
+
+    app.extensions["stats_cycle"] = _stats_cycle
+
+    def _stats_loop() -> None:
+        while True:
+            _stats_cycle()
             try:
                 iv = float(notify.config().get("stats_interval") or 60)
             except (TypeError, ValueError):
