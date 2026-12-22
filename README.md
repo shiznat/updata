@@ -149,6 +149,21 @@ Set the host's `key_file:` to the generated private key path (shown on the
 page). Regenerating invalidates every host until the new public key is
 reinstalled — the UI warns you.
 
+## Auth
+
+Single-admin password gate — pbkdf2-sha256 (600k iterations) via stdlib
+hashlib, so the Pi needs no bcrypt/passlib:
+
+- First visit redirects to `/login`, which doubles as the **setup page** —
+  choose the admin password (min 8 chars), stored hashed in `data/auth.json`
+- Session cookie (`HttpOnly`, `SameSite=Lax`) signed by a persisted secret
+  in `data/secret` (0600, generated on first boot)
+- `/account` (⚙ in the topbar) — change password, sign out
+- Headless bootstrap: `UPDATA_PASSWORD=*** updata` seeds the password
+  on first boot (user defaults to `admin`, override with `UPDATA_USER`)
+- `/api/*` returns 401 JSON instead of a redirect when unauthenticated,
+  so the dashboard's fetch pollers fail cleanly
+
 ## Layout
 
 ```

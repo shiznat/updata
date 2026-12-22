@@ -424,6 +424,86 @@ def test_verify():
     check("qnap deferred to reboot", ok and "reboot" in detail.lower(), detail)
 
 
+def test_auth():
+    print("auth:")
+    import os
+    import tempfile
+
+    from updata.auth import AuthManager, hash_password, verify_password
+
+    # unit: hashing + manager
+    h = hash_password("hunter2hunter2")
+    check("hash format", h.startswith("pbkdf2:sha256:600000$"))
+    check("verify ok", verify_password("hunter2hunter2", h))
+    check("verify wrong", not verify_password("hunter2hunter3", h))
+    check("verify garbage", not verify_password("x", "garbage"))
+
+    tmpdir = tempfile.mkdtemp()
+    am = AuthManager(tmpdir)
+    check("not configured", not am.configured())
+    k1 = am.secret_key()
+    check("secret 32 bytes", len(k1) == 32)
+    check("secret persists", am.secret_key() == k1)
+    am.set_password("s3cret-pass")
+    check("configured", am.configured())
+    check("check ok", am.check("s3cret-pass"))
+    check("check bad", not am.check("nope"))
+    check("change ok", am.change("s3cret-pass", "n3w-pass-99"))
+    check("changed", am.check("n3w-pass-99") and not am.check("s3cret-pass"))
+    check("change wrong old", not am.change("bad", "x"))
+
+    # env bootstrap
+    os.environ["UPDATA_PASSWORD"] = "env-boot-123"
+    am2 = AuthManager(tempfile.mkdtemp())
+    rec = am2.get()
+    check("env bootstrap", rec is not None and am2.check("env-boot-123"))
+    del os.environ["UPDATA_PASSWORD"]
+
+    # first-run setup flow on a fresh app
+    import updata.app as app_mod
+
+    hosts_tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    hosts_tmp.write("hosts:\n  - name: only\n    host: 10.9.9.9\n")
+    hosts_tmp.close()
+    os.environ["UPDATA_HOSTS"] = hosts_tmp.name
+    os.environ["UPDATA_DB"] = tempfile.mkdtemp() + "/h.db"
+    os.environ["UPDATA_KEYS"] = tempfile.mkdtemp()
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    app2 = app_mod.create_app()
+    app2.testing = True
+    c = app2.test_client()
+    r = c.get("/", follow_redirects=False)
+    check("gate redirects to login",
+          r.status_code == 302 and "/login" in r.headers.get("Location", ""), str(r.status_code))
+    r = c.get("/login")
+    check("setup page on first run", "Set a password" in r.get_data(as_text=True))
+    r = c.post("/login", data={"password": "short", "password2": "first-run-pass"})
+    check("short pw rejected", r.status_code == 400
+          and "at least 8" in r.get_data(as_text=True))
+    r = c.post("/login", data={"password": "smoke-test-pass", "password2": "mismatch"},
+               follow_redirects=True)
+    check("mismatch rejected", "do not match" in r.get_data(as_text=True))
+    r = c.post("/login", data={"password": "smoke-test-pass", "password2": "smoke-test-pass"},
+               follow_redirects=True)
+    check("setup signs in", r.status_code == 200
+          and "Dashboard" in r.get_data(as_text=True))
+    r = c.get("/")
+    check("session works", r.status_code == 200)
+    r = c.get("/logout", follow_redirects=False)
+    check("logout redirects", r.status_code == 302)
+    r = c.get("/")
+    check("gate again after logout", r.status_code == 302)
+    r = c.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    check("re-login", "Dashboard" in r.get_data(as_text=True))
+    # unauthenticated API -> 401 JSON, wrong password -> 401
+    c2 = app2.test_client()
+    r = c2.get("/api/host/only/active")
+    check("api 401 unauthenticated", r.status_code == 401, str(r.status_code))
+    r = c2.post("/login", data={"password": "wrong"})
+    check("wrong password 401", r.status_code == 401, str(r.status_code))
+    Path(hosts_tmp.name).unlink()
+
+
 def test_app():
     print("app flow:")
     import os
@@ -451,7 +531,10 @@ def test_app():
     os.environ["UPDATA_HOSTS"] = tmp.name
     os.environ["UPDATA_DB"] = db.name
     keysdir = tempfile.mkdtemp()
+    authdir = tempfile.mkdtemp()
     os.environ["UPDATA_KEYS"] = keysdir
+    os.environ["UPDATA_DATA"] = authdir
+    os.environ["UPDATA_PASSWORD"] = "smoke-test-pass"
 
     ssh_mod.SSHHost = FakeSSH
     FakeSSH.rebooted.clear()
@@ -472,6 +555,11 @@ def test_app():
     app = app_mod.create_app()
     app.testing = True
     client = app.test_client()
+
+    # auth: UPDATA_PASSWORD bootstrapped the store; log in first
+    r = client.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    check("login", r.status_code == 200
+          and "Dashboard" in r.get_data(as_text=True))
 
     r = client.get("/")
     check("dashboard 200", r.status_code == 200)
@@ -613,10 +701,36 @@ def test_app():
     check("job page 200", r.status_code == 200)
     check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
 
+    # -- auth gate (fresh clients) --
+    c2 = app.test_client()
+    r = c2.get("/")
+    check("gate redirects", r.status_code == 302
+          and "/login" in r.headers.get("Location", ""), str(r.status_code))
+    r = c2.get("/login")
+    check("login page (configured)", "Sign in" in r.get_data(as_text=True))
+    r = c2.post("/login", data={"password": "wrong"})
+    check("wrong password 401", r.status_code == 401, str(r.status_code))
+    r = c2.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    check("login ok", "Dashboard" in r.get_data(as_text=True))
+    r = c2.post("/account", data={"old": "wrong-old", "new": "newpass-123",
+                                  "new2": "newpass-123"})
+    check("wrong current rejected", r.status_code == 401, str(r.status_code))
+    r = c2.post("/account", data={"old": "smoke-test-pass", "new": "newpass-123",
+                                  "new2": "newpass-123"})
+    check("password changed", "password changed" in r.get_data(as_text=True))
+    r = c2.get("/logout")
+    check("logout redirects", r.status_code == 302)
+    c3 = app.test_client()
+    r = c3.post("/login", data={"password": "newpass-123"}, follow_redirects=True)
+    check("login with new password", "Dashboard" in r.get_data(as_text=True))
+    r = c3.get("/api/host/fake/active")
+    check("api works when authenticated", r.status_code == 200)
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
     import shutil as _shutil
     _shutil.rmtree(keysdir, ignore_errors=True)
+    _shutil.rmtree(authdir, ignore_errors=True)
 
 
 def test_hosts():
@@ -640,6 +754,8 @@ def test_hosts():
     os.unlink(db.name)
     os.environ["UPDATA_HOSTS"] = tmp.name
     os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_PASSWORD"] = "smoke-test-pass"
 
     # store unit: defaults omitted, round-trip
     h = Host(name="x", host="10.0.0.1")
@@ -675,6 +791,8 @@ def test_hosts():
     app = app_mod.create_app()
     app.testing = True
     client = app.test_client()
+    # auth: password bootstrapped from UPDATA_PASSWORD
+    client.post("/login", data={"password": "smoke-test-pass"})
 
     r = client.get("/hosts")
     check("hosts page 200", r.status_code == 200)
@@ -752,6 +870,7 @@ test_qnap_backend()
 test_history()
 test_keys()
 test_verify()
+test_auth()
 test_app()
 test_hosts()
 

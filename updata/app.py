@@ -4,9 +4,19 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from . import apt, ssh
+from .auth import AuthManager
 from .backends import CheckResult, get_backend
 from .history import History
 from .hosts import Host
@@ -84,6 +94,12 @@ def create_app() -> Flask:
     store = HostStore()
     hist = History()
     km = KeyManager()
+    auth = AuthManager()
+    app.secret_key = auth.secret_key()
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+    )
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
@@ -391,6 +407,88 @@ def create_app() -> Flask:
             )
         except Exception as exc:  # noqa: BLE001
             return jsonify(ok=False, detail=f"{type(exc).__name__}: {exc}", rc=None)
+
+    # -- auth ---------------------------------------------------------------------
+
+    @app.before_request
+    def require_login():
+        if request.endpoint in ("static", "login"):
+            return None
+        if session.get("auth"):
+            return None
+        if request.path.startswith("/api/"):
+            return jsonify(error="auth required"), 401
+        return redirect(url_for("login", next=request.full_path))
+
+    def _safe_next(raw) -> str:
+        nxt = raw or url_for("dashboard")
+        if not nxt.startswith("/"):
+            nxt = url_for("dashboard")
+        return nxt
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if session.get("auth"):
+            return redirect(_safe_next(request.values.get("next")))
+        rec = auth.get()
+        setup = rec is None
+        user = (rec or {}).get("user", "admin")
+        if request.method == "POST":
+            pw = request.form.get("password") or ""
+            nxt = _safe_next(request.values.get("next"))
+            if setup:
+                pw2 = request.form.get("password2") or ""
+                if len(pw) < 8:
+                    return render_template(
+                        "login.html", setup=True, user=user, next=nxt,
+                        error="password must be at least 8 characters",
+                    ), 400
+                if pw != pw2:
+                    return render_template(
+                        "login.html", setup=True, user=user, next=nxt,
+                        error="passwords do not match",
+                    ), 400
+                auth.set_password(pw)
+            elif not auth.check(pw):
+                return render_template(
+                    "login.html", setup=False, user=user, next=nxt,
+                    error="wrong password",
+                ), 401
+            session["auth"] = True
+            return redirect(nxt)
+        return render_template(
+            "login.html", setup=setup, user=user,
+            next=request.args.get("next"),
+        )
+
+    @app.route("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/account", methods=["GET", "POST"])
+    def account():
+        rec = auth.get() or {}
+        user = rec.get("user", "admin")
+        if request.method == "POST":
+            old = request.form.get("old") or ""
+            new = request.form.get("new") or ""
+            new2 = request.form.get("new2") or ""
+            if len(new) < 8:
+                return render_template(
+                    "account.html", user=user,
+                    error="new password must be at least 8 characters",
+                ), 400
+            if new != new2:
+                return render_template(
+                    "account.html", user=user, error="new passwords do not match",
+                ), 400
+            if not auth.change(old, new):
+                return render_template(
+                    "account.html", user=user, error="current password is wrong",
+                ), 401
+            return render_template("account.html", user=user, msg="password changed")
+        return render_template("account.html", user=user)
 
     # -- template helpers -------------------------------------------------------------
 

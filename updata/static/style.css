@@ -157,6 +157,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tr-ok { color: var(--green); }
 .tr-err { color: var(--red); }
 
+/* auth */
+.loginbox { max-width: 440px; }
+.flash-err { background: #2a1512; border: 1px solid #5a2a22; color: var(--red); }
+
 /* job log */
 .jobpanel { margin-top: 22px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .jobpanel-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }

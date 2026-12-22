@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}updata — sign in{% endblock %}
+{% block topbar %}{% endblock %}
+{% block content %}
+<div class="loginbox">
+  <h1>{% if setup %}Set a password{% else %}Sign in{% endif %}</h1>
+  <p class="dim small">
+    {% if setup %}
+      First run — choose the admin password for this updata instance.
+    {% else %}
+      This instance is password-protected. User: <b class="mono">{{ user }}</b>.
+    {% endif %}
+  </p>
+  {% if error %}<div class="flash flash-err" style="margin:10px 0">{{ error }}</div>{% endif %}
+  <form class="hostform" method="post">
+    <input type="hidden" name="next" value="{{ next or '' }}">
+    <div class="fgrid" style="grid-template-columns:1fr">
+      <label>Password
+        <input type="password" name="password" required autofocus
+               autocomplete="{% if setup %}new-password{% else %}current-password{% endif %}">
+      </label>
+      {% if setup %}
+      <label>Confirm password
+        <input type="password" name="password2" required autocomplete="new-password">
+      </label>
+      {% endif %}
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">{% if setup %}Set password &amp; sign in{% else %}Sign in{% endif %}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}updata — account{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/">← dashboard</a>{% endblock %}
+{% block content %}
+<h1>Account</h1>
+<div class="dim small" style="margin-bottom:14px">
+  user <b class="mono">{{ user }}</b> · pbkdf2-sha256 (600k iterations) · session cookie
+</div>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<div class="hostform" style="max-width:440px">
+  <form method="post">
+    <div class="fgrid" style="grid-template-columns:1fr">
+      <label>Current password
+        <input type="password" name="old" required autocomplete="current-password">
+      </label>
+      <label>New password <span class="dim">(min 8 chars)</span>
+        <input type="password" name="new" required autocomplete="new-password">
+      </label>
+      <label>Confirm new password
+        <input type="password" name="new2" required autocomplete="new-password">
+      </label>
+    </div>
+    {% if error %}<div class="flash flash-err" style="margin:10px 0">{{ error }}</div>{% endif %}
+    <div class="form-actions">
+      <button class="btn" type="submit">Change password</button>
+      <a class="btn btn-danger" href="/logout">Sign out</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
