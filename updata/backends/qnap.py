@@ -21,6 +21,15 @@ import shlex
 import urllib.request
 
 from .. import ssh as ssh_mod
+from ..qpkg import (
+    ARCH_CMD,
+    LOCAL_CATALOG,
+    PLATFORM_CMD,
+    QPKG_LIST_CMD,
+    detect_arch,
+    parse_catalog,
+    pick_location,
+)
 from . import Backend, CheckResult, UpdateItem
 
 VERSION_CMDS = [
@@ -137,6 +146,41 @@ class QnapBackend(Backend):
                     updatable=updatable,
                 )
             )
+
+        # qpkgs (App Center apps): installed versions vs the local catalog
+        # cache App Center itself uses
+        arch = "unknown"
+        try:
+            _, um, _ = h.run(ARCH_CMD, timeout=10)
+            _, pf, _ = h.run(PLATFORM_CMD, timeout=10)
+            arch = detect_arch(um.strip(), pf.strip())
+        except Exception:  # noqa: BLE001
+            pass
+        info["platform"] = arch
+        catalog = self._catalog(h)
+        if catalog:
+            info["qpkg catalog"] = f"{len(catalog)} apps"
+            for internal, (_path, qcur, disp) in self._installed_qpkgs().items():
+                entry = catalog.get(internal)
+                if not entry or not entry.get("version"):
+                    continue
+                loc = pick_location(entry["locations"], arch)
+                updatable = bool(
+                    loc and qcur and version_key(entry["version"]) > version_key(qcur)
+                )
+                items.append(
+                    UpdateItem(
+                        name=disp or entry["name"] or internal,
+                        old_version=qcur or "?",
+                        new_version=entry["version"],
+                        origin="app center" + ("" if loc else f" — no {arch} build"),
+                        kind="qpkg",
+                        updatable=updatable,
+                    )
+                )
+        else:
+            info["qpkg catalog"] = "unavailable — App Center cache missing"
+
         for c in containers:
             items.append(
                 UpdateItem(
@@ -152,6 +196,17 @@ class QnapBackend(Backend):
 
     def upgrade(self, job, names: list[str]) -> None:
         h = ssh_mod.SSHHost(self.host)
+        all_mode = not names
+        fw_selected = all_mode or "QTS firmware" in names
+        qpkg_selected = [] if all_mode else [n for n in names if n != "QTS firmware"]
+        rcs: list[int] = []
+        if fw_selected:
+            rcs.append(self._upgrade_firmware(job, h))
+        if qpkg_selected or all_mode:
+            rcs.append(self._upgrade_qpkgs(job, h, all_mode, qpkg_selected))
+        job.rc = next((r for r in rcs if r != 0), 0)
+
+    def _upgrade_firmware(self, job, h) -> int:
         img = getattr(self.host, "firmware_image", None) or ""
         job.line("QNAP firmware update (official SSH procedure)")
         try:
@@ -165,8 +220,7 @@ class QnapBackend(Backend):
                 "QNAP Download Center, upload it to the NAS (e.g. /share/Public/), "
                 "set firmware_image, and re-run"
             )
-            job.rc = 2
-            return
+            return 2
 
         job.line(f"checking for image at {img}")
         _, out, _ = h.run(f'[ -f {shlex.quote(img)} ] && echo FOUND || echo MISSING')
@@ -175,12 +229,10 @@ class QnapBackend(Backend):
                 f"image not found at {img} — download from the QNAP Download Center, "
                 "upload it to the NAS, then re-run"
             )
-            job.rc = 2
-            return
+            return 2
 
         job.line(f"flashing: /etc/init.d/update.sh {img}")
         rc = h.stream(f"/etc/init.d/update.sh {shlex.quote(img)}", job.line)
-        job.rc = rc
         job.line(f"update.sh exited with {rc}")
         if rc == 0:
             job.reboot_required = True
@@ -188,8 +240,148 @@ class QnapBackend(Backend):
                 "flash complete — the NAS needs a reboot "
                 "(run `reboot` over SSH, or use the reboot button once it lands)"
             )
+        return rc
+
+    def _upgrade_qpkgs(self, job, h, all_mode: bool, selected: list[str]) -> int:
+        arch = "unknown"
+        try:
+            _, um, _ = h.run(ARCH_CMD, timeout=10)
+            _, pf, _ = h.run(PLATFORM_CMD, timeout=10)
+            arch = detect_arch(um.strip(), pf.strip())
+        except Exception:  # noqa: BLE001
+            pass
+        catalog = self._catalog(h)
+        if not catalog:
+            job.line("qpkg catalog unavailable — skipping qpkg updates")
+            return 2
+        installed = self._installed_qpkgs()
+        if not installed:
+            job.line("no qpkgs found in /etc/config/qpkg.conf")
+            return 0
+
+        targets: list[str] = []
+        for internal, (_path, qcur, _disp) in installed.items():
+            entry = catalog.get(internal)
+            if not entry or not entry.get("version"):
+                continue
+            if all_mode:
+                if qcur and version_key(entry["version"]) > version_key(qcur):
+                    targets.append(internal)
+            elif internal in selected or _disp in selected:
+                targets.append(internal)
+        if not targets:
+            job.line("no qpkg updates to apply")
+            return 0
+
+        rc = 0
+        for internal in targets:
+            path, qcur, disp = installed[internal]
+            entry = catalog[internal]
+            label = disp or internal
+            loc = pick_location(entry["locations"], arch)
+            if not loc:
+                job.line(f"{label}: no {arch} download in catalog — skipping")
+                rc = rc or 2
+                continue
+            vol = "/".join(path.split("/")[:3]) or "/share/CACHEDEV1_DATA"
+            dl = f"{vol}/.updata"
+            fname = f"{internal}_{entry['version']}.qpkg"
+            fpath = f"{dl}/{fname}"
+            job.line(
+                f"{label}: downloading {entry['version']} (was {qcur or '?'}) "
+                f"from {loc}"
+            )
+            try:
+                _, out, _ = h.run(
+                    f"mkdir -p {shlex.quote(dl)} && "
+                    f"wget -q -O {shlex.quote(fpath)} {shlex.quote(loc)} "
+                    "&& echo DL_OK || echo DL_FAIL",
+                    timeout=900,
+                )
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"{label}: download failed: {exc}")
+                rc = rc or 1
+                continue
+            if "DL_OK" not in out:
+                job.line(f"{label}: download failed")
+                rc = rc or 1
+                continue
+            job.line(f"{label}: installing with qpkg_cli -m {fpath}")
+            try:
+                rcq, outq, errq = h.run(
+                    "command -v qpkg_cli >/dev/null 2>&1 && "
+                    f"qpkg_cli -m {shlex.quote(fpath)} || echo NO_QPKG_CLI",
+                    timeout=1800,
+                )
+                if "NO_QPKG_CLI" in outq:
+                    job.line(
+                        f"{label}: qpkg_cli not available on this QTS version — "
+                        f"the file is at {fpath}; install it via "
+                        "App Center → Install Manually"
+                    )
+                    rc = rc or 2
+                elif rcq != 0:
+                    for ln in (outq + errq).splitlines():
+                        if ln.strip():
+                            job.line(ln)
+                    job.line(f"{label}: qpkg_cli exited {rcq}")
+                    rc = rc or rcq
+                else:
+                    for ln in outq.splitlines():
+                        if ln.strip():
+                            job.line(ln)
+                    job.line(f"{label}: installed {entry['version']}")
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"{label}: install failed: {exc}")
+                rc = rc or 1
+        return rc
+
+    def _catalog(self, h):
+        """The local qpkgcenter cache App Center maintains, if present."""
+        try:
+            rc, out, _ = h.run(f"cat {LOCAL_CATALOG} 2>/dev/null", timeout=30)
+            if rc == 0 and "<plugins>" in out:
+                return parse_catalog(out)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _installed_qpkgs(self) -> dict:
+        """{internalName: (install_path, version, display_name)}."""
+        out: dict = {}
+        try:
+            h = ssh_mod.SSHHost(self.host)
+            rc, lst, _ = h.run(QPKG_LIST_CMD, timeout=30)
+            if rc == 0:
+                for line in lst.splitlines():
+                    parts = line.split("|")
+                    if len(parts) >= 4:
+                        out[parts[0]] = (parts[1], parts[2], parts[3])
+        except Exception:  # noqa: BLE001
+            pass
+        return out
 
     def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
-        # Firmware only takes effect after the reboot; the reboot job's
-        # post-reboot check re-reads the version from getcfg.
-        return (True, "firmware verification deferred until reboot")
+        rem_names = {i.name for i in remaining}
+        bits: list[str] = []
+        ok = True
+        if not names:  # all mode: qpkgs judged from the refreshed listing
+            qrem = [i for i in remaining if i.kind == "qpkg" and i.updatable]
+            if qrem:
+                ok = False
+                bits.append(f"{len(qrem)} qpkg(s) still updatable")
+            else:
+                bits.append("no qpkgs pending")
+            bits.append("firmware verification deferred until reboot")
+            return (ok, "; ".join(bits))
+        if "QTS firmware" in names:
+            bits.append("firmware verification deferred until reboot")
+        others = [n for n in names if n != "QTS firmware"]
+        if others:
+            stragglers = [n for n in others if n in rem_names]
+            if stragglers:
+                ok = False
+                bits.append(f"still updatable after upgrade: {', '.join(stragglers)}")
+            else:
+                bits.append(f"{len(others)}/{len(others)} qpkg(s) updated")
+        return (ok, "; ".join(bits) or "nothing to verify")

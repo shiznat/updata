@@ -48,6 +48,34 @@ QNAP_XML = """\
 </updates>
 """
 
+QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<plugins>
+  <cachechk>20260101000000</cachechk>
+  <item>
+    <name><![CDATA[Plex Media Server]]></name>
+    <internalName>PlexMediaServer</internalName>
+    <version>1.42.0</version>
+    <platform>
+      <platformID>TS-X31</platformID>
+      <location>https://download.qnap.com/QPKG/PlexMediaServer_1.42.0_arm-x31.qpkg</location>
+    </platform>
+    <platform>
+      <platformID>TS-NASX86</platformID>
+      <location>https://download.qnap.com/QPKG/PlexMediaServer_1.42.0_x86_64.qpkg</location>
+    </platform>
+  </item>
+  <item>
+    <name><![CDATA[HBS 3]]></name>
+    <internalName>HBS3</internalName>
+    <version>5.2.3</version>
+    <platform>
+      <platformID>TS-X31</platformID>
+      <location>https://download.qnap.com/QPKG/HBS3_5.2.3_arm-x31.qpkg</location>
+    </platform>
+  </item>
+</plugins>
+"""
+
 # substring -> (rc, out, err) for qnap-type hosts
 QNAP_RESPONSES = [
     ("getcfg system version", (0, "5.2.10\n", "")),
@@ -58,6 +86,10 @@ QNAP_RESPONSES = [
     ("ln -sf", (0, "", "")),
     ("echo FOUND", (0, "FOUND\n", "")),
     ("update.sh", (0, "Flashing firmware...\nUpdate done.\n", "")),
+    ("uname -m", (0, "armv7l\n", "")),
+    ("platform.conf", (0, "ARM_MS\n", "")),
+    ("rssdoc/qpkgcenter", (0, QPKG_CATALOG_XML, "")),
+    ("Install_Path", (0, "", "")),  # stateful listing, handled in _match
 ]
 
 APT_RESPONSES = [
@@ -83,6 +115,7 @@ class FakeSSH:
     rebooted: set = set()   # host names rebooted so far
     upgraded: dict = {}     # host name -> set of upgraded package names
     dist_done: set = set()  # host names that ran dist-upgrade
+    qpkg_upgraded: set = set()  # qpkg internalNames upgraded so far
 
     def __init__(self, host):
         self.host = host
@@ -103,6 +136,11 @@ class FakeSSH:
             keep.append(ln)
         return "\n".join(keep) + "\n"
 
+    def _qpkg_listing(self):
+        ver = "1.42.0" if "PlexMediaServer" in FakeSSH.qpkg_upgraded else "1.41.0"
+        return ("PlexMediaServer|/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer|"
+                + ver + "|Plex Media Server\n")
+
     def _match(self, cmd):
         name = self.host.name
         if cmd.strip() == "reboot":
@@ -111,10 +149,18 @@ class FakeSSH:
         if "random/boot_id" in cmd:
             b = "bootid-after-222" if name in FakeSSH.rebooted else "bootid-before-111"
             return (0, b + "\n", "")
+        if "qpkg_cli -m" in cmd:
+            if "PlexMediaServer" in cmd:
+                FakeSSH.qpkg_upgraded.add("PlexMediaServer")
+            return (0, "Installing package...\nDone.\n", "")
+        if "wget -q -O" in cmd:
+            return (0, "DL_OK\n", "")
         for needle, resp in self.responses:
             if needle in cmd:
                 if needle == apt.LIST_CMD:
                     return (0, self._filtered_list(), "")
+                if needle == "Install_Path":
+                    return (0, self._qpkg_listing(), "")
                 if needle == apt.REBOOT_CHECK and name in FakeSSH.rebooted:
                     return (0, "", "")  # reboot cleared the flag
                 return resp
@@ -236,6 +282,51 @@ def test_qnap_backend():
     check("series filter", latest_in_series(QNAP_XML, "5.2.10") == "5.2.12")
     check("up to date", latest_in_series(
         '<f version="5.2.10"/>', "5.2.10") == "5.2.10")
+
+    # qpkg support
+    FakeSSH.qpkg_upgraded.clear()
+    result2 = backend.check(FakeJob())
+    check("platform detected", result2.info.get("platform") == "a31",
+          str(result2.info))
+    pq = next((i for i in result2.items if i.kind == "qpkg"), None)
+    check("qpkg item present", pq is not None)
+    check("qpkg display name", pq and pq.name == "Plex Media Server")
+    check("qpkg versions",
+          pq and pq.old_version == "1.41.0" and pq.new_version == "1.42.0",
+          pq and f"{pq.old_version}->{pq.new_version}")
+    check("qpkg updatable", pq and pq.updatable is True)
+    check("qpkg origin", pq and pq.origin == "app center")
+
+    job = FakeJob()
+    backend.upgrade(job, ["Plex Media Server"])
+    check("qpkg upgrade rc 0", job.rc == 0, str(job.rc))
+    texts = "\n".join(job.lines)
+    check("arm-x31 url picked", "arm-x31" in texts, texts[:300])
+    check("qpkg_cli ran", "qpkg_cli" in texts)
+    check("installed line", any("installed 1.42.0" in l for l in job.lines))
+
+    result3 = backend.check(FakeJob())
+    pq3 = next((i for i in result3.items if i.kind == "qpkg"), None)
+    check("qpkg version bumped",
+          pq3 and pq3.old_version == "1.42.0" and pq3.updatable is False,
+          pq3 and f"{pq3.old_version}->{pq3.new_version} up={pq3.updatable}")
+
+    # catalog parsing + platform mapping units
+    from updata.qpkg import detect_arch, parse_catalog, pick_location
+    cat = parse_catalog(QPKG_CATALOG_XML)
+    check("catalog parsed", set(cat) == {"PlexMediaServer", "HBS3"}, str(set(cat)))
+    check("catalog version", cat["PlexMediaServer"]["version"] == "1.42.0")
+    check("catalog locations", len(cat["PlexMediaServer"]["locations"]) == 2)
+    check("pick a31",
+          "arm-x31" in (pick_location(cat["PlexMediaServer"]["locations"], "a31") or ""))
+    check("pick i64",
+          "x86_64" in (pick_location(cat["PlexMediaServer"]["locations"], "i64") or ""))
+    check("pick single fallback", pick_location({"only": "u"}, "zzz") == "u")
+    check("pick none", pick_location(cat["PlexMediaServer"]["locations"], "a19") is None)
+    check("detect i64", detect_arch("x86_64", "x") == "i64")
+    check("detect a64", detect_arch("aarch64", "x") == "a64")
+    check("detect a41", detect_arch("armv7l", "ARM_AL") == "a41")
+    check("detect a19", detect_arch("armv5tel", "x") == "a19")
 
 
 def test_history():
@@ -366,6 +457,7 @@ def test_app():
     FakeSSH.rebooted.clear()
     FakeSSH.upgraded.clear()
     FakeSSH.dist_done.clear()
+    FakeSSH.qpkg_upgraded.clear()
     import updata.app as app_mod
 
     orig_init = FakeSSH.__init__
@@ -503,6 +595,7 @@ def test_app():
     check("qnap page shows firmware", "QTS firmware" in body)
     check("qnap page shows versions", "5.2.10" in body and "5.2.12" in body)
     check("qnap info panel", "TS-253E" in body)
+    check("qnap page shows plex", "Plex Media Server" in body)
 
     r = client.post("/h/qnap1/upgrade", json={"packages": ["QTS firmware"]})
     check("qnap upgrade submitted", r.status_code == 200)

@@ -36,6 +36,12 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   (`/proc/sys/kernel/random/boot_id` — changed means it really rebooted) and
   the reboot-required flag must clear; job pages carry a ✓/⚠ verified badge
   and history records the result
+- **QNAP qpkg updates** — App Center apps (Plex, etc.) are enumerated from
+  `/etc/config/qpkg.conf` + each package's `qpkg.cfg`, compared against the
+  local `qpkgcenter_eng.xml` catalog cache App Center maintains, and updated
+  headlessly: download the `.qpkg` from the catalog, install with
+  `qpkg_cli -m` (QTS 6.x). On older QTS without `qpkg_cli`, the file is left
+  on the NAS for App Center → Install Manually
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping
