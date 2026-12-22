@@ -20,7 +20,8 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 HEADER = """\
 # updata host inventory — managed from the web UI (/hosts) or by hand.
 # Fields: name, host, port, user, key_file, password, sudo, sudo_password,
-#         labels, type (apt|qnap), firmware_image (qnap only).
+#         labels, type (apt|qnap|ha), firmware_image (qnap only),
+#         token (ha only), alerts (per-host threshold overrides).
 # Saving from the UI rewrites this file (comments are not preserved).
 """
 

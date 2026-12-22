@@ -14,12 +14,22 @@
 #   sudo           — true when user != root and updates need sudo
 #   sudo_password  — only needed if sudo is NOT passwordless (NOPASSWD)
 #   labels         — freeform tags shown on the dashboard
-#   type           — "apt" (default: Debian/Ubuntu/Proxmox VE)
-#                    or "qnap" (QTS/QuTS hero firmware)
+#   type           — "apt" (default: Debian/Ubuntu/Proxmox VE),
+#                    "qnap" (QTS/QuTS hero firmware), or
+#                    "ha" (Home Assistant — REST API, no SSH)
 #
 # qnap-only:
 #   firmware_image — path to the firmware .img ON THE NAS, e.g.
 #                    /share/Public/TS-NAS.img (from QNAP Download Center)
+#
+# ha-only:
+#   token          — Home Assistant long-lived access token
+#                    (Profile → Security → Long-lived access tokens)
+#
+# any host:
+#   alerts         — per-host system-alert threshold overrides
+#                    (disk_pct, cpu_pct, cpu_minutes, mem_pct);
+#                    blank/absent keys inherit the global set
 #
 # sudo tip — on the target, /etc/sudoers.d/updata:
 #   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
