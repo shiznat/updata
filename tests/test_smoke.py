@@ -504,6 +504,77 @@ def test_auth():
     Path(hosts_tmp.name).unlink()
 
 
+def test_notify():
+    print("notifications:")
+    import tempfile
+
+    from updata.backends import CheckResult, UpdateItem
+    from updata.notify import NotifyManager
+
+    result = CheckResult(
+        items=[
+            UpdateItem("bash", "5.1", "5.2", "jammy-security", security=True),
+            UpdateItem("openssl", "3.0.2", "3.0.3", "jammy-security", security=True),
+            UpdateItem("pve-manager", "8.2", "8.3", "pve-no-subscription"),
+            UpdateItem("linux-image-6.8.0", "6.8", "6.9", "noble-updates"),
+            UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap",
+                       kind="firmware"),
+            UpdateItem("Plex Media Server", "1.41", "1.42", "app center",
+                       kind="qpkg"),
+        ],
+        reboot_required=True,
+        reboot_pkgs=["linux-image-6.8.0"],
+    )
+    cats = {c: True for c in ("security", "kernel", "reboot", "firmware", "qpkg")}
+    f = NotifyManager.classify(result, cats)
+    check("classify security", f.get("security") == ["bash", "openssl"],
+          str(f.get("security")))
+    check("classify kernel", f.get("kernel") == ["linux-image-6.8.0"],
+          str(f.get("kernel")))
+    check("classify reboot", f.get("reboot") == ["linux-image-6.8.0"])
+    check("classify firmware", len(f.get("firmware", [])) == 1)
+    check("classify qpkg", len(f.get("qpkg", [])) == 1)
+    check("pve-manager not kernel", "pve-manager" not in f.get("kernel", []))
+    cats2 = {"security": False, "kernel": False, "reboot": False,
+             "firmware": True, "qpkg": True}
+    f2 = NotifyManager.classify(result, cats2)
+    check("category toggles", set(f2) == {"firmware", "qpkg"}, str(set(f2)))
+    fp1 = NotifyManager.fingerprint("h", f)
+    check("fingerprint stable", fp1 == NotifyManager.fingerprint("h", dict(f)))
+    check("fingerprint varies", fp1 != NotifyManager.fingerprint("h", f2))
+
+    # dedupe + send via a stubbed webhook
+    nfile = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nfile.close()
+    nm = NotifyManager(nfile.name)
+    nm.save({"webhook_url": "https://example.test/hook", "enabled": True,
+             "interval_hours": 0, "categories": cats})
+    sent = []
+    nm.send = lambda url, embeds: (sent.append((url, embeds)), (True, "HTTP 204"))[1]
+    line = nm.notify_findings("h1", f)
+    check("notify line", line is not None and "notified" in line, str(line))
+    check("webhook used", sent and sent[0][0] == "https://example.test/hook")
+    emb = sent[0][1][0]
+    check("embed title", emb["title"] == "updata — h1", emb["title"])
+    check("embed body", "2 security" in emb["description"]
+          and "bash" in emb["description"], emb["description"][:100])
+    check("deduped", nm.notify_findings("h1", f) is None)
+    f_changed = {**f, "security": f["security"] + ["libssl3"]}
+    check("changed set re-notifies",
+          nm.notify_findings("h1", f_changed) is not None)
+    check("state persisted", "h1" in nm.state())
+    nm2 = NotifyManager(nfile.name)
+    check("state survives restart", "h1" in nm2.state()
+          and nm2.notify_findings("h1", f_changed) is None)
+    cfgd = nm2.config()
+    cfgd["enabled"] = False
+    nm2.save(cfgd)
+    before = len(sent)
+    nm2.notify_findings("h2", f)
+    check("disabled stays silent", len(sent) == before)
+    Path(nfile.name).unlink()
+
+
 def test_app():
     print("app flow:")
     import os
@@ -535,6 +606,20 @@ def test_app():
     os.environ["UPDATA_KEYS"] = keysdir
     os.environ["UPDATA_DATA"] = authdir
     os.environ["UPDATA_PASSWORD"] = "smoke-test-pass"
+
+    import json as _json
+
+    import updata.notify as notify_mod
+    notifyfile = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    _json.dump({"webhook_url": "https://discord.example.test/hook",
+                "enabled": True, "interval_hours": 0,
+                "categories": {c: True for c in notify_mod.CATEGORIES}},
+               notifyfile)
+    notifyfile.close()
+    os.environ["UPDATA_NOTIFY"] = notifyfile.name
+    sent_embeds = []
+    notify_mod.NotifyManager.send = lambda self, url, embeds: (
+        sent_embeds.extend(embeds), (True, "HTTP 204"))[1]
 
     ssh_mod.SSHHost = FakeSSH
     FakeSSH.rebooted.clear()
@@ -599,6 +684,16 @@ def test_app():
     check("job mentions count", any("5 update item(s)" in l["text"] for l in job["log"]))
     check("job notes reboot-required",
           any("reboot required" in l["text"] for l in job["log"]))
+    texts = [l["text"] for l in job["log"]]
+    check("high-priority logged",
+          any("high priority: 2 security, 1 reboot" in t for t in texts),
+          str(texts))
+    check("discord notified (fake)",
+          any(e.get("title") == "updata — fake" for e in sent_embeds),
+          str([e.get("title") for e in sent_embeds]))
+    fake_emb = next(e for e in sent_embeds if e.get("title") == "updata — fake")
+    check("fake embed content", "2 security" in fake_emb["description"]
+          and "bash" in fake_emb["description"], fake_emb["description"][:120])
 
     # host page shows items + info panel + reboot banner
     r = client.get("/h/fake")
@@ -701,6 +796,50 @@ def test_app():
     check("job page 200", r.status_code == 200)
     check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
 
+    # -- discord notifications: qnap findings + dedupe --
+    titles = [e.get("title") for e in sent_embeds]
+    check("discord notified (qnap1)", "updata — qnap1" in titles, str(titles))
+    qnap_emb = next(e for e in sent_embeds if e.get("title") == "updata — qnap1")
+    check("qnap embed content", "1 firmware" in qnap_emb["description"]
+          and "1 qpkg" in qnap_emb["description"], qnap_emb["description"][:120])
+    # fake's high-priority set changed (bash upgraded, reboot done) -> re-notify;
+    # an identical set right after -> silent
+    n0 = len(sent_embeds)
+    r = client.post("/h/fake/check")
+    for _ in range(50):
+        r = client.get("/api/host/fake/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.1)
+    n1 = len(sent_embeds)
+    check("changed set re-notifies", n1 == n0 + 1, f"{n0} -> {n1}")
+    r = client.post("/h/fake/check")
+    for _ in range(50):
+        r = client.get("/api/host/fake/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.1)
+    check("identical set deduped", len(sent_embeds) == n1, str(len(sent_embeds)))
+
+    # notifications settings page + save round-trip
+    r = client.get("/notifications")
+    check("notifications page 200", r.status_code == 200)
+    body = r.get_data(as_text=True)
+    check("notifications form", "Webhook URL" in body
+          and "Send test message" in body)
+    check("last-notified listed", "fake" in body and "qnap1" in body)
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+    }, follow_redirects=True)
+    check("notifications saved", "saved" in r.get_data(as_text=True))
+    r = client.get("/notifications")
+    check("config round-trip via UI",
+          "hook2" in r.get_data(as_text=True)
+          and 'value="12' in r.get_data(as_text=True))
+
     # -- auth gate (fresh clients) --
     c2 = app.test_client()
     r = c2.get("/")
@@ -731,6 +870,7 @@ def test_app():
     import shutil as _shutil
     _shutil.rmtree(keysdir, ignore_errors=True)
     _shutil.rmtree(authdir, ignore_errors=True)
+    Path(notifyfile.name).unlink()
 
 
 def test_hosts():
@@ -871,6 +1011,7 @@ test_history()
 test_keys()
 test_verify()
 test_auth()
+test_notify()
 test_app()
 test_hosts()
 

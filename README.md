@@ -164,6 +164,25 @@ hashlib, so the Pi needs no bcrypt/passlib:
 - `/api/*` returns 401 JSON instead of a redirect when unauthenticated,
   so the dashboard's fetch pollers fail cleanly
 
+## Notifications
+
+High-priority findings go to a Discord webhook — noise-controlled:
+
+- **Categories** (each toggleable at `/notifications`, 🔔 in the topbar):
+  security updates, kernel updates (`linux-image*`, `pve-kernel*`, …),
+  pending reboot, QNAP firmware, QNAP qpkg updates
+- **Deduplicated per host**: findings are fingerprinted; you're notified
+  when the set *changes* (a new security update, a new kernel), not on
+  every check — Proxmox's pile of point releases stays quiet
+- Every check job logs its findings (`high priority: 2 security, 1 reboot`)
+  regardless of webhook config
+- **Scheduled checks**: set an interval (hours) on the settings page and
+  the app checks every idle host on its own (daemon thread, 30s tick)
+- Config + last-notified state in `data/notify.json` (0600); the "Send
+  test message" button verifies the webhook end to end
+- Create the webhook: Discord channel → Settings → Integrations →
+  Webhooks → New Webhook → copy the URL
+
 ## Layout
 
 ```

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}updata — notifications{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/">← dashboard</a>{% endblock %}
+{% block content %}
+<h1>Discord notifications</h1>
+<p class="dim small" style="max-width:640px">
+  High-priority findings only — security updates, kernel updates, pending reboots,
+  QNAP firmware/qpkg updates. Deduplicated per host: you're notified when the set
+  <b>changes</b>, not on every check. Create a webhook in your Discord channel
+  (Channel settings → Integrations → Webhooks) and paste the URL below.
+</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if err %}<div class="flash flash-err">{{ err }}</div>{% endif %}
+<form class="hostform" method="post" style="max-width:640px">
+  <div class="fgrid" style="grid-template-columns:1fr">
+    <label>Webhook URL
+      <input name="webhook_url" type="text" placeholder="https://discord.com/api/webhooks/..."
+             value="{{ cfg.webhook_url }}">
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="enabled" {% if cfg.enabled %}checked{% endif %}>
+      notifications enabled
+    </label>
+    <label>Scheduled checks — interval in hours <span class="dim">(0 = manual only)</span>
+      <input name="interval_hours" type="number" step="0.5" min="0" value="{{ cfg.interval_hours }}">
+    </label>
+    <div>
+      <span class="dim small">High-priority categories:</span><br>
+      {% for c in categories %}
+      <label class="checkline" style="display:inline-block;margin-right:14px">
+        <input type="checkbox" name="cat_{{ c }}" {% if cfg.categories[c] %}checked{% endif %}> {{ c }}
+      </label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit" name="action" value="save">Save</button>
+    <button class="btn" type="submit" name="action" value="test">Send test message</button>
+  </div>
+</form>
+
+<h2 class="form-title">Last notified</h2>
+{% if state %}
+  {% for host, st in state.items() %}
+  <div class="hostkey">
+    <div class="hostkey-head">
+      <b class="mono">{{ host }}</b>
+      <span class="dim small">{{ st.ts | dt }}</span>
+      <span class="spacer"></span>
+      <span class="dim small">{{ st.counts_s }}</span>
+      {% if st.ok %}<span class="pill pill-ok">sent</span>
+      {% else %}<span class="pill pill-reboot">send failed</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+{% else %}
+<div class="dim small">No notifications sent yet.</div>
+{% endif %}
+{% endblock %}

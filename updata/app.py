@@ -1,6 +1,7 @@
 """Flask app: dashboard, host detail, host management, reboots, job API."""
 
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -21,6 +22,7 @@ from .backends import CheckResult, get_backend
 from .history import History
 from .hosts import Host
 from .keys import KeyManager
+from .notify import CATEGORIES, ORANGE, NotifyManager
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -94,6 +96,7 @@ def create_app() -> Flask:
     store = HostStore()
     hist = History()
     km = KeyManager()
+    notify = NotifyManager()
     auth = AuthManager()
     app.secret_key = auth.secret_key()
     app.config.update(
@@ -135,6 +138,18 @@ def create_app() -> Flask:
             job.line("reboot required (from a previously installed update)")
         hist.record(job.host, "check", count=len(result.items),
                     reboot_required=result.reboot_required)
+        # high-priority findings -> job log + discord (deduped per host)
+        findings = notify.classify(result, notify.config()["categories"])
+        if findings:
+            job.line("high priority: "
+                     + ", ".join(f"{len(v)} {k}" for k, v in findings.items()))
+            if notify.config().get("webhook_url"):
+                try:
+                    line = notify.notify_findings(job.host, findings)
+                    if line:
+                        job.line(line)
+                except Exception as exc:  # noqa: BLE001
+                    job.line(f"notify failed: {type(exc).__name__}: {exc}")
 
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
@@ -489,6 +504,75 @@ def create_app() -> Flask:
                 ), 401
             return render_template("account.html", user=user, msg="password changed")
         return render_template("account.html", user=user)
+
+    # -- notifications ----------------------------------------------------------------
+
+    @app.route("/notifications")
+    def notifications_page():
+        cfg = notify.config()
+        state = notify.state()
+        for st in state.values():
+            st["counts_s"] = (
+                ", ".join(f"{n} {k}" for k, n in st.get("counts", {}).items()) or "—"
+            )
+        return render_template(
+            "notify.html", cfg=cfg, state=state, categories=CATEGORIES,
+            msg=request.args.get("msg"), err=request.args.get("err"),
+        )
+
+    @app.route("/notifications", methods=["POST"])
+    def notifications_save():
+        f = request.form
+        cats = {c: f.get(f"cat_{c}") == "on" for c in CATEGORIES}
+        try:
+            interval = float(f.get("interval_hours") or 0)
+            if interval < 0:
+                raise ValueError
+        except ValueError:
+            interval = 0
+        cfg = {
+            "webhook_url": (f.get("webhook_url") or "").strip(),
+            "enabled": f.get("enabled") == "on",
+            "interval_hours": interval,
+            "categories": cats,
+        }
+        notify.save(cfg)
+        if f.get("action") == "test":
+            if not cfg["webhook_url"]:
+                return redirect(url_for("notifications_page", err="no webhook URL"))
+            ok, detail = notify.send(cfg["webhook_url"], [{
+                "title": "updata — test",
+                "description": "Test notification from updata — the webhook works.",
+                "color": ORANGE,
+            }])
+            return redirect(url_for(
+                "notifications_page",
+                msg="test sent ✓" if ok else f"test failed: {detail}"))
+        return redirect(url_for("notifications_page", msg="saved"))
+
+    # -- scheduled checks (interval_hours > 0) -------------------------------------------
+
+    def _scheduler_loop() -> None:
+        """Every 30s: if interval_hours > 0 and due, check all idle hosts."""
+        next_run = 0.0
+        while True:
+            time.sleep(30)
+            try:
+                ih = float(notify.config().get("interval_hours") or 0)
+            except Exception:  # noqa: BLE001
+                continue
+            if ih <= 0:
+                next_run = 0.0
+                continue
+            now = time.time()
+            if now >= next_run:
+                next_run = now + ih * 3600
+                for h in store.all():
+                    if not mgr.active_for_host(h.name):
+                        mgr.submit(h.name, "check", job_check, host_obj=h)
+
+    threading.Thread(target=_scheduler_loop, daemon=True,
+                     name="updata-scheduler").start()
 
     # -- template helpers -------------------------------------------------------------
 
