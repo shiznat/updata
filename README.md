@@ -20,6 +20,8 @@ Lists every upgradable item per host, lets you tick individual ones or hit
     UI uses), Container Station containers listed, firmware flash via the
     official SSH procedure (`/etc/init.d/update.sh`)
 - Live job logs (background thread per job, polled every 2s)
+- **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
+  change writes `hosts.yaml` back (atomic save, regenerated header)
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping
@@ -68,6 +70,12 @@ Env: `UPDATA_PORT`, `UPDATA_BIND`, `UPDATA_HOSTS` (path to hosts.yaml),
 `UPDATA_DEBUG=1`.
 
 ## Hosts
+
+Hosts are managed in the UI at `/hosts` (add/edit/remove) or by hand in
+`hosts.yaml`. The store is the source of truth at runtime; UI edits write
+`hosts.yaml` back atomically — since YAML dumps drop comments, saves
+regenerate a fixed header documenting the fields. Host names are immutable
+(remove + re-add to rename); blank password fields on edit mean "keep".
 
 ### apt hosts (Debian / Ubuntu / Proxmox VE)
 
@@ -121,6 +129,7 @@ updata/
   updata/
     app.py              # Flask routes + job bodies
     hosts.py            # hosts.yaml loader
+    store.py            # host registry + YAML write-back (UI CRUD)
     ssh.py              # paramiko wrapper (run + stream, sudo wrap)
     apt.py              # apt list parser + command builders
     jobs.py             # in-memory job manager
@@ -128,9 +137,9 @@ updata/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
-    templates/          # dashboard, host detail, job log
+    templates/          # dashboard, host detail, host mgmt, job log
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (46 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (68 checks)
 ```
 
 ## Docker (optional)

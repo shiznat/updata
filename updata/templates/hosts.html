@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}updata — hosts{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/">← dashboard</a>{% endblock %}
+{% block content %}
+<h1>Hosts</h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+
+<table class="pkgs">
+  <thead>
+    <tr><th>Name</th><th>Type</th><th>Address</th><th>Labels</th><th class="actions-col"></th></tr>
+  </thead>
+  <tbody>
+    {% for h in hosts %}
+    <tr data-name="{{ h.name }}">
+      <td class="mono"><a href="/h/{{ h.name }}">{{ h.name }}</a></td>
+      <td><span class="tag">{{ h.type }}</span></td>
+      <td class="mono dim">{{ h.address }}{% if h.sudo %} · sudo{% endif %}</td>
+      <td>{% for l in h.labels %}<span class="tag">{{ l }}</span>{% endfor %}</td>
+      <td class="actions-col">
+        <a class="btn btn-sm" href="/hosts/{{ h.name }}/edit">Edit</a>
+        <form method="post" action="/hosts/{{ h.name }}/delete" style="display:inline"
+              onsubmit="return confirm('Remove {{ h.name }} from the inventory?')">
+          <button class="btn btn-sm btn-danger" type="submit">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="dim">No hosts yet — add one below.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2 class="form-title">Add host</h2>
+{% include "host_form.html" %}
+{% endblock %}

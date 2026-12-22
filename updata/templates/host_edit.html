@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}updata — edit {{ host.name }}{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/hosts">← hosts</a>{% endblock %}
+{% block content %}
+<h1>Edit host <span class="mono dim">{{ host.name }}</span></h1>
+{% include "host_form.html" %}
+{% endblock %}

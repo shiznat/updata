@@ -10,6 +10,8 @@ Covers:
   4. Full app flow through Flask's test client with a fake SSH layer:
      dashboard -> check job -> items -> upgrade job -> 400/409 guards,
      plus a qnap host end to end.
+  5. Host management: store persistence, add/edit/delete via the UI,
+     validation, password-keep semantics, delete-while-running guard.
 """
 
 import sys
@@ -22,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 import updata.ssh as ssh_mod  # noqa: E402
 from updata import apt  # noqa: E402
 from updata.backends import UpdateItem, get_backend  # noqa: E402
-from updata.hosts import Host  # noqa: E402
+from updata.hosts import Host, load_hosts  # noqa: E402
 
 # ---------------------------------------------------------------- fixtures ---
 
@@ -287,7 +289,6 @@ def test_app():
     # qnap host end to end
     r = client.post("/h/qnap1/check")
     check("qnap check submitted", r.status_code == 200)
-    qid = r.get_json()["job"]["id"]
     for _ in range(50):
         r = client.get("/api/host/qnap1/active")
         if r.get_json()["job"] is None:
@@ -317,10 +318,133 @@ def test_app():
     Path(tmp.name).unlink()
 
 
+def test_hosts():
+    print("host management:")
+    import os
+    import tempfile
+
+    from updata.store import HostStore, host_to_dict
+
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write(
+        "hosts:\n"
+        "  - name: alpha\n"
+        "    host: 10.9.9.1\n"
+        "  - name: slowy\n"
+        "    host: 10.9.9.2\n"
+    )
+    tmp.close()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+
+    # store unit: defaults omitted, round-trip
+    h = Host(name="x", host="10.0.0.1")
+    d = host_to_dict(h)
+    check("dict omits defaults", d == {"name": "x", "host": "10.0.0.1"}, str(d))
+    h2 = Host(name="y", host="10.0.0.2", port=2222, user="u", sudo=True,
+              labels=["a"], type="qnap", firmware_image="/f.img", password="sec")
+    d2 = host_to_dict(h2)
+    check("dict keeps extras", d2.get("port") == 2222 and d2.get("type") == "qnap"
+          and d2.get("password") == "sec" and d2.get("sudo") is True, str(d2))
+
+    store = HostStore(tmp.name)
+    check("store loads", set(store.hosts) == {"alpha", "slowy"})
+    store.add(Host(name="beta", host="10.9.9.9"))
+    reloaded = {h.name for h in load_hosts(tmp.name)}
+    check("persisted to yaml", "beta" in reloaded, str(reloaded))
+    store.remove("beta")
+    reloaded = {h.name for h in load_hosts(tmp.name)}
+    check("remove persisted", reloaded == {"alpha", "slowy"}, str(reloaded))
+
+    # app-level CRUD
+    ssh_mod.SSHHost = FakeSSH
+    orig_init = FakeSSH.__init__
+
+    def delayed_init(self, host):
+        orig_init(self, host)
+        if host.name == "slowy":
+            self.delay = 1.5
+
+    FakeSSH.__init__ = delayed_init
+
+    import updata.app as app_mod
+    app = app_mod.create_app()
+    app.testing = True
+    client = app.test_client()
+
+    r = client.get("/hosts")
+    check("hosts page 200", r.status_code == 200)
+    body = r.get_data(as_text=True)
+    check("hosts page lists", "alpha" in body and "slowy" in body)
+    check("add form present", "Add host" in body)
+
+    r = client.get("/hosts/new")
+    check("new form 200", r.status_code == 200)
+
+    # create
+    r = client.post("/hosts", data={
+        "name": "beta", "host": "10.9.9.9", "port": "22", "user": "root",
+        "type": "apt", "labels": "test, vm", "sudo": "on",
+        "key_file": "~/.ssh/id_ed25519", "password": "sec",
+    }, follow_redirects=True)
+    check("create redirects", r.status_code in (302, 200), str(r.status_code))
+    body = r.get_data(as_text=True)
+    check("create flash", "added beta" in body)
+    beta = next(h for h in load_hosts(tmp.name) if h.name == "beta")
+    check("beta persisted fields", beta.sudo and beta.password == "sec"
+          and beta.labels == ["test", "vm"] and beta.key_file == "~/.ssh/id_ed25519")
+
+    # duplicate name
+    r = client.post("/hosts", data={"name": "beta", "host": "10.9.9.9"})
+    check("duplicate 400", r.status_code == 400, str(r.status_code))
+    check("duplicate error shown", "already exists" in r.get_data(as_text=True))
+
+    # invalid port
+    r = client.post("/hosts", data={"name": "gamma", "port": "99999"})
+    check("bad port 400", r.status_code == 400, str(r.status_code))
+
+    # bad name
+    r = client.post("/hosts", data={"name": "has space", "port": "22"})
+    check("bad name 400", r.status_code == 400, str(r.status_code))
+
+    # edit: change user/port, blank password = keep
+    r = client.post("/hosts/beta", data={
+        "name": "beta", "host": "10.9.9.9", "port": "2222", "user": "youruser",
+        "type": "apt", "sudo": "on", "password": "",
+    }, follow_redirects=True)
+    check("edit redirects", r.status_code in (302, 200), str(r.status_code))
+    beta = next(h for h in load_hosts(tmp.name) if h.name == "beta")
+    check("edit applied", beta.user == "youruser" and beta.port == 2222)
+    check("password kept on blank", beta.password == "sec", str(beta.password))
+
+    r = client.get("/hosts/beta/edit")
+    check("edit page 200", r.status_code == 200)
+    check("edit page prefilled", 'value="youruser"' in r.get_data(as_text=True))
+
+    # delete while a job is running -> 409
+    r = client.post("/h/slowy/check")
+    check("slowy check submitted", r.status_code == 200)
+    r = client.post("/hosts/slowy/delete")
+    check("delete 409 while running", r.status_code == 409, str(r.status_code))
+
+    # delete beta
+    r = client.post("/hosts/beta/delete", follow_redirects=True)
+    check("delete redirects", r.status_code in (302, 200), str(r.status_code))
+    check("removed flash", "removed beta" in r.get_data(as_text=True))
+    names = {h.name for h in load_hosts(tmp.name)}
+    check("beta gone from yaml", names == {"alpha", "slowy"}, str(names))
+
+    # dashboard reflects removal
+    r = client.get("/")
+    check("dashboard drops beta", 'data-host="beta"' not in r.get_data(as_text=True))
+
+    Path(tmp.name).unlink()
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
 test_app()
+test_hosts()
 
 print()
 if failures:

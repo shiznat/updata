@@ -1,0 +1,63 @@
+{# Shared add/edit host form. Expects: host (Host|None), errors (dict), form. #}
+<form class="hostform" method="post"
+      action="{{ '/hosts/' ~ host.name if host else '/hosts' }}">
+  {% if errors %}
+  <div class="errbox">
+    {% for k, v in errors.items() %}<div><b>{{ k }}</b>: {{ v }}</div>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="fgrid">
+    <label>Name
+      <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+             value="{{ host.name if host else (form.get('name', '') if form else '') }}"
+             {% if host %}readonly title="name is immutable — remove and re-add to rename"{% endif %}>
+    </label>
+    <label>Address
+      <input name="host" placeholder="IP or hostname (default: name)"
+             value="{{ host.host if host else (form.get('host', '') if form else '') }}">
+    </label>
+    <label>SSH port
+      <input name="port" value="{{ host.port if host else (form.get('port', '22') if form else '22') }}">
+    </label>
+    <label>User
+      <input name="user" value="{{ host.user if host else (form.get('user', 'root') if form else 'root') }}">
+    </label>
+    <label>Type
+      <select name="type">
+        {% set cur = host.type if host else (form.get('type', 'apt') if form else 'apt') %}
+        <option value="apt" {% if cur == 'apt' %}selected{% endif %}>apt — Debian/Ubuntu/Proxmox VE</option>
+        <option value="qnap" {% if cur == 'qnap' %}selected{% endif %}>qnap — QTS/QuTS hero firmware</option>
+      </select>
+    </label>
+    <label>Labels
+      <input name="labels" placeholder="comma, separated"
+             value="{{ host.labels | join(', ') if host else (form.get('labels', '') if form else '') }}">
+    </label>
+    <label>Key file
+      <input name="key_file" placeholder="~/.ssh/id_ed25519"
+             value="{{ host.key_file or '' if host else (form.get('key_file', '') if form else '') }}">
+    </label>
+    <label>SSH password
+      <input type="password" name="password"
+             placeholder="{{ 'blank = keep current' if host else 'optional (prefer key)' }}"
+             value="{{ host.password or '' if host else '' }}">
+    </label>
+    <label>Sudo password
+      <input type="password" name="sudo_password"
+             placeholder="{{ 'blank = keep current' if host else 'only if sudo is not NOPASSWD' }}"
+             value="{{ host.sudo_password or '' if host else '' }}">
+    </label>
+    <label>Firmware image <span class="dim">(qnap)</span>
+      <input name="firmware_image" placeholder="/share/Public/MODEL.img"
+             value="{{ host.firmware_image or '' if host else (form.get('firmware_image', '') if form else '') }}">
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
+      sudo — user is not root
+    </label>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">{{ 'Save changes' if host else 'Add host' }}</button>
+    {% if host %}<a class="btn" href="/hosts">Cancel</a>{% endif %}
+  </div>
+</form>

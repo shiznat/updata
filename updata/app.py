@@ -1,13 +1,15 @@
-"""Flask app: dashboard, host detail, check/upgrade endpoints, job API."""
+"""Flask app: dashboard, host detail, host management, job API."""
 
+import re
 import time
 from dataclasses import dataclass, field
 
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
 
 from .backends import CheckResult, get_backend
-from .hosts import Host, load_hosts
+from .hosts import Host
 from . import jobs as jobs_mod
+from .store import HostStore, NAME_RE
 
 
 @dataclass
@@ -18,16 +20,70 @@ class HostState:
     error: str | None = None
 
 
+def parse_host_form(f, existing: Host | None = None):
+    """Parse the add/edit host form. Returns (Host | None, errors dict).
+
+    On edit, blank password fields mean "keep the existing value".
+    """
+    errors: dict[str, str] = {}
+    name = (f.get("name") or "").strip()
+    if not name:
+        errors["name"] = "required"
+    elif not NAME_RE.match(name):
+        errors["name"] = "letters, digits, '-' and '_' only"
+
+    addr = (f.get("host") or "").strip() or name
+    try:
+        port = int(f.get("port") or 22)
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        errors["port"] = "must be 1-65535"
+        port = 22
+
+    htype = (f.get("type") or "apt").strip().lower()
+    if htype not in ("apt", "qnap"):
+        errors["type"] = "must be 'apt' or 'qnap'"
+        htype = "apt"
+
+    user = (f.get("user") or "root").strip() or "root"
+    sudo = f.get("sudo") == "on"
+    labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
+
+    pw = f.get("password") or None
+    spw = f.get("sudo_password") or None
+    if existing is not None:
+        if pw is None:
+            pw = existing.password
+        if spw is None:
+            spw = existing.sudo_password
+
+    host = Host(
+        name=name,
+        host=addr,
+        port=port,
+        user=user,
+        key_file=(f.get("key_file") or "").strip() or None,
+        password=pw,
+        sudo=sudo,
+        sudo_password=spw,
+        labels=labels,
+        type=htype,
+        firmware_image=(f.get("firmware_image") or "").strip() or None,
+    )
+    return (None if errors else host), errors
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
-    hosts: dict[str, Host] = {h.name: h for h in load_hosts()}
-    states: dict[str, HostState] = {name: HostState() for name in hosts}
+    store = HostStore()
+    states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
     # -- helpers ---------------------------------------------------------------
 
     def get_host(name: str) -> Host:
-        h = hosts.get(name)
+        h = store.get(name)
         if h is None:
             abort(404, f"unknown host: {name}")
         return h
@@ -62,14 +118,14 @@ def create_app() -> Flask:
         except Exception as exc:  # noqa: BLE001
             job.line(f"post-update refresh failed: {exc}")
 
-    # -- routes --------------------------------------------------------------------
+    # -- dashboard / host pages ----------------------------------------------------
 
     @app.route("/")
     def dashboard():
-        active = {name: mgr.active_for_host(name) for name in hosts}
+        active = {name: mgr.active_for_host(name) for name in store.hosts}
         return render_template(
             "dashboard.html",
-            hosts=list(hosts.values()),
+            hosts=store.all(),
             states=states,
             active=active,
             now=time.time(),
@@ -85,6 +141,70 @@ def create_app() -> Flask:
             active=mgr.active_for_host(name),
             now=time.time(),
         )
+
+    # -- host management ------------------------------------------------------------
+
+    @app.route("/hosts")
+    def hosts_page():
+        return render_template(
+            "hosts.html",
+            hosts=store.all(),
+            msg=request.args.get("msg"),
+        )
+
+    @app.route("/hosts/new")
+    def hosts_new():
+        return render_template("host_form.html", host=None, errors={}, form={})
+
+    @app.route("/hosts", methods=["POST"])
+    def hosts_create():
+        f = request.form
+        host, errors = parse_host_form(f)
+        if host is None:
+            return render_template("host_form.html", host=None, errors=errors, form=f), 400
+        try:
+            store.add(host)
+        except ValueError as exc:
+            return render_template(
+                "host_form.html", host=None, errors={"name": str(exc)}, form=f
+            ), 400
+        states[host.name] = HostState()
+        return redirect(url_for("hosts_page", msg=f"added {host.name}"))
+
+    @app.route("/hosts/<name>/edit")
+    def hosts_edit(name):
+        h = get_host(name)
+        return render_template("host_edit.html", host=h, errors={}, form={})
+
+    @app.route("/hosts/<name>", methods=["POST"])
+    def hosts_update(name):
+        existing = get_host(name)
+        host, errors = parse_host_form(request.form, existing=existing)
+        if host is None:
+            return render_template(
+                "host_form.html", host=existing, errors=errors, form=request.form
+            ), 400
+        if host.name != name:
+            return render_template(
+                "host_form.html",
+                host=existing,
+                errors={"name": "name is immutable — remove and re-add to rename"},
+                form=request.form,
+            ), 400
+        store.update(name, host)
+        states.setdefault(name, HostState())
+        return redirect(url_for("hosts_page", msg=f"updated {name}"))
+
+    @app.route("/hosts/<name>/delete", methods=["POST"])
+    def hosts_delete(name):
+        get_host(name)
+        if mgr.active_for_host(name):
+            abort(409, "a job is running on this host")
+        store.remove(name)
+        states.pop(name, None)
+        return redirect(url_for("hosts_page", msg=f"removed {name}"))
+
+    # -- check / upgrade ---------------------------------------------------------------
 
     @app.route("/h/<name>/check", methods=["POST"])
     def host_check(name):
@@ -109,7 +229,7 @@ def create_app() -> Flask:
     @app.route("/api/check-all", methods=["POST"])
     def check_all():
         submitted = []
-        for h in hosts.values():
+        for h in store.all():
             if not mgr.active_for_host(h.name):
                 job = mgr.submit(h.name, "check", job_check, host_obj=h)
                 submitted.append(job.to_dict())
