@@ -106,11 +106,13 @@ Env: `UPDATA_PORT`, `UPDATA_BIND`, `UPDATA_HOSTS` (path to hosts.yaml),
 
 ## Hosts
 
-Hosts are managed in the UI at `/hosts` (add/edit/remove) or by hand in
-`hosts.yaml`. The store is the source of truth at runtime; UI edits write
-`hosts.yaml` back atomically — since YAML dumps drop comments, saves
-regenerate a fixed header documenting the fields. Host names are immutable
-(remove + re-add to rename); blank password fields on edit mean "keep".
+`hosts.yaml` is your **live inventory** (gitignored) — start from the
+example: `cp hosts.yaml.example hosts.yaml`. Hosts are managed in the UI
+at `/hosts` (add/edit/remove) or by hand. The store is the source of
+truth at runtime; UI edits write `hosts.yaml` back atomically — since
+YAML dumps drop comments, saves regenerate a fixed header documenting
+the fields. Host names are immutable (remove + re-add to rename); blank
+password fields on edit mean "keep".
 
 ### apt hosts (Debian / Ubuntu / Proxmox VE)
 

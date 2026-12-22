@@ -48,13 +48,15 @@ def load_hosts(path: str | None = None) -> list[Host]:
             user: admin
             type: qnap
             key_file: ~/.ssh/id_ed25519
-            firmware_image: /share/Public/TS-253E.img
+            firmware_image: /share/Public/TS-NAS.img
     """
     cfg_path = Path(
         path
         or os.environ.get("UPDATA_HOSTS")
         or BASE_DIR / "hosts.yaml"
     )
+    if not cfg_path.exists():
+        return []  # fresh clone: copy hosts.yaml.example first
     data = yaml.safe_load(cfg_path.read_text()) or {}
     hosts: list[Host] = []
     for h in data.get("hosts", []):

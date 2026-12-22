@@ -61,7 +61,12 @@ fi
 
 # -- 3. sanity checks ---------------------------------------------------------------
 if [ ! -f "$DIR/hosts.yaml" ]; then
-    echo "!! WARNING: no hosts.yaml in $DIR — create it before relying on the UI"
+    if [ -f "$DIR/hosts.yaml.example" ]; then
+        cp "$DIR/hosts.yaml.example" "$DIR/hosts.yaml"
+        echo "==> created hosts.yaml from hosts.yaml.example — edit it"
+    else
+        echo "!! WARNING: no hosts.yaml in $DIR — create it before relying on the UI"
+    fi
 fi
 if [ "$DRY_RUN" != 1 ]; then
     "$PY" -c "import updata" >/dev/null 2>&1 || {

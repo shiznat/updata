@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 updata.log
 data/
+# live host inventory — see hosts.yaml.example
+hosts.yaml
