@@ -1,9 +1,12 @@
 """Flask app: dashboard, host detail, host management, reboots, job API."""
 
+import json
+import os
 import re
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from flask import (
     Flask,
@@ -31,6 +34,23 @@ from .settings import SettingsManager
 from .stats import StatsSampler
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _local_boot_id() -> str | None:
+    """This machine's kernel boot id. Equal to a host's SSH-read boot id
+    means the host IS this machine — how a self-reboot is detected."""
+    try:
+        out = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return out or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _selfreboot_marker() -> Path:
+    base = os.environ.get("UPDATA_DATA") or str(BASE_DIR / "data")
+    return Path(base) / "pending_reboot.json"
 
 
 @dataclass
@@ -122,6 +142,32 @@ def create_app() -> Flask:
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
+    # self-reboot verification across restart: if a reboot of THIS host was
+    # in flight when the process went down, prove it from the boot id now
+    def _check_selfreboot() -> None:
+        p = _selfreboot_marker()
+        if not p.exists():
+            return
+        try:
+            rec = json.loads(p.read_text())
+        except Exception:  # noqa: BLE001
+            rec = {}
+        try:
+            p.unlink()
+        except Exception:  # noqa: BLE001
+            pass
+        before = rec.get("boot_id_before")
+        after = _local_boot_id()
+        host = rec.get("host", "?")
+        if before and after:
+            changed = before != after
+            hist.record(host, "reboot", reason="self-reboot",
+                        verified=changed,
+                        note=("boot id changed across restart" if changed
+                              else "boot id unchanged across restart"))
+
+    _check_selfreboot()
+
     # -- helpers ---------------------------------------------------------------
 
     def get_host(name: str) -> Host:
@@ -205,6 +251,20 @@ def create_app() -> Flask:
                 boot_before = out.strip()
         except Exception:  # noqa: BLE001
             pass
+        # self-reboot? If the target IS this host, the wait-for-recovery
+        # poller below dies with the process — leave a marker the next
+        # startup verifies from the boot id.
+        if boot_before and boot_before == _local_boot_id():
+            job.line("target is this host — the UI goes down for the "
+                     "reboot; leaving a verification marker for startup")
+            try:
+                _selfreboot_marker().write_text(json.dumps({
+                    "host": host.name,
+                    "boot_id_before": boot_before,
+                    "ts": time.time(),
+                }))
+            except Exception:  # noqa: BLE001
+                pass
         job.line(f"issuing reboot on {host.name}")
         try:
             rc = h.stream("reboot", job.line)

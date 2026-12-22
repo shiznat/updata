@@ -280,6 +280,26 @@ High-priority findings go to a Discord webhook — noise-controlled:
   `/account`): blank current-password means "keep current", and a new
   password without the old one is rejected.
 
+## Self-hosting (updata as its own endpoint)
+
+updata can update *itself*: add the runner as a host (`host: 127.0.0.1`
+or its LAN IP, `type: apt`). Upgrades stream in-process as usual — the
+service and its venv aren't package-managed, so apt won't kill updata
+mid-upgrade.
+
+The **reboot** is the event: the reboot job's wait-for-recovery poller
+dies *with the process* when the target is the host itself. So before
+rebooting itself, updata writes a verification marker
+(`data/pending_reboot.json`, holding the pre-reboot boot id); on the
+next startup it compares the local boot id — changed → the reboot is
+recorded as **verified** in history, unchanged → unverified. The UI is
+down for the ~60–90s reboot, the host card self-clears (the
+reboot-required flag is gone), and history carries the verdict.
+
+Detection is by **boot id, not address**: the job compares the SSH-read
+boot id against the local one — equal means the same machine, however
+the host is addressed (127.0.0.1, LAN IP, or hostname).
+
 ## Layout
 
 ```

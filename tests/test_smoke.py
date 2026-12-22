@@ -1461,6 +1461,93 @@ def test_hosts():
     Path(db.name).unlink()
 
 
+def test_selfreboot():
+    print("self-reboot verification:")
+    import json
+    import os
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from updata.history import History
+    import updata.app as app_mod
+    import updata.ssh as ssh_mod
+
+    pw = "smoke-test-pass"
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write("hosts:\n  - name: selfbox\n    host: 127.0.0.1\n")
+    tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    os.environ["UPDATA_PASSWORD"] = pw
+
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.rebooted = set()
+    FakeSSH.upgraded = {}
+    FakeSSH.dist_done = set()
+    FakeSSH.qpkg_upgraded = set()
+
+    marker = app_mod._selfreboot_marker()
+    orig_local = app_mod._local_boot_id
+    try:
+        # -- self-detection: the SSH-read boot id equals the local one --
+        app_mod._local_boot_id = lambda: "bootid-before-111"
+        app = app_mod.create_app()
+        app.testing = True
+        client = app.test_client()
+        client.post("/login", data={"password": pw})
+
+        r = client.post("/h/selfbox/reboot")
+        rid = r.get_json()["job"]["id"]
+        job = {}
+        for _ in range(50):
+            job = client.get(f"/api/jobs/{rid}").get_json()["job"]
+            if job["status"] != "running":
+                break
+            time.sleep(0.1)
+        texts = [l["text"] for l in job.get("log", [])]
+        check("self detected", any("target is this host" in t for t in texts),
+              str(texts[-3:]))
+        check("marker written", marker.exists())
+        rec = json.loads(marker.read_text()) if marker.exists() else {}
+        check("marker boot id",
+              rec.get("boot_id_before") == "bootid-before-111", str(rec))
+        check("marker host", rec.get("host") == "selfbox")
+
+        # -- startup verify: marker + changed boot id -> verified --
+        app_mod._local_boot_id = lambda: "bootid-new-333"
+        app_mod.create_app()  # startup check consumes the marker + records
+        check("marker consumed", not marker.exists())
+        rb = [r for r in History(db.name).recent("selfbox")
+              if r["kind"] == "reboot"]
+        check("verified across restart",
+              any(r["detail"].get("verified") is True
+                  and r["detail"].get("reason") == "self-reboot" for r in rb),
+              str([r["summary"] for r in rb]))
+
+        # -- startup, no reboot: unchanged boot id -> unverified --
+        marker.write_text(json.dumps({
+            "host": "selfbox", "boot_id_before": "bootid-same", "ts": 0}))
+        app_mod._local_boot_id = lambda: "bootid-same"
+        app_mod.create_app()
+        check("marker consumed 2", not marker.exists())
+        rb = [r for r in History(db.name).recent("selfbox")
+              if r["kind"] == "reboot"]
+        check("unchanged -> unverified",
+              any(r["detail"].get("verified") is False
+                  and r["detail"].get("reason") == "self-reboot" for r in rb),
+              str([r["summary"] for r in rb]))
+    finally:
+        app_mod._local_boot_id = orig_local
+        Path(tmp.name).unlink(missing_ok=True)
+        Path(db.name).unlink(missing_ok=True)
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -1476,6 +1563,7 @@ test_sessions()
 test_mfa()
 test_app()
 test_hosts()
+test_selfreboot()
 
 print()
 if failures:
