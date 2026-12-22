@@ -1,0 +1,96 @@
+"""Persistent event history (SQLite): upgrades, reboots, checks per host."""
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def summarize(kind: str, d: dict) -> str:
+    """Human one-liner for an event."""
+    if kind == "upgrade":
+        pkgs = d.get("packages")
+        if pkgs == "all":
+            what = "all pending"
+        elif isinstance(pkgs, list) and pkgs:
+            what = ", ".join(pkgs[:8])
+            if len(pkgs) > 8:
+                what += f" +{len(pkgs) - 8} more"
+        else:
+            what = str(pkgs or "?")
+        bits = [what]
+        if d.get("rc") is not None:
+            bits.append(f"rc={d['rc']}")
+        if d.get("reboot_required"):
+            bits.append("reboot required")
+        rem = d.get("remaining")
+        if rem is not None:
+            bits.append(f"{rem} remaining")
+        return " · ".join(bits)
+    if kind == "reboot":
+        return f"reboot ({d.get('reason', 'manual')})"
+    if kind == "check":
+        s = f"{d.get('count', 0)} update item(s) available"
+        if d.get("reboot_required"):
+            s += " · reboot pending"
+        return s
+    return json.dumps(d)
+
+
+class History:
+    def __init__(self, path: str | None = None):
+        self.path = Path(
+            path
+            or os.environ.get("UPDATA_DB")
+            or BASE_DIR / "data" / "history.db"
+        )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        with self._lock:
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS events ("
+                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " host TEXT NOT NULL,"
+                " ts REAL NOT NULL,"
+                " kind TEXT NOT NULL,"
+                " detail TEXT)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_events_host ON events(host, ts)"
+            )
+            self._conn.commit()
+
+    def record(self, host: str, kind: str, **detail) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO events (host, ts, kind, detail) VALUES (?,?,?,?)",
+                (host, time.time(), kind, json.dumps(detail)),
+            )
+            self._conn.commit()
+
+    def recent(self, host: str | None = None, limit: int = 50) -> list[dict]:
+        with self._lock:
+            if host:
+                rows = self._conn.execute(
+                    "SELECT ts, kind, detail FROM events WHERE host=? "
+                    "ORDER BY ts DESC LIMIT ?",
+                    (host, limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT ts, kind, detail FROM events ORDER BY ts DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        out = []
+        for ts, kind, detail_s in rows:
+            detail = json.loads(detail_s) if detail_s else {}
+            out.append(
+                {"ts": ts, "kind": kind, "detail": detail,
+                 "summary": summarize(kind, detail)}
+            )
+        return out

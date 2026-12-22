@@ -20,6 +20,12 @@ Lists every upgradable item per host, lets you tick individual ones or hit
     UI uses), Container Station containers listed, firmware flash via the
     official SSH procedure (`/etc/init.d/update.sh`)
 - Live job logs (background thread per job, polled every 2s)
+- **Reboot control** — reboot-required detection on every check (with the
+  kernel packages that triggered it), amber badges on the dashboard, a
+  per-host *Reboot now* button, and wait-for-recovery: the reboot job polls
+  SSH until the host answers again (15 min cap) and re-checks the flag
+- **Update history** — persistent SQLite event log (upgrades with package
+  lists, reboots, checks) shown per host; survives restarts
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -152,15 +158,14 @@ cd deploy && docker compose up -d
 
 ## Roadmap (iteration candidates)
 
-- [ ] Persistent job history (SQLite) + on-disk check cache
+- [x] Persistent job history (SQLite) + update history per host
+- [x] Reboot button per host + reboot-required detection
 - [ ] Proxmox-aware: `pveversion`, subscription/no-subscription repos,
-      kernel grouping, reboot-node button
-- [ ] QNAP: automatic firmware image download, container update/recreate,
-      reboot button
+      kernel grouping
+- [ ] QNAP: automatic firmware image download, container update/recreate
 - [ ] Scheduled checks (cron-style) + Discord/webhook notifications
-- [ ] Auth (the UI can run apt as root / flash a NAS — don't expose it raw)
+- [ ] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
-- [ ] Reboot button per host
 
 ## Notes
 

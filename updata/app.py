@@ -1,4 +1,4 @@
-"""Flask app: dashboard, host detail, host management, job API."""
+"""Flask app: dashboard, host detail, host management, reboots, job API."""
 
 import re
 import time
@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
 
+from . import apt, ssh
 from .backends import CheckResult, get_backend
+from .history import History
 from .hosts import Host
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
@@ -18,6 +20,8 @@ class HostState:
     info: dict = field(default_factory=dict)
     checked_at: float | None = None
     error: str | None = None
+    reboot_required: bool = False
+    reboot_pkgs: list = field(default_factory=list)
 
 
 def parse_host_form(f, existing: Host | None = None):
@@ -77,6 +81,7 @@ def parse_host_form(f, existing: Host | None = None):
 def create_app() -> Flask:
     app = Flask(__name__)
     store = HostStore()
+    hist = History()
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
@@ -93,6 +98,8 @@ def create_app() -> Flask:
         st.items = result.items
         st.info = result.info
         st.error = result.error
+        st.reboot_required = result.reboot_required
+        st.reboot_pkgs = result.reboot_pkgs
         st.checked_at = time.time()
 
     # -- job bodies --------------------------------------------------------------
@@ -106,17 +113,52 @@ def create_app() -> Flask:
             raise
         store_result(job, job.host_obj, result)
         job.line(f"{len(result.items)} update item(s) found")
+        if result.reboot_required:
+            job.line("reboot required (from a previously installed update)")
+        hist.record(job.host, "check", count=len(result.items),
+                    reboot_required=result.reboot_required)
 
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
         backend.upgrade(job, job.packages)
         # refresh listing
+        result = None
         try:
             result = backend.check(job)
             store_result(job, job.host_obj, result)
             job.line(f"post-update: {len(result.items)} item(s) remaining")
         except Exception as exc:  # noqa: BLE001
             job.line(f"post-update refresh failed: {exc}")
+        hist.record(job.host, "upgrade",
+                    packages=job.packages or "all",
+                    rc=job.rc,
+                    reboot_required=job.reboot_required,
+                    remaining=len(result.items) if result else None)
+
+    def job_reboot(job) -> None:
+        host = job.host_obj
+        h = ssh.SSHHost(host)
+        hist.record(host.name, "reboot", reason="manual")
+        job.line(f"issuing reboot on {host.name}")
+        try:
+            rc = h.stream("reboot", job.line)
+            job.line(f"reboot command exited {rc}")
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"connection closed ({type(exc).__name__}) — expected during reboot")
+        job.line("waiting for host to come back (up to 15 min)")
+        if h.wait_online(timeout=900, interval=20):
+            job.line("host is back online")
+            try:
+                _, out, _ = h.run(apt.REBOOT_CHECK)
+                if out.strip():
+                    job.reboot_required = True
+                    job.line(f"still reboot-required: {out.strip()}")
+                else:
+                    job.line("reboot-required flag cleared")
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"post-reboot check failed: {exc}")
+        else:
+            job.line("host did not come back within 15 minutes — check it manually")
 
     # -- dashboard / host pages ----------------------------------------------------
 
@@ -139,6 +181,7 @@ def create_app() -> Flask:
             host=h,
             state=states[name],
             active=mgr.active_for_host(name),
+            history=hist.recent(name, limit=30),
             now=time.time(),
         )
 
@@ -204,7 +247,7 @@ def create_app() -> Flask:
         states.pop(name, None)
         return redirect(url_for("hosts_page", msg=f"removed {name}"))
 
-    # -- check / upgrade ---------------------------------------------------------------
+    # -- check / upgrade / reboot ------------------------------------------------------
 
     @app.route("/h/<name>/check", methods=["POST"])
     def host_check(name):
@@ -224,6 +267,14 @@ def create_app() -> Flask:
         if mgr.active_for_host(h.name):
             abort(409, "a job is already running on this host")
         job = mgr.submit(h.name, "upgrade", job_upgrade, host_obj=h, packages=pkgs)
+        return jsonify(job=job.to_dict())
+
+    @app.route("/h/<name>/reboot", methods=["POST"])
+    def host_reboot(name):
+        h = get_host(name)
+        if mgr.active_for_host(h.name):
+            abort(409, "a job is already running on this host")
+        job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
         return jsonify(job=job.to_dict())
 
     @app.route("/api/check-all", methods=["POST"])
@@ -269,5 +320,11 @@ def create_app() -> Flask:
         if delta < 86400:
             return f"{int(delta // 3600)}h ago"
         return f"{int(delta // 86400)}d ago"
+
+    @app.template_filter("dt")
+    def dt(ts):
+        if not ts:
+            return "—"
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
     return app

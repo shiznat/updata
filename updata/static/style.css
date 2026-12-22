@@ -54,6 +54,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .pill-ok { color: var(--green); border-color: #2b4a33; }
 .pill-err { color: var(--red); border-color: #5a3030; }
 .pill-run { color: var(--amber); border-color: #5a4a26; }
+.pill-reboot { color: var(--amber); border-color: #5a4a26; }
 .tag {
   display: inline-block; font-size: 11px; padding: 1px 7px; margin: 2px 4px 2px 0;
   border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--dim);
@@ -129,6 +130,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
   margin-bottom: 14px; padding: 8px 14px; border-radius: 8px; font-size: 13px;
   background: #241616; border: 1px solid #5a3030; color: var(--red);
 }
+
+/* reboot banner */
+.reboot-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin: 14px 0; padding: 10px 16px; border-radius: 10px;
+  background: #241d10; border: 1px solid #5a4a26; color: var(--amber); font-size: 14px;
+}
+.tag-reboot { color: var(--amber); border-color: #5a4a26; }
 
 /* job log */
 .jobpanel { margin-top: 22px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }

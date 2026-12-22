@@ -7,10 +7,12 @@ Covers:
   2. upgrade command builders
   3. QNAP backend: firmware check (getcfg + live-update XML), firmware
      upgrade via update.sh, missing-image path
-  4. Full app flow through Flask's test client with a fake SSH layer:
-     dashboard -> check job -> items -> upgrade job -> 400/409 guards,
+  4. History: SQLite record/recent + summaries
+  5. Full app flow through Flask's test client with a fake SSH layer:
+     dashboard -> check -> items -> reboot-required state -> upgrade ->
+     history panel -> reboot job with wait-for-recovery -> guards,
      plus a qnap host end to end.
-  5. Host management: store persistence, add/edit/delete via the UI,
+  6. Host management: store persistence, add/edit/delete via the UI,
      validation, password-keep semantics, delete-while-running guard.
 """
 
@@ -61,6 +63,7 @@ QNAP_RESPONSES = [
 APT_RESPONSES = [
     (apt.LIST_CMD, (0, SAMPLE_APT_LIST, "")),
     (apt.REBOOT_CHECK, (0, "reboot required\n", "")),
+    (apt.REBOOT_PKGS, (0, "linux-image-generic\n", "")),
     ("os-release", (0, "Ubuntu 22.04.4 LTS\n", "")),
     ("uname -r", (0, "6.8.0-45-generic\n", "")),
     ("uname -n", (0, "fakehost\n", "")),
@@ -71,6 +74,7 @@ class FakeSSH:
     """Drop-in for SSHHost backed by canned command outputs."""
 
     delay = 0.0
+    waited = False
 
     def __init__(self, host):
         self.host = host
@@ -80,6 +84,8 @@ class FakeSSH:
             self.responses = APT_RESPONSES
 
     def _match(self, cmd):
+        if cmd.strip() == "reboot":
+            return (0, "Broadcast message from root...\n", "")
         for needle, resp in self.responses:
             if needle in cmd:
                 return resp
@@ -101,6 +107,10 @@ class FakeSSH:
         for line in out.splitlines():
             on_line(line)
         return rc
+
+    def wait_online(self, timeout=900, interval=20):
+        self.waited = True
+        return True
 
 
 class FakeJob:
@@ -194,6 +204,40 @@ def test_qnap_backend():
         '<f version="5.2.10"/>', "5.2.10") == "5.2.10")
 
 
+def test_history():
+    print("history:")
+    import os
+    import tempfile
+
+    from updata.history import History
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    os.unlink(tmp.name)  # History creates it fresh
+    h = History(tmp.name)
+    h.record("hx", "upgrade", packages=["bash", "acl"], rc=0,
+             reboot_required=True, remaining=3)
+    h.record("hx", "reboot", reason="manual")
+    h.record("hx", "check", count=5, reboot_required=True)
+    rows = h.recent("hx")
+    check("history count", len(rows) == 3, str(len(rows)))
+    check("newest first", rows[0]["kind"] == "check")
+    up = next(r for r in rows if r["kind"] == "upgrade")
+    check("upgrade summary",
+          "bash, acl" in up["summary"] and "rc=0" in up["summary"]
+          and "reboot required" in up["summary"] and "3 remaining" in up["summary"],
+          up["summary"])
+    rb = next(r for r in rows if r["kind"] == "reboot")
+    check("reboot summary", "manual" in rb["summary"], rb["summary"])
+    check("check summary", "5 update item(s)" in rows[0]["summary"]
+          and "reboot pending" in rows[0]["summary"], rows[0]["summary"])
+    check("host filter", h.recent("other") == [])
+    # persistence across instances
+    h2 = History(tmp.name)
+    check("persists across instances", len(h2.recent("hx")) == 3)
+    os.unlink(tmp.name)
+
+
 def test_app():
     print("app flow:")
     import os
@@ -215,7 +259,11 @@ def test_app():
         "    firmware_image: /share/Public/TS-253E.img\n"
     )
     tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
     os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
 
     ssh_mod.SSHHost = FakeSSH
     import updata.app as app_mod
@@ -257,14 +305,22 @@ def test_app():
     job = r.get_json()["job"]
     check("job done", job["status"] == "done", job["status"])
     check("job mentions count", any("5 update item(s)" in l["text"] for l in job["log"]))
+    check("job notes reboot-required",
+          any("reboot required" in l["text"] for l in job["log"]))
 
-    # host page shows items + info panel
+    # host page shows items + info panel + reboot banner
     r = client.get("/h/fake")
     body = r.get_data(as_text=True)
     check("host page 200", r.status_code == 200)
     check("page has packages", "libssl3" in body and "pve-manager" in body)
     check("page has security tag", "tag-sec" in body)
     check("info panel", "Ubuntu 22.04.4 LTS" in body)
+    check("reboot banner", "Reboot required" in body and "btn-reboot-banner" in body)
+    check("reboot pkgs listed", "linux-image-generic" in body)
+
+    # dashboard reboot badge
+    r = client.get("/")
+    check("dashboard reboot badge", "pill-reboot" in r.get_data(as_text=True))
 
     # upgrade selected
     r = client.post("/h/fake/upgrade", json={"packages": ["bash", "acl"]})
@@ -279,6 +335,32 @@ def test_app():
     check("upgrade done", job["status"] == "done", job["status"])
     check("upgrade rc 0", job["rc"] == 0)
     check("reboot flagged", job["reboot_required"] is True)
+
+    # history panel on host page
+    r = client.get("/h/fake")
+    body = r.get_data(as_text=True)
+    check("history panel", "History" in body)
+    check("history upgrade row", "bash, acl" in body)
+
+    # reboot job with wait-for-recovery
+    r = client.post("/h/fake/reboot")
+    check("reboot submitted", r.status_code == 200)
+    rid = r.get_json()["job"]["id"]
+    check("reboot kind", r.get_json()["job"]["kind"] == "reboot")
+    for _ in range(50):
+        r = client.get(f"/api/jobs/{rid}")
+        job = r.get_json()["job"]
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    check("reboot done", job["status"] == "done", job["status"])
+    texts = [l["text"] for l in job["log"]]
+    check("reboot waited", any("back online" in t for t in texts))
+    check("reboot rechecked", any("still reboot-required" in t for t in texts))
+
+    # reboot recorded in history
+    r = client.get("/h/fake")
+    check("history reboot row", "reboot (manual)" in r.get_data(as_text=True))
 
     # guards
     r = client.post("/h/fake/upgrade", json={})
@@ -316,6 +398,7 @@ def test_app():
     check("job page 200", r.status_code == 200)
 
     Path(tmp.name).unlink()
+    Path(db.name).unlink()
 
 
 def test_hosts():
@@ -334,7 +417,11 @@ def test_hosts():
         "    host: 10.9.9.2\n"
     )
     tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
     os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
 
     # store unit: defaults omitted, round-trip
     h = Host(name="x", host="10.0.0.1")
@@ -438,11 +525,13 @@ def test_hosts():
     check("dashboard drops beta", 'data-host="beta"' not in r.get_data(as_text=True))
 
     Path(tmp.name).unlink()
+    Path(db.name).unlink()
 
 
 test_parser()
 test_cmds()
 test_qnap_backend()
+test_history()
 test_app()
 test_hosts()
 

@@ -16,6 +16,7 @@ PKG_RE = re.compile(
 APT_UPDATE = "apt-get update"
 LIST_CMD = "apt list --upgradable 2>/dev/null"
 REBOOT_CHECK = "cat /var/run/reboot-required 2>/dev/null || true"
+REBOOT_PKGS = "cat /var/run/reboot-required.pkgs 2>/dev/null || true"
 
 _DPFOPTS = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 

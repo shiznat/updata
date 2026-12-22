@@ -16,6 +16,7 @@
       <div class="stat"><b>{{ updatable | length }}</b> upgradable</div>
       {% set sec = state.items | selectattr('security') | list | length %}
       {% if sec %}<div class="stat sec">{{ sec }} from security</div>{% endif %}
+      {% if state.reboot_required %}<div class="stat sec">⟳ reboot required</div>{% endif %}
     {% endif %}
     <div class="dim small">checked {{ state.checked_at | reltime }}</div>
   </div>
@@ -29,10 +30,18 @@
 </div>
 {% endif %}
 
+{% if state.reboot_required %}
+<div class="reboot-banner">
+  <span>⟳ <b>Reboot required</b>{% if state.reboot_pkgs %} — kernel packages: <span class="mono">{{ state.reboot_pkgs | join(', ') }}</span>{% endif %}</span>
+  <button class="btn btn-danger" id="btn-reboot-banner">Reboot now</button>
+</div>
+{% endif %}
+
 <div class="toolbar">
   <button class="btn" id="btn-check">Check for updates</button>
   <button class="btn" id="btn-update-sel" disabled>Update selected</button>
   <button class="btn btn-danger" id="btn-update-all">Update all</button>
+  <button class="btn" id="btn-reboot">Reboot host</button>
   <span class="spacer"></span>
   <input class="filter" id="filter" type="search" placeholder="filter…">
   <label class="dim small"><input type="checkbox" id="sel-all"> select all</label>
@@ -58,6 +67,22 @@
     {% endfor %}
   </tbody>
 </table>
+
+{% if history %}
+<h2 class="form-title">History</h2>
+<table class="pkgs">
+  <thead><tr><th>When</th><th>Event</th><th>Detail</th></tr></thead>
+  <tbody>
+    {% for e in history %}
+    <tr>
+      <td class="dim small" title="{{ e.ts | dt }}">{{ e.ts | reltime }}</td>
+      <td><span class="tag {% if e.kind == 'reboot' %}tag-reboot{% elif e.kind == 'upgrade' %}tag-sec{% endif %}">{{ e.kind }}</span></td>
+      <td class="small mono">{{ e.summary }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 
 <div class="jobpanel" id="jobpanel" hidden>
   <div class="jobpanel-head">
@@ -155,6 +180,15 @@ $('#btn-update-all').addEventListener('click', async () => {
   if (!confirm(`Update ALL pending items on ${HOST}?`)) return;
   await post(`/h/${HOST}/upgrade`, {all: true}); startPoll();
 });
+
+// -- reboot ----------------------------------------------------------------------
+function doReboot() {
+  if (!confirm(`Reboot ${HOST} now?\n\nThe job will wait for the host to come back.`)) return;
+  post(`/h/${HOST}/reboot`).then(startPoll);
+}
+$('#btn-reboot').addEventListener('click', doReboot);
+const brb = document.getElementById('btn-reboot-banner');
+if (brb) brb.addEventListener('click', doReboot);
 
 // resume polling if a job was already running when the page loaded
 {% if active %}startPoll();{% endif %}

@@ -35,6 +35,8 @@ class CheckResult:
     items: list[UpdateItem] = field(default_factory=list)
     info: dict[str, str] = field(default_factory=dict)  # label -> value
     error: str | None = None
+    reboot_required: bool = False
+    reboot_pkgs: list[str] = field(default_factory=list)
 
 
 class Backend:

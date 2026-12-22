@@ -101,3 +101,22 @@ class SSHHost:
             return rc
         finally:
             client.close()
+
+    def wait_online(self, timeout: int = 900, interval: int = 20) -> bool:
+        """Poll until SSH accepts a connection again (after a reboot).
+
+        Returns True if the host came back within `timeout` seconds.
+        """
+        deadline = time.time() + timeout
+        # grace period — the host may still be finishing its reboot
+        time.sleep(min(interval, 30))
+        while time.time() < deadline:
+            try:
+                client = self._connect()
+                client.close()
+                return True
+            except Exception:  # noqa: BLE001
+                if time.time() >= deadline:
+                    break
+                time.sleep(interval)
+        return False

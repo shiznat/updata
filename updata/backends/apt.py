@@ -47,7 +47,21 @@ class AptBackend(Backend):
             for p in pkgs
         ]
         error = None if rc == 0 or items else (err.strip()[:400] or None)
-        return CheckResult(items=items, info=info, error=error)
+
+        # reboot-required flag (persists until reboot after kernel updates)
+        reboot_required = False
+        reboot_pkgs: list[str] = []
+        try:
+            _, out_r, _ = h.run(apt.REBOOT_CHECK, timeout=20)
+            if out_r.strip():
+                reboot_required = True
+                _, out_p, _ = h.run(apt.REBOOT_PKGS, timeout=20)
+                reboot_pkgs = [ln.strip() for ln in out_p.splitlines() if ln.strip()]
+        except Exception:  # noqa: BLE001
+            pass
+
+        return CheckResult(items=items, info=info, error=error,
+                           reboot_required=reboot_required, reboot_pkgs=reboot_pkgs)
 
     def upgrade(self, job, names: list[str]) -> None:
         h = ssh_mod.SSHHost(self.host)
