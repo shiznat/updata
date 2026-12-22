@@ -33,6 +33,7 @@ DEFAULTS = {
     "enabled": True,
     "interval_hours": 0,
     "stats_interval": 60,
+    "idle_stats_interval": 300,
     "categories": {c: True for c in CATEGORIES},
     "system_alerts": {"enabled": True, "disk_pct": 90, "cpu_pct": 85,
                       "cpu_minutes": 5, "mem_pct": 90},

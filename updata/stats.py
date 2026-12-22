@@ -118,6 +118,34 @@ def parse_stats(out: str) -> dict | None:
     }
 
 
+def idle_interval(cfg: dict) -> float:
+    """Effective idle sampling interval, guarded for the CPU check.
+
+    The sustained-CPU violation needs >= 2 samples inside the cpu_minutes
+    window spanning >= 0.8 of it. With a sampling interval iv, 2 samples
+    land a full window apart only when iv is in [0.8W, W] (W =
+    cpu_minutes*60); denser bands exist below W/2. A configured idle
+    interval is therefore clamped into the upper band so a slow rate never
+    sits in a dead zone where the CPU alert would silently stop firing.
+    """
+    try:
+        iv = float(cfg.get("idle_stats_interval") or 300)
+    except (TypeError, ValueError):
+        iv = 300.0
+    iv = max(60.0, min(3600.0, iv))
+    sa = cfg.get("system_alerts", {})
+    try:
+        minutes = float(sa.get("cpu_minutes", 5))
+    except (TypeError, ValueError):
+        minutes = 5.0
+    w = max(60.0, minutes * 60)
+    if iv > w:
+        iv = w
+    elif w / 2 < iv < 0.8 * w:
+        iv = 0.8 * w
+    return iv
+
+
 class StatsSampler:
     """Samples hosts on an interval; keeps CPU history for sustained checks."""
 

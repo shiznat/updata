@@ -875,6 +875,23 @@ def test_stats():
     Path(nfile.name).unlink()
 
 
+def test_idle_interval():
+    from updata.stats import idle_interval
+    check("idle default 300", idle_interval({}) == 300.0)
+    cfg = {"idle_stats_interval": 300, "system_alerts": {"cpu_minutes": 5}}
+    check("idle 300 cpu5 kept", idle_interval(cfg) == 300.0)
+    cfg = {"idle_stats_interval": 200, "system_alerts": {"cpu_minutes": 5}}
+    check("idle dead zone -> 240", idle_interval(cfg) == 240.0)
+    cfg = {"idle_stats_interval": 600, "system_alerts": {"cpu_minutes": 5}}
+    check("idle above window -> clamp", idle_interval(cfg) == 300.0)
+    cfg = {"idle_stats_interval": 300, "system_alerts": {"cpu_minutes": 3}}
+    check("idle cpu3 -> clamp 180", idle_interval(cfg) == 180.0)
+    cfg = {"idle_stats_interval": 150, "system_alerts": {"cpu_minutes": 5}}
+    check("idle 150 kept", idle_interval(cfg) == 150.0)
+    check("idle min clamp 60", idle_interval({"idle_stats_interval": 30}) == 60.0)
+    check("idle bad value -> default", idle_interval({"idle_stats_interval": "x"}) == 300.0)
+
+
 def test_containers():
     print("containers:")
     from updata.containers import list_containers, parse_containers, running_count
@@ -1881,6 +1898,7 @@ test_auth()
 test_notify()
 test_settings()
 test_stats()
+test_idle_interval()
 test_containers()
 test_sessions()
 test_mfa()

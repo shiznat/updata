@@ -31,7 +31,7 @@ from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
 from .sessions import SessionManager
 from .settings import SettingsManager
-from .stats import StatsSampler
+from .stats import StatsSampler, idle_interval
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -784,6 +784,7 @@ def create_app() -> Flask:
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
             "stats_interval": stats_iv,
+            "idle_stats_interval": _num("idle_stats_interval", 300, 60, 3600),
             "categories": cats,
             "system_alerts": {
                 "enabled": f.get("sys_enabled") == "on",
@@ -865,10 +866,18 @@ def create_app() -> Flask:
     app.extensions["stats_cycle"] = _stats_cycle
 
     def _stats_loop() -> None:
+        last_idle = 0.0
         while True:
-            _stats_cycle()
+            cfg = notify.config()
+            now = time.time()
+            # Two-tier rate: sample every tick while the UI is active,
+            # slower while idle — never sparser than the sustained-CPU
+            # window can tolerate (idle_interval guards that).
+            if not stats_idle(activity) or now - last_idle >= idle_interval(cfg):
+                _stats_cycle()
+                last_idle = now
             try:
-                iv = float(notify.config().get("stats_interval") or 60)
+                iv = float(cfg.get("stats_interval") or 60)
             except (TypeError, ValueError):
                 iv = 60.0
             time.sleep(max(15.0, min(3600.0, iv)))

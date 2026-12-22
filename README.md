@@ -218,7 +218,9 @@ High-priority findings go to a Discord webhook — noise-controlled:
   (daemon thread, 30s tick)
 - **Stats sampling interval**: the system-alert sampler runs on its own
   interval (default 60s, 15–3600 — 🔔 page), independent of the
-  scheduled-check interval
+  scheduled-check interval. Two-tier: every `stats_interval` while the UI
+  is active, every `idle_stats_interval` (default 300s) while idle — the
+  idle rate is guarded so the sustained-CPU alert keeps firing
 - Config + last-notified state in `data/notify.json` (0600); the "Send
   test message" button verifies the webhook end to end
 - Create the webhook: Discord channel → Settings → Integrations →
@@ -246,10 +248,13 @@ High-priority findings go to a Discord webhook — noise-controlled:
   per-disk usage, uptime. Latest snapshot renders on the dashboard cards
   and as bars in the host page's System section.
 - **Headless alerts** — stats + threshold alerts run always: a full disk
-  or a maxed CPU notifies Discord even when nobody is connected. The idle
-  gate covers the UI-only part — the container listing pauses while the
-  UI has been idle (no requests for 2 minutes; open pages heartbeat every
-  30s, the dashboard reloads every 15s).
+  or a maxed CPU notifies Discord even when nobody is connected. Sampling
+  is two-tier — fast while the UI is active, slower while idle — but the
+  idle rate never gets sparser than the sustained-CPU window can tolerate,
+  so alerts stay useful headless. The idle gate also covers the UI-only
+  part — the container listing pauses while the UI has been idle (no
+  requests for 2 minutes; open pages heartbeat every 30s, the dashboard
+  reloads every 15s).
 - **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
   ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
   ring buffer of samples, so a momentary spike doesn't page you.
