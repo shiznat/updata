@@ -10,6 +10,7 @@ from . import apt, ssh
 from .backends import CheckResult, get_backend
 from .history import History
 from .hosts import Host
+from .keys import KeyManager
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -82,6 +83,7 @@ def create_app() -> Flask:
     app = Flask(__name__)
     store = HostStore()
     hist = History()
+    km = KeyManager()
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
@@ -305,6 +307,38 @@ def create_app() -> Flask:
         if job is None:
             abort(404)
         return render_template("job.html", job=job)
+
+    # -- ssh keys ------------------------------------------------------------------
+
+    @app.route("/keys")
+    def keys_page():
+        return render_template(
+            "keys.html",
+            hosts=store.all(),
+            keyinfo=km.info(),
+            msg=request.args.get("msg"),
+        )
+
+    @app.route("/keys/generate", methods=["POST"])
+    def keys_generate():
+        force = request.form.get("force") == "1"
+        result = km.generate(force=force)
+        msg = "key generated" if result.get("generated") else "key already existed"
+        return redirect(url_for("keys_page", msg=msg))
+
+    @app.route("/api/host/<name>/ssh-test", methods=["POST"])
+    def host_ssh_test(name):
+        h = get_host(name)
+        sh = ssh.SSHHost(h)
+        try:
+            rc, out, err = sh.run("echo updata-ok; uname -n", timeout=20)
+            return jsonify(
+                ok=(rc == 0 and "updata-ok" in out),
+                detail=(out.strip() or err.strip())[:300],
+                rc=rc,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return jsonify(ok=False, detail=f"{type(exc).__name__}: {exc}", rc=None)
 
     # -- template helpers -------------------------------------------------------------
 

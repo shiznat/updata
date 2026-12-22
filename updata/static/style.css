@@ -139,6 +139,19 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .tag-reboot { color: var(--amber); border-color: #5a4a26; }
 
+/* ssh keys page */
+.keyrow { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.keyrow .dim { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; min-width: 90px; }
+.pubkey { white-space: pre-wrap; word-break: break-all; max-height: 130px; }
+.guide { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 6px 18px 14px; font-size: 13px; }
+.guide p { margin: 12px 0 6px; }
+.guide .joblog { max-height: none; margin: 4px 0 10px; }
+.hostkey { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 12px; }
+.hostkey-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.hostkey .joblog { max-height: none; margin: 0; }
+.tr-ok { color: var(--green); }
+.tr-err { color: var(--red); }
+
 /* job log */
 .jobpanel { margin-top: 22px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .jobpanel-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }

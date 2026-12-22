@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}updata — SSH keys{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/">← dashboard</a>{% endblock %}
+{% block content %}
+<h1>SSH keys</h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+
+<div class="hostform">
+  {% if keyinfo.public_key %}
+    <div class="keyrow"><span class="dim">private key</span><span class="mono">{{ keyinfo.private }}</span></div>
+    <div class="keyrow"><span class="dim">fingerprint</span><span class="mono">{{ keyinfo.fingerprint or '—' }}</span></div>
+    <div class="dim small" style="margin-top:12px">Public key — install this on every host you want to update:</div>
+    <pre class="joblog pubkey" id="pubkey">{{ keyinfo.public_key }}</pre>
+    <div class="form-actions">
+      <button class="btn" type="button" id="btn-copy">Copy public key</button>
+      <form method="post" action="/keys/generate" style="display:inline"
+            onsubmit="return confirm('Regenerate the key? Hosts using the old public key stop working until you reinstall it.')">
+        <button class="btn btn-danger" type="submit" name="force" value="1">Regenerate</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="dim">No key generated yet — updata will connect to your hosts as <span class="mono">root</span> (or the configured user) using an ed25519 key stored at:</div>
+    <div class="keyrow" style="margin-top:8px"><span class="mono">{{ keyinfo.private }}</span></div>
+    <form method="post" action="/keys/generate">
+      <div class="form-actions"><button class="btn" type="submit">Generate ed25519 key</button></div>
+    </form>
+  {% endif %}
+</div>
+
+<h2 class="form-title">Install guide</h2>
+<div class="guide">
+  <p><b>Option A — from the runner</b> (if <span class="mono">ssh-copy-id</span> is installed there):</p>
+  <pre class="joblog">ssh-copy-id -i {{ keyinfo.private }}.pub root@HOST</pre>
+  <p><b>Option B — manually on the target</b> (log in as the SSH user, then):</p>
+  <pre class="joblog">mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys</pre>
+  <p>Then point the host at the key in its <b>edit form</b> (<span class="mono">key_file: {{ keyinfo.private }}</span>)
+     and verify with the <b>Test SSH</b> button below, or:</p>
+  <pre class="joblog">ssh -i {{ keyinfo.private }} root@HOST 'echo updata-ok'</pre>
+  <p class="dim small">For sudo hosts (non-root user), install the key in <em>that user's</em>
+     <span class="mono">~/.ssh/authorized_keys</span> — sudo wrapping is handled by updata.</p>
+</div>
+
+<h2 class="form-title">Per-host</h2>
+{% for h in hosts %}
+<div class="hostkey">
+  <div class="hostkey-head">
+    <b class="mono">{{ h.name }}</b>
+    <span class="dim mono small">{{ h.address }}{% if h.sudo %} · sudo{% endif %}</span>
+    <span class="spacer"></span>
+    <span class="testresult small" data-result="{{ h.name }}"></span>
+    <button class="btn btn-sm" type="button" data-test="{{ h.name }}">Test SSH</button>
+  </div>
+  {% if h.type == 'qnap' %}
+  <pre class="joblog"># QNAP: the admin's authorized_keys lives in a share directory, not /root:
+#   /share/HDA_DATA/.ssh/authorized_keys   (classic QTS location)
+#   /root/.ssh/authorized_keys             (some newer builds)
+# create the .ssh dir if missing (chmod 700; file chmod 600), then:
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys
+# verify:
+ssh -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+  {% else %}
+  <pre class="joblog"># on {{ h.name }} (as {{ h.user }}):
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+# verify from the runner:
+ssh -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+  {% endif %}
+</div>
+{% endfor %}
+
+<script>
+// copy public key (clipboard API needs a secure context; fall back to execCommand)
+const copyBtn = document.getElementById('btn-copy');
+if (copyBtn) copyBtn.addEventListener('click', () => {
+  const t = document.getElementById('pubkey').textContent;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(() => flashCopied());
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    flashCopied();
+  }
+});
+function flashCopied() {
+  copyBtn.textContent = 'Copied ✓';
+  setTimeout(() => { copyBtn.textContent = 'Copy public key'; }, 1500);
+}
+
+// per-host SSH test
+document.querySelectorAll('[data-test]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const name = btn.dataset.test;
+    const span = document.querySelector(`[data-result="${name}"]`);
+    span.textContent = 'testing…';
+    span.className = 'testresult small dim';
+    try {
+      const r = await fetch(`/api/host/${name}/ssh-test`, {method: 'POST'});
+      const d = await r.json();
+      span.textContent = d.ok ? '✓ ' + String(d.detail || '').split('\n')[0]
+                              : '✗ ' + String(d.detail || 'failed').slice(0, 80);
+      span.className = 'testresult small ' + (d.ok ? 'tr-ok' : 'tr-err');
+    } catch (e) {
+      span.textContent = '✗ ' + e;
+      span.className = 'testresult small tr-err';
+    }
+  });
+});
+</script>
+{% endblock %}

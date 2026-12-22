@@ -61,6 +61,7 @@ QNAP_RESPONSES = [
 ]
 
 APT_RESPONSES = [
+    ("echo updata-ok", (0, "updata-ok\nfakehost\n", "")),
     (apt.LIST_CMD, (0, SAMPLE_APT_LIST, "")),
     (apt.REBOOT_CHECK, (0, "reboot required\n", "")),
     (apt.REBOOT_PKGS, (0, "linux-image-generic\n", "")),
@@ -238,6 +239,44 @@ def test_history():
     os.unlink(tmp.name)
 
 
+def test_keys():
+    print("ssh keys:")
+    import shutil
+    import stat
+    import tempfile
+
+    from updata.keys import KeyManager
+
+    tmpdir = tempfile.mkdtemp()
+    km = KeyManager(tmpdir)
+    check("no key initially", not km.exists())
+    check("info before gen", km.info()["public_key"] is None)
+    res = km.generate()
+    check("generated", res["generated"] is True)
+    check("exists", km.exists())
+    pub = km.public_key()
+    check("pubkey format", pub.startswith("ssh-ed25519 "), pub[:30])
+    check("fingerprint", bool(km.fingerprint()))
+    mode = stat.S_IMODE(km.private_path.stat().st_mode)
+    check("private 600", mode == 0o600, oct(mode))
+    res2 = km.generate()
+    check("no regen without force", res2["generated"] is False)
+    res3 = km.generate(force=True)
+    check("regen with force", res3["generated"] is True)
+    check("pubkey changed", km.public_key() != pub)
+    # cryptography fallback (used when ssh-keygen is absent)
+    tmpdir2 = tempfile.mkdtemp()
+    km2 = KeyManager(tmpdir2)
+    km2._generate_cryptography("test-comment")
+    check("cryptography fallback exists", km2.exists())
+    check("cryptography pub format", km2.public_key().startswith("ssh-ed25519 "))
+    priv = km2.private_path.read_text()
+    check("cryptography priv format",
+          priv.startswith("-----BEGIN") or priv.startswith("OpenSSH"), priv[:20])
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(tmpdir2, ignore_errors=True)
+
+
 def test_app():
     print("app flow:")
     import os
@@ -264,6 +303,8 @@ def test_app():
     os.unlink(db.name)
     os.environ["UPDATA_HOSTS"] = tmp.name
     os.environ["UPDATA_DB"] = db.name
+    keysdir = tempfile.mkdtemp()
+    os.environ["UPDATA_KEYS"] = keysdir
 
     ssh_mod.SSHHost = FakeSSH
     import updata.app as app_mod
@@ -285,6 +326,18 @@ def test_app():
     check("dashboard 200", r.status_code == 200)
     body = r.get_data(as_text=True)
     check("dashboard lists hosts", all(h in body for h in ("fake", "slow", "qnap1")))
+
+    # ssh keys page + generation + ssh-test
+    r = client.get("/keys")
+    check("keys page 200", r.status_code == 200)
+    check("keys page empty state", "No key generated yet" in r.get_data(as_text=True))
+    r = client.post("/keys/generate", follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("key generated", "ssh-ed25519" in body)
+    check("copy button", "Copy public key" in body)
+    r = client.post("/api/host/fake/ssh-test")
+    d = r.get_json()
+    check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))
 
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
@@ -399,6 +452,8 @@ def test_app():
 
     Path(tmp.name).unlink()
     Path(db.name).unlink()
+    import shutil as _shutil
+    _shutil.rmtree(keysdir, ignore_errors=True)
 
 
 def test_hosts():
@@ -532,6 +587,7 @@ test_parser()
 test_cmds()
 test_qnap_backend()
 test_history()
+test_keys()
 test_app()
 test_hosts()
 

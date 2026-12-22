@@ -28,6 +28,9 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   lists, reboots, checks) shown per host; survives restarts
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
+- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
+  per-host install guide (incl. the QNAP authorized_keys location), copy
+  button, and a per-host *Test SSH* connection check
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping
@@ -120,6 +123,21 @@ youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
 QNAP: enable SSH (Console Management → telnet/ssh → allow); the admin user
 works.
 
+### Generating keys from the UI
+
+`/keys` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
+gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows:
+
+- the public key with a copy button, plus the fingerprint
+- a per-host install guide: `ssh-copy-id` one-liner or manual
+  `authorized_keys` steps, with the QNAP quirk noted (its admin keys live in
+  `/share/HDA_DATA/.ssh/authorized_keys`, not `/root/.ssh`)
+- a **Test SSH** button per host that verifies the connection end to end
+
+Set the host's `key_file:` to the generated private key path (shown on the
+page). Regenerating invalidates every host until the new public key is
+reinstalled — the UI warns you.
+
 ## Layout
 
 ```
@@ -139,6 +157,8 @@ updata/
     ssh.py              # paramiko wrapper (run + stream, sudo wrap)
     apt.py              # apt list parser + command builders
     jobs.py             # in-memory job manager
+    history.py          # SQLite event log (upgrades/reboots/checks)
+    keys.py             # runner SSH key generation (ssh-keygen/paramiko)
     backends/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
