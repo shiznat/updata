@@ -76,6 +76,37 @@ QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </plugins>
 """
 
+# Plex external feed (https://plex.tv/api/downloads/5.json) — no token needed.
+PLEX_FEED_DATA = {
+    "nas": {
+        "QNAP": {
+            "releases": [
+                {"build": "linux-x86_64", "version": "1.43.6.11212-fa660d0cd",
+                 "url": "https://downloads.plex.tv/plex-media-server-new/1.43.6.11212-fa660d0cd/qnap/PlexMediaServer-1.43.6.11212-fa660d0cd-x86_64.qpkg",
+                 "checksum": "4a2003152763950f77ed39a6acb00d7b8fde94cd",
+                 "release_date": 1795453056,
+                 "label": "Intel/AMD 64-bit (QTS-4.3 and newer)", "distro": "qnap"},
+                {"build": "linux-aarch64", "version": "1.43.6.11212-fa660d0cd",
+                 "url": "https://downloads.plex.tv/plex-media-server-new/1.43.6.11212-fa660d0cd/qnap/PlexMediaServer-1.43.6.11212-fa660d0cd-aarch64.qpkg",
+                 "checksum": "ba0a09795b7554d79ad5e886ee766a42f993b36a",
+                 "release_date": 1795453056,
+                 "label": "ARMv8 (TS-x28, and TS-x32 Series)", "distro": "qnap"},
+                {"build": "linux-armv7hf", "version": "1.43.6.11212-fa660d0cd",
+                 "url": "https://downloads.plex.tv/plex-media-server-new/1.43.6.11212-fa660d0cd/qnap/PlexMediaServer-1.43.6.11212-fa660d0cd-armv7hf.qpkg",
+                 "checksum": "70c20879587e46b1f097154c60f76b4104092fdb",
+                 "release_date": 1795453056,
+                 "label": "ARMv7 (TS-x31, and TS-x31U Series)", "distro": "qnap"},
+                {"build": "linux-armv7neon", "version": "1.43.6.11212-fa660d0cd",
+                 "url": "https://downloads.plex.tv/plex-media-server-new/1.43.6.11212-fa660d0cd/qnap/PlexMediaServer-1.43.6.11212-fa660d0cd-armv7neon.qpkg",
+                 "checksum": "95fc82934756da8a3c7a1b7123f32900b8b74c42",
+                 "release_date": 1795453056,
+                 "label": "ARMv7 (TS-x31+, TS-x31P, TS-x31P2, TS-x31X, and TS-x31XU Series)",
+                 "distro": "qnap"},
+            ]
+        }
+    }
+}
+
 STATS_OUTPUT = """\
 UPDATA_STATS_V1
 cpu  1000 50 300 9000 200 10 5 0 0 0
@@ -142,6 +173,7 @@ class FakeSSH:
     upgraded: dict = {}     # host name -> set of upgraded package names
     dist_done: set = set()  # host names that ran dist-upgrade
     qpkg_upgraded: set = set()  # qpkg internalNames upgraded so far
+    qpkg_checksum: str = ""     # sha1sum output for the checksum-verify path
 
     def __init__(self, host):
         self.host = host
@@ -181,6 +213,8 @@ class FakeSSH:
             return (0, "Installing package...\nDone.\n", "")
         if "wget -q -O" in cmd:
             return (0, "DL_OK\n", "")
+        if "sha1sum" in cmd:
+            return (0, (FakeSSH.qpkg_checksum + "\n") if FakeSSH.qpkg_checksum else "", "")
         for needle, resp in self.responses:
             if needle in cmd:
                 if needle == apt.LIST_CMD:
@@ -269,6 +303,9 @@ def test_qnap_backend():
     import updata.backends.qnap as qnap_mod
 
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML
+    import updata.qpkg_feeds as qpkg_feeds_mod
+    qpkg_feeds_mod._fetch_json = lambda url, timeout=15: None  # no feed -> catalog
+    qpkg_feeds_mod.reset_cache()
     ssh_mod.SSHHost = FakeSSH
 
     host = Host(name="qnap1", host="10.9.9.50", user="admin", type="qnap",
@@ -336,6 +373,30 @@ def test_qnap_backend():
     check("qpkg version bumped",
           pq3 and pq3.old_version == "1.42.0" and pq3.updatable is False,
           pq3 and f"{pq3.old_version}->{pq3.new_version} up={pq3.updatable}")
+
+    # external feed (Plex ships ahead of the App Center catalog)
+    qpkg_feeds_mod.reset_cache()
+    qpkg_feeds_mod._fetch_json = lambda url, timeout=15: PLEX_FEED_DATA
+    FakeSSH.qpkg_upgraded.clear()
+    FakeSSH.qpkg_checksum = "70c20879587e46b1f097154c60f76b4104092fdb"  # armv7hf
+    result4 = backend.check(FakeJob())
+    pq4 = next((i for i in result4.items if i.kind == "qpkg"), None)
+    check("feed origin", pq4 and pq4.origin == "plex feed", pq4 and pq4.origin)
+    check("feed version",
+          pq4 and pq4.new_version == "1.43.6.11212-fa660d0cd",
+          pq4 and pq4.new_version)
+    check("feed updatable", pq4 and pq4.updatable is True)
+    job = FakeJob()
+    backend.upgrade(job, ["Plex Media Server"])
+    texts4 = "\n".join(job.lines)
+    check("feed download url", "downloads.plex.tv" in texts4, texts4[:300])
+    check("feed checksum ok", any("checksum ok" in l for l in job.lines), texts4[:300])
+    check("feed installed line",
+          any("installed 1.43.6.11212-fa660d0cd" in l for l in job.lines))
+    # restore the catalog-fallback stub for later tests
+    qpkg_feeds_mod._fetch_json = lambda url, timeout=15: None
+    qpkg_feeds_mod.reset_cache()
+    FakeSSH.qpkg_checksum = ""
 
     # catalog parsing + platform mapping units
     from updata.qpkg import detect_arch, parse_catalog, pick_location
@@ -1721,6 +1782,62 @@ def test_ha():
         ha_mod._latest_cache.update(ts=0.0, version=None)
 
 
+def test_qpkg_feeds():
+    print("qpkg feeds:")
+    import updata.qpkg_feeds as qf
+    from updata.qpkg_feeds import PLEX_BUILD_FOR_ARCH
+
+    check("arch->slug i64", PLEX_BUILD_FOR_ARCH["i64"] == "linux-x86_64")
+    check("arch->slug a64", PLEX_BUILD_FOR_ARCH["a64"] == "linux-aarch64")
+    check("arch->slug a31", PLEX_BUILD_FOR_ARCH["a31"] == "linux-armv7hf")
+    check("arch->slug a41", PLEX_BUILD_FOR_ARCH["a41"] == "linux-armv7neon")
+
+    calls: list = []
+
+    def fake_fetch(url, timeout=15):
+        calls.append(url)
+        return PLEX_FEED_DATA
+
+    orig = qf._fetch_json
+    qf._fetch_json = fake_fetch
+    qf.reset_cache()
+
+    src = qf.plex_release("i64")
+    check("plex_release version",
+          src and src["version"] == "1.43.6.11212-fa660d0cd", src and src["version"])
+    check("plex_release url",
+          src and src["url"].endswith("-x86_64.qpkg") and "downloads.plex.tv" in src["url"],
+          src and src["url"])
+    check("plex_release checksum", src and len(src["checksum"]) == 40)
+    check("feed fetched once", len(calls) == 1, str(calls))
+    qf.plex_release("i64")
+    check("feed cached", len(calls) == 1, str(calls))
+
+    src2 = qf.plex_release("a64")
+    check("a64 picks aarch64 build",
+          src2 and src2["url"].endswith("-aarch64.qpkg"), src2 and src2["url"])
+    check("unknown arch -> None", qf.plex_release("i86") is None)
+
+    check("feed_source plex (internal)",
+          qf.feed_source("PlexMediaServer", "Plex Media Server", "i64") is not None)
+    check("feed_source plex (display)",
+          qf.feed_source("Whatever", "Plex Media Server", "i64") is not None)
+    check("feed_source other -> None",
+          qf.feed_source("HBS3", "Hybrid Backup Sync", "i64") is None)
+
+    # fetch failure -> graceful None
+    qf.reset_cache()
+
+    def boom(url, timeout=15):
+        raise OSError("feed down")
+
+    qf._fetch_json = boom
+    check("fetch failure graceful", qf.plex_release("i64") is None)
+
+    qf._fetch_json = orig
+    qf.reset_cache()
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -1738,6 +1855,7 @@ test_app()
 test_hosts()
 test_selfreboot()
 test_ha()
+test_qpkg_feeds()
 
 print()
 if failures:

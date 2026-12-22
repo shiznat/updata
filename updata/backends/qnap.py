@@ -20,6 +20,7 @@ import re
 import shlex
 import urllib.request
 
+from .. import qpkg_feeds
 from .. import ssh as ssh_mod
 from ..qpkg import (
     ARCH_CMD,
@@ -147,8 +148,8 @@ class QnapBackend(Backend):
                 )
             )
 
-        # qpkgs (App Center apps): installed versions vs the local catalog
-        # cache App Center itself uses
+        # qpkgs (App Center apps): installed versions vs an external feed
+        # (Plex ships ahead of the catalog) or the local catalog cache
         arch = "unknown"
         try:
             _, um, _ = h.run(ARCH_CMD, timeout=10)
@@ -157,29 +158,31 @@ class QnapBackend(Backend):
         except Exception:  # noqa: BLE001
             pass
         info["platform"] = arch
+        installed = self._installed_qpkgs()
         catalog = self._catalog(h)
         if catalog:
             info["qpkg catalog"] = f"{len(catalog)} apps"
-            for internal, (_path, qcur, disp) in self._installed_qpkgs().items():
-                entry = catalog.get(internal)
-                if not entry or not entry.get("version"):
-                    continue
-                loc = pick_location(entry["locations"], arch)
-                updatable = bool(
-                    loc and qcur and version_key(entry["version"]) > version_key(qcur)
-                )
-                items.append(
-                    UpdateItem(
-                        name=disp or entry["name"] or internal,
-                        old_version=qcur or "?",
-                        new_version=entry["version"],
-                        origin="app center" + ("" if loc else f" — no {arch} build"),
-                        kind="qpkg",
-                        updatable=updatable,
-                    )
-                )
         else:
             info["qpkg catalog"] = "unavailable — App Center cache missing"
+        sources = self._qpkg_sources(installed, catalog, arch)
+        for internal, (_path, qcur, disp) in installed.items():
+            src = sources.get(internal)
+            if not src:
+                continue
+            updatable = bool(
+                src["version"] and qcur
+                and version_key(src["version"]) > version_key(qcur)
+            )
+            items.append(
+                UpdateItem(
+                    name=disp or internal,
+                    old_version=qcur or "?",
+                    new_version=src["version"],
+                    origin=src["origin"],
+                    kind="qpkg",
+                    updatable=updatable,
+                )
+            )
 
         for c in containers:
             items.append(
@@ -250,24 +253,26 @@ class QnapBackend(Backend):
             arch = detect_arch(um.strip(), pf.strip())
         except Exception:  # noqa: BLE001
             pass
-        catalog = self._catalog(h)
-        if not catalog:
-            job.line("qpkg catalog unavailable — skipping qpkg updates")
-            return 2
         installed = self._installed_qpkgs()
         if not installed:
             job.line("no qpkgs found in /etc/config/qpkg.conf")
             return 0
+        catalog = self._catalog(h)
+        sources = self._qpkg_sources(installed, catalog, arch)
+        if not sources:
+            job.line("no download sources for installed qpkgs — "
+                     "App Center catalog unavailable?")
+            return 2
 
         targets: list[str] = []
-        for internal, (_path, qcur, _disp) in installed.items():
-            entry = catalog.get(internal)
-            if not entry or not entry.get("version"):
+        for internal, (_path, qcur, disp) in installed.items():
+            src = sources.get(internal)
+            if not src or not src.get("url"):
                 continue
             if all_mode:
-                if qcur and version_key(entry["version"]) > version_key(qcur):
+                if qcur and version_key(src["version"]) > version_key(qcur):
                     targets.append(internal)
-            elif internal in selected or _disp in selected:
+            elif internal in selected or disp in selected:
                 targets.append(internal)
         if not targets:
             job.line("no qpkg updates to apply")
@@ -276,20 +281,16 @@ class QnapBackend(Backend):
         rc = 0
         for internal in targets:
             path, qcur, disp = installed[internal]
-            entry = catalog[internal]
+            src = sources[internal]
             label = disp or internal
-            loc = pick_location(entry["locations"], arch)
-            if not loc:
-                job.line(f"{label}: no {arch} download in catalog — skipping")
-                rc = rc or 2
-                continue
+            loc = src["url"]
             vol = "/".join(path.split("/")[:3]) or "/share/CACHEDEV1_DATA"
             dl = f"{vol}/.updata"
-            fname = f"{internal}_{entry['version']}.qpkg"
+            fname = f"{internal}_{src['version']}.qpkg"
             fpath = f"{dl}/{fname}"
             job.line(
-                f"{label}: downloading {entry['version']} (was {qcur or '?'}) "
-                f"from {loc}"
+                f"{label}: downloading {src['version']} (was {qcur or '?'}) "
+                f"from {loc} [{src['origin']}]"
             )
             try:
                 _, out, _ = h.run(
@@ -306,6 +307,26 @@ class QnapBackend(Backend):
                 job.line(f"{label}: download failed")
                 rc = rc or 1
                 continue
+            # best-effort SHA-1 verify (the Plex feed ships a checksum)
+            csum = src.get("checksum")
+            if csum:
+                try:
+                    _, sumout, _ = h.run(
+                        f"sha1sum {shlex.quote(fpath)} 2>/dev/null | cut -d' ' -f1",
+                        timeout=60,
+                    )
+                    got = sumout.strip()
+                    if got and got != csum:
+                        job.line(
+                            f"{label}: checksum mismatch (got {got}, want {csum})"
+                            f" — file left at {fpath}"
+                        )
+                        rc = rc or 2
+                        continue
+                    elif got:
+                        job.line(f"{label}: checksum ok")
+                except Exception:  # noqa: BLE001
+                    pass  # no sha1sum on the NAS — proceed
             job.line(f"{label}: installing with qpkg_cli -m {fpath}")
             try:
                 rcq, outq, errq = h.run(
@@ -330,7 +351,7 @@ class QnapBackend(Backend):
                     for ln in outq.splitlines():
                         if ln.strip():
                             job.line(ln)
-                    job.line(f"{label}: installed {entry['version']}")
+                    job.line(f"{label}: installed {src['version']}")
             except Exception as exc:  # noqa: BLE001
                 job.line(f"{label}: install failed: {exc}")
                 rc = rc or 1
@@ -359,6 +380,31 @@ class QnapBackend(Backend):
                         out[parts[0]] = (parts[1], parts[2], parts[3])
         except Exception:  # noqa: BLE001
             pass
+        return out
+
+    def _qpkg_sources(self, installed: dict, catalog, arch: str) -> dict:
+        """{internal: {version, url, checksum, origin}} — an external feed
+        (Plex ships ahead of the catalog) first, then the App Center cache."""
+        out: dict = {}
+        for internal, (_path, _qcur, disp) in installed.items():
+            feed = qpkg_feeds.feed_source(internal, disp, arch)
+            if feed and feed.get("version"):
+                out[internal] = {
+                    "version": feed["version"],
+                    "url": feed.get("url"),
+                    "checksum": feed.get("checksum"),
+                    "origin": "plex feed",
+                }
+                continue
+            entry = (catalog or {}).get(internal)
+            if entry and entry.get("version"):
+                loc = pick_location(entry["locations"], arch)
+                out[internal] = {
+                    "version": entry["version"],
+                    "url": loc,
+                    "checksum": None,
+                    "origin": "app center" + ("" if loc else f" — no {arch} build"),
+                }
         return out
 
     def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:

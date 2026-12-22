@@ -40,11 +40,14 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   the reboot-required flag must clear; job pages carry a ✓/⚠ verified badge
   and history records the result
 - **QNAP qpkg updates** — App Center apps (Plex, etc.) are enumerated from
-  `/etc/config/qpkg.conf` + each package's `qpkg.cfg`, compared against the
-  local `qpkgcenter_eng.xml` catalog cache App Center maintains, and updated
-  headlessly: download the `.qpkg` from the catalog, install with
-  `qpkg_cli -m` (QTS 6.x). On older QTS without `qpkg_cli`, the file is left
-  on the NAS for App Center → Install Manually
+  `/etc/config/qpkg.conf` + each package's `qpkg.cfg` and compared against a
+  version source: an **external feed** where the vendor ships ahead of App
+  Center (Plex's `plex.tv/api/downloads/5.json` — the App Center catalog lags
+  by days), otherwise the local `qpkgcenter_eng.xml` catalog cache App Center
+  maintains. Updated headlessly: download the `.qpkg` (SHA-1 verified when the
+  feed ships a checksum), install with `qpkg_cli -m` (QTS 6.x). On older QTS
+  without `qpkg_cli`, the file is left on the NAS for App Center → Install
+  Manually
 - **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
   session cookie; `/api/*` returns 401 JSON when unauthenticated
 - **Two-factor authentication** — TOTP (2FAS / Authy / Google
@@ -371,6 +374,7 @@ updata/
     stats.py            # system stats sampler (CPU/mem/disk) + thresholds
     containers.py       # docker ps listing (Container Station fallback)
     qpkg.py             # qpkg platform detection + catalog parsing
+    qpkg_feeds.py       # external qpkg version feeds (Plex — ahead of App Center)
     backends/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
