@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,7 +23,6 @@ from .auth import (AuthManager, generate_recovery_codes,
                    generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
 from .backends import CheckResult, get_backend
-from .containers import list_containers, running_count
 from .history import History
 from .hosts import Host
 from .keys import KeyManager
@@ -74,8 +72,6 @@ class HostState:
     reboot_required: bool = False
     reboot_pkgs: list = field(default_factory=list)
     system: dict | None = None  # latest stats snapshot (sampler thread)
-    containers: list | None = None  # docker containers (sampler/on-demand)
-    containers_error: str | None = None
 
 
 def parse_host_form(f, existing: Host | None = None):
@@ -173,9 +169,6 @@ def create_app() -> Flask:
     )
     app.extensions["sampler"] = sampler
     app.extensions["activity"] = activity
-    # regex test for templates: {% if x is match('(?i)^up') %}
-    app.jinja_env.tests["match"] = lambda value, pattern: (
-        re.match(pattern, str(value or "")) is not None)
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     app.extensions["states"] = states
     mgr = jobs_mod.JobManager()
@@ -545,16 +538,6 @@ def create_app() -> Flask:
         except Exception as exc:  # noqa: BLE001
             return jsonify(ok=False, detail=f"{type(exc).__name__}: {exc}", rc=None)
 
-    @app.route("/api/host/<name>/containers", methods=["POST"])
-    def host_containers(name):
-        h = get_host(name)
-        sh = ssh.SSHHost(h)
-        items, err = list_containers(sh)
-        states[name].containers = items
-        states[name].containers_error = err
-        return jsonify({"containers": items, "error": err,
-                        "running": running_count(items)})
-
     # -- auth ---------------------------------------------------------------------
 
     @app.before_request
@@ -855,26 +838,16 @@ def create_app() -> Flask:
         """One sampling pass: stats + threshold alerts for every host.
 
         Runs always — headless alerts (storage full / CPU maxed) notify
-        Discord even when nobody's connected. The container listing is
-        the UI-only part: it pauses while the UI is idle (no requests
-        within IDLE_GRACE).
+        Discord even when nobody's connected.
         """
-        idle = stats_idle(activity)
         for h in store.all():
             if getattr(h, "type", "apt") == "ha":
-                continue  # API-monitored — no SSH stats/containers
+                continue  # API-monitored — no SSH stats
             try:
                 snap = sampler.sample(h)
                 if snap is None:
                     continue
                 states[h.name].system = snap
-                if not idle:
-                    try:
-                        items, err = list_containers(ssh.SSHHost(h))
-                        states[h.name].containers = items
-                        states[h.name].containers_error = err
-                    except Exception:  # noqa: BLE001
-                        pass
                 viols = sampler.violations(
                     h.name, snap,
                     alert_thresholds(

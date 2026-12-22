@@ -15,7 +15,7 @@ class UpdateItem:
     new_version: str
     origin: str
     security: bool = False
-    kind: str = "package"  # package | firmware | container
+    kind: str = "package"  # package | firmware | qpkg | ha
     updatable: bool = True
 
     def to_dict(self) -> dict:

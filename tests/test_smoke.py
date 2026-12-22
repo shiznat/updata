@@ -122,22 +122,13 @@ tmpfs 2048000 1000 2047000 1% /run
 123456.78 999999.00
 """
 
-# docker ps -a --format output (tab-delimited): 2 up, 1 exited
-DOCKER_PS_OUTPUT = (
-    "plexmedia\tplex:latest\tUp 3 days\t0.0.0.0:32400->32400/tcp\n"
-    "hass\tghcr.io/home-assistant/home-assistant:stable\tUp 2 days\t\n"
-    "portainer\tportainer/portainer-ce:latest\tExited (0) 2 weeks ago\t9443/tcp\n"
-)
-
 # substring -> (rc, out, err) for qnap-type hosts
 QNAP_RESPONSES = [
     ("UPDATA_STATS_V1", (0, STATS_OUTPUT, "")),
-    ("docker ps -a", (0, DOCKER_PS_OUTPUT, "")),
     ("getcfg system version", (0, "5.2.10\n", "")),
     ("Build Number", (0, "20240601\n", "")),
     ("Product Model", (0, "TS-253E\n", "")),
     ("Live Update XML", (0, "https://update.qnap.com/QTS_FW_5.2.0.xml\n", "")),
-    ("docker ps", (1, "", "docker: not found")),
     ("ln -sf", (0, "", "")),
     ("echo FOUND", (0, "FOUND\n", "")),
     ("update.sh", (0, "Flashing firmware...\nUpdate done.\n", "")),
@@ -149,7 +140,6 @@ QNAP_RESPONSES = [
 
 APT_RESPONSES = [
     ("UPDATA_STATS_V1", (0, STATS_OUTPUT, "")),
-    ("docker ps -a", (0, DOCKER_PS_OUTPUT, "")),
     ("echo updata-ok", (0, "updata-ok\nfakehost\n", "")),
     (apt.LIST_CMD, (0, SAMPLE_APT_LIST, "")),
     (apt.REBOOT_CHECK, (0, "reboot required\n", "")),
@@ -999,53 +989,6 @@ def test_idle_interval():
     check("idle bad value -> default", idle_interval({"idle_stats_interval": "x"}) == 300.0)
 
 
-def test_containers():
-    print("containers:")
-    from updata.containers import list_containers, parse_containers, running_count
-
-    cs = parse_containers(DOCKER_PS_OUTPUT)
-    check("parse count", len(cs) == 3, str(cs))
-    check("parse fields", cs[0] == {
-        "name": "plexmedia", "image": "plex:latest", "status": "Up 3 days",
-        "ports": "0.0.0.0:32400->32400/tcp"}, str(cs[0]))
-    check("empty ports", cs[1]["ports"] == "", repr(cs[1]["ports"]))
-    check("running count", running_count(cs) == 2, str(running_count(cs)))
-    check("parse empty", parse_containers("") == [])
-
-    class StubSSH:
-        def __init__(self, responses):
-            self.responses = responses
-            self.calls = []
-
-        def run(self, cmd, timeout=300):
-            self.calls.append(cmd)
-            return self.responses[len(self.calls) - 1]
-
-    # fallback: plain docker missing, Container Station path works
-    stub = StubSSH([(127, "", "sh: docker: not found"), (0, DOCKER_PS_OUTPUT, "")])
-    items, err = list_containers(stub)
-    check("fallback used", len(items) == 3 and err is None and len(stub.calls) == 2,
-          str((items, err, stub.calls)))
-    # both fail -> error recorded
-    stub2 = StubSSH([(127, "", "sh: docker: not found"), (127, "", "sh: not found")])
-    items2, err2 = list_containers(stub2)
-    check("no docker error", items2 == [] and "not found" in (err2 or ""), str(err2))
-
-    # exception on the first command, success on the second
-    class FlakySSH:
-        def __init__(self):
-            self.n = 0
-
-        def run(self, cmd, timeout=300):
-            self.n += 1
-            if self.n == 1:
-                raise OSError("conn refused")
-            return (0, DOCKER_PS_OUTPUT, "")
-
-    items3, err3 = list_containers(FlakySSH())
-    check("exception tolerated", len(items3) == 3 and err3 is None, str(err3))
-
-
 def test_sessions():
     print("sessions:")
     import tempfile
@@ -1297,8 +1240,6 @@ def test_app():
     check("reboot pkgs listed", "linux-image-generic" in body)
     check("host system section", "System" in body and "CPU" in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
-    check("host containers section", "Containers" in body and "plexmedia" in body)
-    check("host container status", "Exited" in body)
 
     # dashboard reboot badge
     r = client.get("/")
@@ -1484,30 +1425,19 @@ def test_app():
           any("⚠ system" in (e.get("title") or "") for e in sent_embeds),
           str([e.get("title") for e in sent_embeds]))
 
-    # containers: on-demand endpoint + dashboard pill (sampler first pass)
-    r = client.post("/api/host/fake/containers")
-    d = r.get_json()
-    check("containers api", d is not None and d.get("running") == 2
-          and len(d.get("containers", [])) == 3, str(d))
-    r = client.get("/")
-    check("dashboard container pill", "🐳 2/3" in r.get_data(as_text=True))
-
-    # headless alerts: stats + violations run always; the container
-    # listing is the UI-only part — paused while the UI is idle
+    # headless alerts: stats + violations run always (even when idle)
     cycle = app.extensions["stats_cycle"]
     st = app.extensions["states"]
     act["ts"] = time.time()
     cycle()
-    check("cycle active: system + containers",
-          st["fake"].system is not None
-          and len(st["fake"].containers or []) == 3,
-          str(st["fake"].containers))
-    st["fake"].containers = []
+    check("cycle active: system sampled",
+          st["fake"].system is not None,
+          str(st["fake"].system))
     act["ts"] = time.time() - 300  # idle: no requests within the grace
     cycle()
-    check("cycle idle: system kept, containers skipped",
-          st["fake"].system is not None and st["fake"].containers == [],
-          str(st["fake"].containers))
+    check("cycle idle: system still sampled",
+          st["fake"].system is not None,
+          str(st["fake"].system))
 
     # notifications settings page + save round-trip
     r = client.get("/notifications")
@@ -2224,7 +2154,6 @@ test_notify()
 test_settings()
 test_stats()
 test_idle_interval()
-test_containers()
 test_sessions()
 test_mfa()
 test_app()

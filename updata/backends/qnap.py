@@ -7,7 +7,6 @@ Check:
   - latest release in the same series from QNAP's live-update XML — the URL
     is stored on the NAS itself (uLinux.conf keys), same source the QTS web
     UI uses
-  - Container Station containers (informational rows, v0)
 
 Upgrade (official QNAP SSH procedure):
     ln -sf /mnt/HDA_ROOT/update /mnt/update
@@ -52,11 +51,6 @@ XML_CMDS = [
     'getcfg system "QTS Live Update XML"',
 ]
 SERIES_BUILD = 'getcfg system "FW_VERSION_SERIES"'
-DOCKER_CMDS = [
-    "docker ps --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}'",
-    "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker ps "
-    "--format '{{.Names}}\\t{{.Image}}\\t{{.Status}}'",
-]
 
 VERSION_RE = re.compile(r"\b(\d+\.\d+\.\d+(?:\.\d+)?)\b")
 
@@ -106,17 +100,6 @@ class QnapBackend(Backend):
             info["model"] = model
         if cur:
             info["firmware"] = cur + (f" (build {build})" if build else "")
-
-        # containers (best effort, informational)
-        containers: list[list[str]] = []
-        for cmd in DOCKER_CMDS:
-            try:
-                rc, out, _ = h.run(cmd, timeout=20)
-                if rc == 0 and out.strip():
-                    containers = [ln.split("\t") for ln in out.strip().splitlines()]
-                    break
-            except Exception:  # noqa: BLE001
-                continue
 
         # latest firmware from QNAP live-update XML (URL stored on the NAS)
         latest = None
@@ -184,17 +167,6 @@ class QnapBackend(Backend):
                 )
             )
 
-        for c in containers:
-            items.append(
-                UpdateItem(
-                    name=c[0],
-                    old_version="",
-                    new_version="",
-                    origin="container: " + (c[1] if len(c) > 1 else "?"),
-                    kind="container",
-                    updatable=False,
-                )
-            )
         return CheckResult(items=items, info=info)
 
     def upgrade(self, job, names: list[str]) -> None:

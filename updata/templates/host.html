@@ -60,38 +60,6 @@
 </div>
 {% endif %}
 
-<h2 class="form-title">Containers</h2>
-{% if state.containers is none %}
-<div class="dim small" style="margin-bottom:8px">
-  Not sampled yet — docker is queried on demand, and the sampler refreshes
-  it every 60s once the host is reachable.
-</div>
-<button class="btn btn-sm" id="btn-containers">Load containers</button>
-{% elif state.containers_error and not state.containers %}
-<div class="dim small" style="margin-bottom:8px">
-  No docker CLI responded: <span class="mono">{{ state.containers_error }}</span>
-</div>
-<button class="btn btn-sm" id="btn-containers">Retry</button>
-{% else %}
-<table class="pkgs" style="max-width:860px">
-  <thead><tr><th>Container</th><th>Image</th><th>Status</th><th>Ports</th></tr></thead>
-  <tbody>
-    {% for c in state.containers %}
-    <tr>
-      <td class="mono">{{ c.name }}</td>
-      <td class="mono dim">{{ c.image }}</td>
-      <td>{% if c.status is match('(?i)^up') %}<span class="pill pill-ok">{{ c.status }}</span>
-          {% else %}<span class="pill pill-err">{{ c.status }}</span>{% endif %}</td>
-      <td class="dim small mono">{{ c.ports or "—" }}</td>
-    </tr>
-    {% else %}
-    <tr><td colspan="4" class="dim">Docker present, no containers.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-<div style="margin-top:8px"><button class="btn btn-sm" id="btn-containers">Refresh</button></div>
-{% endif %}
-
 {% set qpkgs = state.items | selectattr('kind', 'eq', 'qpkg') | list %}
 {% if qpkgs %}
 <h2 class="form-title">App Center Updates</h2>
@@ -278,12 +246,5 @@ if (brb) brb.addEventListener('click', doReboot);
 // resume polling if a job was already running when the page loaded
 {% if active %}startPoll();{% endif %}
 
-// -- containers ---------------------------------------------------------------
-const bc = document.getElementById('btn-containers');
-if (bc) bc.addEventListener('click', async () => {
-  bc.disabled = true; bc.textContent = 'querying…';
-  try { await post(`/api/host/${HOST}/containers`); }
-  finally { location.reload(); }
-});
 </script>
 {% endblock %}

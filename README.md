@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (472 checks), but it
+> progresses — the code is complete and smoke-tested (460 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -25,8 +25,7 @@ placeholder hosts (`10.0.0.x`).
 
 ![Host page](docs/screenshots/03-host-nas.png)
 
-*Host page — update table with per-item selection, containers, history,
-reboot control.*
+*Host page — update table with per-item selection, history, reboot control.*
 
 ![Host management](docs/screenshots/04-hosts.png)
 
@@ -67,8 +66,8 @@ intervals and system-alert thresholds.*
     grouped into a single updatable item
   - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`,
     latest release from QNAP's live-update XML (the same source the QTS web
-    UI uses), Container Station containers listed, firmware flash via the
-    official SSH procedure (`/etc/init.d/update.sh`)
+    UI uses), firmware flash via the official SSH procedure
+    (`/etc/init.d/update.sh`)
   - `ha` — Home Assistant: the whole stack over the HA REST API (Bearer
     long-lived token, no SSH) — HA Core, HAOS, Supervisor and add-ons via
     the Supervisor API, with a GitHub latest-release fallback for Core-only
@@ -120,8 +119,6 @@ intervals and system-alert thresholds.*
   CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages,
   CPU/MEM/DISK stat lines on dashboard cards, and Discord alerts on
   disk/mem/CPU-sustained thresholds
-- **Containers** — `docker ps` view per host (Container Station path
-  fallback for QNAP), status pills + ports, 🐳 running/total dashboard pill
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -191,7 +188,7 @@ upgrade selects `--only-upgrade install …` or full `dist-upgrade`.
 - **Check** reads the current firmware (`getcfg system version`, with
   uLinux.conf fallbacks for QuTS hero h5.3+), finds the latest release in the
   same series from QNAP's live-update XML (URL read from the NAS's own
-  config), and lists Container Station containers (informational for now).
+  config).
 - **Update** flashes firmware using the official QNAP SSH procedure:
 
 ```sh
@@ -302,10 +299,8 @@ High-priority findings go to a Discord webhook — noise-controlled:
   or a maxed CPU notifies Discord even when nobody is connected. Sampling
   is two-tier — fast while the UI is active, slower while idle — but the
   idle rate never gets sparser than the sustained-CPU window can tolerate,
-  so alerts stay useful headless. The idle gate also covers the UI-only
-  part — the container listing pauses while the UI has been idle (no
-  requests for 2 minutes; open pages heartbeat every 30s, the dashboard
-  reloads every 15s).
+  so alerts stay useful headless. Idle means no requests for 2 minutes;
+  open pages heartbeat every 30s, the dashboard reloads every 15s.
 - **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
   ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
   ring buffer of samples, so a momentary spike doesn't page you.
@@ -317,20 +312,6 @@ High-priority findings go to a Discord webhook — noise-controlled:
   alert when the violation set changes; recovery clears the fingerprint
   so a recurrence re-alerts.
 - `app.extensions["sampler"]` exposes the sampler for tests/debugging.
-
-## Containers
-
-- **Containers section** on every host page: name, image, status pill
-  (up/exited), ports. Fed by `updata/containers.py` — `docker ps -a`
-  with a Container Station path fallback (`/share/CACHEDEV1_DATA/.qpkg/
-  container-station/bin/docker`), so it works on Ubuntu/PVE and QNAP
-  alike.
-- Refreshed by the sampler thread every 60s (after a successful stats
-  sample) and on demand via the section's button
-  (`POST /api/host/<name>/containers`).
-- Dashboard cards show a 🐳 running/total pill when containers are known.
-- The QNAP backend's informational `kind="container"` item rows remain
-  in the update listing; the section is the dedicated view.
 
 ## Two-factor authentication (TOTP)
 
@@ -444,7 +425,6 @@ updata/
     settings.py         # server settings (username, port)
     notify.py           # Discord webhook notifications + fingerprint dedupe
     stats.py            # system stats sampler (CPU/mem/disk) + thresholds
-    containers.py       # docker ps listing (Container Station fallback)
     qpkg.py             # qpkg platform detection + catalog parsing
     qpkg_feeds.py       # external qpkg version feeds (Plex — ahead of App Center)
     backends/
@@ -456,7 +436,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (472 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (460 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
@@ -497,12 +477,10 @@ cd deploy && docker compose up -d  # build + start on :8099
 - [x] Reboot button per host + reboot-required detection
 - [x] Proxmox-aware: `pveversion` (auto-detected), subscription/no-
       subscription repo detection, kernel grouping
-- [ ] QNAP: automatic firmware image download, container update/recreate
+- [ ] QNAP: automatic firmware image download
 - [x] Scheduled checks (cron-style) + Discord/webhook notifications
 - [x] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)
 - [x] System info + threshold alerts (disk/mem/CPU-sustained, 60s sampler)
-- [x] Containers view (docker ps + Container Station fallback; management
-      deferred — Dockhand is the planned docker manager)
 - [x] Two-factor authentication (TOTP) on login
 - [x] Session hardening (server-side registry, single session, revocation)
 - [x] Self-hosting — updata as its own endpoint (boot-id self-reboot
