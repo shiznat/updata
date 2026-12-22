@@ -743,6 +743,15 @@ def test_stats():
     v3 = sampler.violations("statshost", snap2, cfg)
     check("single hot sample no alert", not any("cpu" in x for x in v3))
 
+    # idle gate: the sampler pauses when the UI has seen no requests
+    import updata.app as app_mod
+    now = time.time()
+    check("stats_idle fresh", not app_mod.stats_idle({"ts": now}))
+    check("stats_idle stale", app_mod.stats_idle({"ts": now - 300}))
+    check("stats_idle never seen", app_mod.stats_idle({}))
+    check("stats_idle custom grace",
+          not app_mod.stats_idle({"ts": now - 100}, grace=200))
+
     # notify_system dedupe / recovery / disabled
     nfile = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
     nfile.close()
@@ -1193,6 +1202,16 @@ def test_app():
     snap = sampler.sample(fake_host)
     check("sampler via FakeSSH", snap is not None and snap["cpu_pct"] == 21.2,
           str(snap))
+
+    # activity gate: requests keep the sampler running; idle pauses it
+    act = app.extensions["activity"]
+    ts_before = act["ts"]
+    client.get("/")
+    check("activity updated on request", act["ts"] >= ts_before)
+    act["ts"] = time.time() - 300
+    check("gate: idle after grace", app_mod.stats_idle(act))
+    act["ts"] = time.time()
+    check("gate: active again", not app_mod.stats_idle(act))
     check("system alert embed",
           any("⚠ system" in (e.get("title") or "") for e in sent_embeds),
           str([e.get("title") for e in sent_embeds]))
@@ -1235,6 +1254,14 @@ def test_app():
     check("stats interval clamp save", "saved" in r.get_data(as_text=True))
     r = client.get("/notifications")
     check("stats interval clamped to 15", 'value="15' in r.get_data(as_text=True))
+
+    # /api/ping: the open-page heartbeat (gated like the other /api routes)
+    r = client.get("/api/ping")
+    check("ping authenticated", r.status_code == 200
+          and r.get_json().get("ok") is True, str(r.status_code))
+    cping = app.test_client()
+    r = cping.get("/api/ping")
+    check("ping unauthenticated 401", r.status_code == 401, str(r.status_code))
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()

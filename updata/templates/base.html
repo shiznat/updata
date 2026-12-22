@@ -18,5 +18,10 @@
   <main>
     {% block content %}{% endblock %}
   </main>
+  <script>
+    // open-page heartbeat: an open tab counts as "someone connected",
+    // keeping the stats sampler running (it pauses when the UI is idle)
+    setInterval(() => fetch("/api/ping", {cache: "no-store"}), 30000);
+  </script>
 </body>
 </html>

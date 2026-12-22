@@ -37,6 +37,18 @@ from .store import HostStore, NAME_RE
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# The stats sampler pauses while the UI is idle: no HTTP request within
+# IDLE_GRACE seconds. Open pages heartbeat every 30s (base.html) and the
+# dashboard reloads itself every 15s, so a connected browser keeps it
+# running; a closed UI stops the SSH sampling (and with it the
+# threshold alerts, which ride on the same samples).
+IDLE_GRACE = 120.0
+
+
+def stats_idle(activity: dict, grace: float = IDLE_GRACE) -> bool:
+    """True when no request has been seen within `grace` seconds."""
+    return time.time() - float(activity.get("ts") or 0) > grace
+
 
 def _local_boot_id() -> str | None:
     """This machine's kernel boot id. Equal to a host's SSH-read boot id
@@ -134,12 +146,14 @@ def create_app() -> Flask:
     auth = AuthManager()
     sessions = SessionManager()
     sampler = StatsSampler(lambda h: ssh.SSHHost(h), interval=60)
+    activity = {"ts": time.time()}  # last HTTP request — gates the sampler
     app.secret_key = auth.secret_key()
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
     app.extensions["sampler"] = sampler
+    app.extensions["activity"] = activity
     # regex test for templates: {% if x is match('(?i)^up') %}
     app.jinja_env.tests["match"] = lambda value, pattern: (
         re.match(pattern, str(value or "")) is not None)
@@ -444,6 +458,12 @@ def create_app() -> Flask:
         job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
         return jsonify(job=job.to_dict())
 
+    @app.route("/api/ping")
+    def api_ping():
+        """Open-page heartbeat (base.html) — an open tab means someone is
+        connected, so the stats sampler keeps running."""
+        return jsonify(ok=True)
+
     @app.route("/api/check-all", methods=["POST"])
     def check_all():
         submitted = []
@@ -519,6 +539,7 @@ def create_app() -> Flask:
 
     @app.before_request
     def require_login():
+        activity["ts"] = time.time()  # any request counts as "connected"
         if request.endpoint in ("static", "login"):
             return None
         if session.get("auth"):
@@ -810,28 +831,33 @@ def create_app() -> Flask:
                      name="updata-scheduler").start()
 
     def _stats_loop() -> None:
-        """Sample every host on the configured interval; alert on violations."""
+        """Sample every host on the configured interval; alert on violations.
+
+        Pauses while the UI is idle (no requests within IDLE_GRACE) —
+        nobody connected, nothing to feed.
+        """
         while True:
-            for h in store.all():
-                if getattr(h, "type", "apt") == "ha":
-                    continue  # API-monitored — no SSH stats/containers
-                try:
-                    snap = sampler.sample(h)
-                    if snap is None:
-                        continue
-                    states[h.name].system = snap
+            if not stats_idle(activity):
+                for h in store.all():
+                    if getattr(h, "type", "apt") == "ha":
+                        continue  # API-monitored — no SSH stats/containers
                     try:
-                        items, err = list_containers(ssh.SSHHost(h))
-                        states[h.name].containers = items
-                        states[h.name].containers_error = err
+                        snap = sampler.sample(h)
+                        if snap is None:
+                            continue
+                        states[h.name].system = snap
+                        try:
+                            items, err = list_containers(ssh.SSHHost(h))
+                            states[h.name].containers = items
+                            states[h.name].containers_error = err
+                        except Exception:  # noqa: BLE001
+                            pass
+                        viols = sampler.violations(
+                            h.name, snap,
+                            notify.config().get("system_alerts", {}))
+                        notify.notify_system(h.name, viols)
                     except Exception:  # noqa: BLE001
                         pass
-                    viols = sampler.violations(
-                        h.name, snap,
-                        notify.config().get("system_alerts", {}))
-                    notify.notify_system(h.name, viols)
-                except Exception:  # noqa: BLE001
-                    pass
             try:
                 iv = float(notify.config().get("stats_interval") or 60)
             except (TypeError, ValueError):

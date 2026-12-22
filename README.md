@@ -237,6 +237,10 @@ High-priority findings go to a Discord webhook — noise-controlled:
   busy % (two `/proc/stat` samples 1s apart), load average, memory,
   per-disk usage, uptime. Latest snapshot renders on the dashboard cards
   and as bars in the host page's System section.
+- **Idle pause** — the sampler only runs while the UI is in use: no HTTP
+  requests for 2 minutes and it pauses (open pages heartbeat every 30s,
+  the dashboard reloads every 15s). Threshold alerts ride on samples, so
+  they pause too while nobody's connected.
 - **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
   ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
   ring buffer of samples, so a momentary spike doesn't page you.
