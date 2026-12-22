@@ -1399,6 +1399,9 @@ def test_hosts():
 
     r = client.get("/hosts/new")
     check("new form 200", r.status_code == 200)
+    check("new form styled (base layout)",
+          "fleet updates" in r.get_data(as_text=True)
+          and "← hosts" in r.get_data(as_text=True))
 
     # create
     r = client.post("/hosts", data={
@@ -1417,6 +1420,7 @@ def test_hosts():
     r = client.post("/hosts", data={"name": "beta", "host": "10.9.9.9"})
     check("duplicate 400", r.status_code == 400, str(r.status_code))
     check("duplicate error shown", "already exists" in r.get_data(as_text=True))
+    check("duplicate error styled", "fleet updates" in r.get_data(as_text=True))
 
     # invalid port
     r = client.post("/hosts", data={"name": "gamma", "port": "99999"})
@@ -1425,6 +1429,16 @@ def test_hosts():
     # bad name
     r = client.post("/hosts", data={"name": "has space", "port": "22"})
     check("bad name 400", r.status_code == 400, str(r.status_code))
+
+    # name is immutable on edit — error re-renders the styled edit page
+    r = client.post("/hosts/beta", data={
+        "name": "beta2", "host": "10.9.9.9", "port": "22", "user": "root",
+    })
+    check("rename rejected 400", r.status_code == 400, str(r.status_code))
+    body = r.get_data(as_text=True)
+    check("rename error shown", "immutable" in body)
+    check("rename error styled (edit layout)",
+          "Edit host" in body and "fleet updates" in body)
 
     # edit: change user/port, blank password = keep
     r = client.post("/hosts/beta", data={

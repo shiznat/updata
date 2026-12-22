@@ -362,19 +362,20 @@ def create_app() -> Flask:
 
     @app.route("/hosts/new")
     def hosts_new():
-        return render_template("host_form.html", host=None, errors={}, form={})
+        return render_template("host_new.html", host=None, errors={}, form={})
 
     @app.route("/hosts", methods=["POST"])
     def hosts_create():
         f = request.form
         host, errors = parse_host_form(f)
         if host is None:
-            return render_template("host_form.html", host=None, errors=errors, form=f), 400
+            return render_template(
+                "host_new.html", host=None, errors=errors, form=f), 400
         try:
             store.add(host)
         except ValueError as exc:
             return render_template(
-                "host_form.html", host=None, errors={"name": str(exc)}, form=f
+                "host_new.html", host=None, errors={"name": str(exc)}, form=f
             ), 400
         states[host.name] = HostState()
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
@@ -390,11 +391,12 @@ def create_app() -> Flask:
         host, errors = parse_host_form(request.form, existing=existing)
         if host is None:
             return render_template(
-                "host_form.html", host=existing, errors=errors, form=request.form
+                "host_edit.html", host=existing, errors=errors,
+                form=request.form
             ), 400
         if host.name != name:
             return render_template(
-                "host_form.html",
+                "host_edit.html",
                 host=existing,
                 errors={"name": "name is immutable — remove and re-add to rename"},
                 form=request.form,
