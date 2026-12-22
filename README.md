@@ -291,7 +291,7 @@ updata/
   deploy/
     updata.service      # systemd template (install.sh fills it in)
     Dockerfile          # optional container path
-    docker-compose.yml  # optional (e.g. QNAP Container Station)
+    docker-compose.yml  # optional container path (data volume)
   updata/
     app.py              # Flask routes + job bodies
     hosts.py            # hosts.yaml loader
@@ -319,11 +319,31 @@ updata/
 
 ## Docker (optional)
 
-Only if you'd rather run it on the QNAP via Container Station:
+Bare metal (`install.sh`, Pi/Debian) is the primary path; this is for
+running updata as a container on any Linux host that already has
+Docker + compose. (It works on QNAP Container Station too — nothing
+here is QNAP-specific.)
+
+From a checkout of the repo:
 
 ```sh
-cd deploy && docker compose up -d
+cp hosts.yaml.example hosts.yaml   # live inventory (gitignored) — edit hosts
+cd deploy && docker compose up -d  # build + start on :8099
 ```
+
+- **Create `hosts.yaml` before the first `up`** — it's bind-mounted
+  read-only, and Docker would otherwise create a *directory* at that
+  path.
+- **State lives in a named volume** (`updata-data`): update history,
+  runner SSH keys, the session secret, auth + MFA, notification config,
+  and sessions survive rebuilds. `docker compose down` keeps it;
+  `down -v` (or `docker volume rm deploy_updata-data`) wipes it.
+- **SSH access to your hosts**: the compose mounts `${HOME}/.ssh`
+  read-only so the container can use the runner user's existing keys —
+  or drop that mount, generate a dedicated key from the UI (**Keys**
+  page), and install it per host (it then lives in the data volume).
+- First visit lands on the **first-run setup page** (admin password),
+  exactly like the bare-metal path.
 
 ## Roadmap (iteration candidates)
 

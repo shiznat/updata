@@ -1,6 +1,8 @@
-# Optional container path (e.g. QNAP Container Station).
-# Bare metal on a Pi is the primary target — see README.
+# Optional container path — any Linux host with Docker + compose
+# (QNAP Container Station works too; bare metal on a Pi is the primary
+# target — see README).
 #
+#   cp hosts.yaml.example hosts.yaml   # live inventory (gitignored)
 #   cd deploy && docker compose up -d
 services:
   updata:
@@ -13,4 +15,8 @@ services:
     volumes:
       - ../hosts.yaml:/app/hosts.yaml:ro
       - ${HOME}/.ssh:/root/.ssh:ro
+      - updata-data:/app/data
     restart: unless-stopped
+
+volumes:
+  updata-data:
