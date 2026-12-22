@@ -87,6 +87,7 @@ class HostStore:
             tmp = self.path.with_name(self.path.name + ".tmp")
             tmp.write_text(text)
             os.replace(tmp, self.path)
+        os.chmod(self.path, 0o600)  # hosts.yaml can hold sudo passwords/tokens
 
     def add(self, host: Host) -> None:
         with self._lock:

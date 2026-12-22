@@ -68,6 +68,7 @@ class KeyManager:
         if self.exists() and not force:
             return {"generated": False, **self.info()}
         self.dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.dir, 0o700)  # the dir holds the private key
         comment = f"updata@{os.uname().nodename}"
         # ssh-keygen prompts on existing files — clear them first
         self.private_path.unlink(missing_ok=True)

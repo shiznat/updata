@@ -497,6 +497,12 @@ def test_keys():
     check("fingerprint", bool(km.fingerprint()))
     mode = stat.S_IMODE(km.private_path.stat().st_mode)
     check("private 600", mode == 0o600, oct(mode))
+    # the keys dir itself is 0700 when the manager creates it
+    sub = Path(tmpdir) / "subkeys"
+    km_sub = KeyManager(sub)
+    km_sub.generate()
+    dmode = stat.S_IMODE(sub.stat().st_mode)
+    check("keys dir 700", dmode == 0o700, oct(dmode))
     res2 = km.generate()
     check("no regen without force", res2["generated"] is False)
     res3 = km.generate(force=True)
@@ -1547,6 +1553,9 @@ def test_hosts():
     store.remove("beta")
     reloaded = {h.name for h in load_hosts(tmp.name)}
     check("remove persisted", reloaded == {"alpha", "slowy"}, str(reloaded))
+    import stat as _stat
+    ymode = _stat.S_IMODE(Path(tmp.name).stat().st_mode)
+    check("hosts.yaml 0600", ymode == 0o600, oct(ymode))
 
     # app-level CRUD
     ssh_mod.SSHHost = FakeSSH
