@@ -20,10 +20,9 @@
                autocomplete="{% if setup %}new-password{% else %}current-password{% endif %}">
       </label>
       {% if totp %}
-      <label>2FA code <span class="dim">(from 2FAS or your authenticator app)</span>
-        <input name="totp_code" type="text" inputmode="numeric"
-               pattern="[0-9]{6}" maxlength="6" required
-               autocomplete="one-time-code" placeholder="123456">
+      <label>2FA code <span class="dim">(2FAS code — or a recovery code if locked out)</span>
+        <input name="totp_code" type="text" required
+               autocomplete="one-time-code" placeholder="123456 or XXXXX-XXXXX">
       </label>
       {% endif %}
       {% if setup %}

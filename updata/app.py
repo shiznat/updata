@@ -17,7 +17,8 @@ from flask import (
 )
 
 from . import apt, ssh
-from .auth import (AuthManager, generate_totp_secret, totp_qr_svg,
+from .auth import (AuthManager, generate_recovery_codes,
+                   generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
 from .backends import CheckResult, get_backend
 from .containers import list_containers, running_count
@@ -497,12 +498,14 @@ def create_app() -> Flask:
                     totp=auth.totp_enabled(), error="wrong password",
                 ), 401
             secret = auth.totp_secret()
-            if secret and not verify_totp(
-                    secret, request.form.get("totp_code") or ""):
-                return render_template(
-                    "login.html", setup=False, user=user, next=nxt,
-                    totp=True, error="invalid 2FA code",
-                ), 401
+            if secret:
+                raw = request.form.get("totp_code") or ""
+                if not verify_totp(secret, raw) \
+                        and not auth.use_recovery_code(raw):
+                    return render_template(
+                        "login.html", setup=False, user=user, next=nxt,
+                        totp=True, error="invalid 2FA code",
+                    ), 401
             session.clear()
             session["auth"] = True
             session["sid"] = sessions.issue()  # single-session: others revoked
@@ -563,6 +566,7 @@ def create_app() -> Flask:
             port=settings.port(),
             paths=paths,
             totp=auth.totp_enabled(),
+            recovery_count=len(auth.recovery_codes()),
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
@@ -570,10 +574,16 @@ def create_app() -> Flask:
     def settings_save():
         f = request.form
         action = f.get("action")
-        if action in ("mfa_setup", "mfa_reset"):
+        if action in ("mfa_setup", "mfa_reset", "mfa_recover"):
             if not auth.check(f.get("password") or ""):
                 return redirect(url_for("settings_page",
                                         err="2FA: current password is wrong"))
+            if action == "mfa_recover":
+                codes = generate_recovery_codes()
+                auth.set_recovery_codes(
+                    [recovery_code_hash(c) for c in codes])
+                auth.set_recovery_pending(codes)
+                return redirect(url_for("mfa_recovery_page"))
             if action == "mfa_reset":
                 auth.disable_totp()
             auth.set_totp_pending(generate_totp_secret())
@@ -621,8 +631,11 @@ def create_app() -> Flask:
         if request.method == "POST":
             if verify_totp(pending, request.form.get("code") or ""):
                 auth.enable_totp()
-                return redirect(url_for(
-                    "settings_page", msg="two-factor authentication enabled"))
+                codes = generate_recovery_codes()
+                auth.set_recovery_codes(
+                    [recovery_code_hash(c) for c in codes])
+                auth.set_recovery_pending(codes)
+                return redirect(url_for("mfa_recovery_page"))
             return redirect(url_for(
                 "mfa_page",
                 err="invalid code — wait for the next window and retry"))
@@ -631,6 +644,13 @@ def create_app() -> Flask:
             "mfa.html", secret=pending, uri=uri, qr=totp_qr_svg(uri),
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
+
+    @app.route("/settings/mfa/recovery")
+    def mfa_recovery_page():
+        codes = auth.take_recovery_pending()
+        if codes is None:
+            return redirect(url_for("settings_page"))
+        return render_template("recovery.html", codes=codes)
 
     # -- notifications ----------------------------------------------------------------
 

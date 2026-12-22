@@ -46,7 +46,8 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   session cookie; `/api/*` returns 401 JSON when unauthenticated
 - **Two-factor authentication** — TOTP (2FAS / Authy / Google
   Authenticator), enrolled from Settings with a QR or manual key;
-  login requires password + code
+  login requires password + code; 10 single-use recovery codes for
+  lockout
 - **Session management** — server-side session registry (the cookie alone
   grants nothing), single active session per login, revocation on logout
   and password change; old password required for any password change
@@ -256,8 +257,13 @@ High-priority findings go to a Discord webhook — noise-controlled:
   key), and the first valid code activates it. Reset re-enrolls.
 - The secret lives in `data/auth.json` (`totp_secret`, 0600) alongside
   the password hash; verification accepts ±1 step for clock drift.
-- Forgot 2FA? Delete `totp_secret` from `data/auth.json` (or the whole
-  file) and re-run first-run setup.
+- **Recovery codes** — enabling 2FA generates 10 single-use recovery
+  codes, shown once (`XXXXX-XXXXX`; stored as SHA-256 hashes in
+  `data/auth.json`). Enter one in place of a 2FA code when your
+  authenticator is gone — each works once. Regenerate from Settings
+  (password required); the old set stops working immediately.
+- Forgot 2FA? Use a recovery code, or delete `totp_secret` from
+  `data/auth.json` (or the whole file) and re-run first-run setup.
 
 ## Sessions
 

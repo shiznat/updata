@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}updata — recovery codes{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/settings">← settings</a>{% endblock %}
+
+{% block content %}
+<h1>Recovery codes</h1>
+<p class="dim small" style="max-width:640px">
+  Two-factor authentication is enabled. These <b>{{ codes | length }}
+  single-use codes</b> replace a 2FA code when you've lost your
+  authenticator. <b>Shown once</b> — copy them somewhere safe now. Each
+  works exactly once; regenerating from Settings invalidates the rest.
+</p>
+
+<div class="flash" style="max-width:640px">
+  ⚠ This is the only time they are shown.
+</div>
+
+<div class="recovgrid">
+  {% for c in codes %}
+  <div class="recovcode mono">{{ c }}</div>
+  {% endfor %}
+</div>
+
+<div class="form-actions" style="margin-top:14px">
+  <button class="btn" onclick="copyCodes()">Copy all</button>
+  <a class="btn" href="/settings">Back to settings</a>
+</div>
+
+<p class="dim small" style="margin-top:12px;max-width:640px">
+  Last resort without these: delete <span class="mono">totp_secret</span>
+  from <span class="mono">data/auth.json</span> on the runner and re-run
+  first-run setup.
+</p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function copyCodes() {
+  const t = [...document.querySelectorAll('.recovcode')]
+    .map(e => e.textContent.trim()).join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).catch(() => fallbackCopy(t));
+  } else { fallbackCopy(t); }
+}
+function fallbackCopy(t) {
+  const ta = document.createElement('textarea');
+  ta.value = t; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } finally { ta.remove(); }
+}
+</script>
+{% endblock %}

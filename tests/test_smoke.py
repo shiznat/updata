@@ -907,8 +907,26 @@ def test_mfa():
           json.loads(ap.read_text())["password_hash"] == ph)
     check("auth.json 0600", oct(ap.stat().st_mode)[-3:] == "600",
           oct(ap.stat().st_mode))
+    # -- recovery codes (same manager, totp active) --
+    from updata.auth import generate_recovery_codes, recovery_code_hash
+    codes = generate_recovery_codes()
+    check("recovery count", len(codes) == 10, str(len(codes)))
+    check("recovery format",
+          all(len(c) == 11 and c[5] == "-" for c in codes), codes[0])
+    check("recovery unique", len(set(codes)) == 10)
+    am.set_recovery_codes([recovery_code_hash(c) for c in codes])
+    check("recovery stored", len(am.recovery_codes()) == 10)
+    check("use recovery", am.use_recovery_code(codes[0]))
+    check("consumed", not am.use_recovery_code(codes[0]))
+    check("normalised", am.use_recovery_code(f" {codes[1].lower()} "))
+    check("wrong recovery", not am.use_recovery_code("AAAAA-BBBBB"))
+    check("empty recovery", not am.use_recovery_code(""))
+    am.set_recovery_pending(codes[2:4])
+    check("pending take clears", am.take_recovery_pending() == codes[2:4]
+          and am.recovery_pending() is None)
     am.disable_totp()
     check("disabled", am.totp_secret() is None and am.totp_pending() is None)
+    check("disable clears recovery", am.recovery_codes() == [])
     check("enable with no pending", am.enable_totp() is False)
 
 
@@ -1261,12 +1279,24 @@ def test_app():
     if importlib.util.find_spec("qrcode"):
         check("mfa qr rendered", "<svg" in body)
     code = _totp_code(rec["totp_pending"])
-    r = client.post("/settings/mfa", data={"code": code}, follow_redirects=True)
-    check("mfa enabled", "two-factor authentication enabled"
-          in r.get_data(as_text=True).lower())
+    r = client.post("/settings/mfa", data={"code": code})
+    check("confirm redirects to recovery", r.status_code == 302
+          and "mfa/recovery" in r.headers.get("Location", ""),
+          r.headers.get("Location", ""))
     rec = _json.loads((Path(authdir) / "auth.json").read_text())
     check("secret promoted", rec.get("totp_secret")
           and not rec.get("totp_pending"))
+    check("recovery hashes stored", len(rec.get("recovery_codes", [])) == 10)
+    check("recovery pending set", len(rec.get("recovery_pending", [])) == 10)
+    r = client.get("/settings/mfa/recovery")  # takes pending, one-time display
+    body = r.get_data(as_text=True)
+    check("mfa enabled", "Two-factor authentication is enabled" in body)
+    import re as _re
+    shown = _re.findall(r'recovcode mono">([A-Z0-9-]{11})<', body)
+    check("recovery codes shown", len(shown) == 10, str(len(shown)))
+    r = client.get("/settings/mfa/recovery")
+    check("recovery shown once",
+          "recovcode" not in r.get_data(as_text=True))
     client.get("/logout")
     r = client.get("/login")
     check("login shows totp field",
@@ -1277,6 +1307,16 @@ def test_app():
     check("wrong code 401", r.status_code == 401
           and "invalid 2FA code" in r.get_data(as_text=True),
           str(r.status_code))
+    # a recovery code stands in for a 2FA code (and is consumed)
+    r = client.post("/login", data={"password": mfa_pw,
+                                    "totp_code": shown[0]},
+                    follow_redirects=True)
+    check("recovery code login", r.status_code == 200
+          and "Dashboard" in r.get_data(as_text=True))
+    client.get("/logout")
+    r = client.post("/login", data={"password": mfa_pw,
+                                    "totp_code": shown[0]})
+    check("recovery code consumed", r.status_code == 401, str(r.status_code))
     r = client.post("/login", data={"password": mfa_pw, "totp_code": cur},
                     follow_redirects=True)
     check("correct code logs in", r.status_code == 200

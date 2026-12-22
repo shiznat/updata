@@ -16,6 +16,7 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 import struct
 import time
@@ -109,6 +110,27 @@ def totp_qr_svg(uri: str) -> str | None:
         return buf.getvalue().decode("utf-8")
     except Exception:  # noqa: BLE001
         return None
+
+
+# -- recovery codes -------------------------------------------------------------
+# Single-use stand-ins for a TOTP code when the authenticator is gone.
+# Display form XXXXX-XXXXX; stored as SHA-256 hashes of the canonical
+# (uppercase, alphanumeric-only) form.
+
+RECOVERY_COUNT = 10
+
+
+def generate_recovery_codes(n: int = RECOVERY_COUNT) -> list[str]:
+    out = []
+    for _ in range(n):
+        h = secrets.token_hex(5).upper()
+        out.append(f"{h[:5]}-{h[5:]}")
+    return out
+
+
+def recovery_code_hash(code: str) -> str:
+    canon = re.sub(r"[^A-Z0-9]", "", code.upper())
+    return hashlib.sha256(canon.encode()).hexdigest()
 
 
 class AuthManager:
@@ -220,4 +242,49 @@ class AuthManager:
         rec = self._rec()
         rec.pop("totp_secret", None)
         rec.pop("totp_pending", None)
+        rec.pop("recovery_codes", None)
+        rec.pop("recovery_pending", None)
         self._write_rec(rec)
+
+    # -- recovery codes ----------------------------------------------------
+
+    def recovery_codes(self) -> list[str]:
+        return self._rec().get("recovery_codes", [])
+
+    def set_recovery_codes(self, hashes: list[str]) -> None:
+        rec = self._rec()
+        rec["recovery_codes"] = hashes
+        self._write_rec(rec)
+
+    def has_recovery_codes(self) -> bool:
+        return bool(self._rec().get("recovery_codes"))
+
+    def recovery_pending(self) -> list[str] | None:
+        return self._rec().get("recovery_pending") or None
+
+    def set_recovery_pending(self, codes: list[str]) -> None:
+        rec = self._rec()
+        rec["recovery_pending"] = codes
+        self._write_rec(rec)
+
+    def take_recovery_pending(self) -> list[str] | None:
+        """Read + clear — the one-time display of freshly generated codes."""
+        rec = self._rec()
+        codes = rec.pop("recovery_pending", None)
+        if codes is not None:
+            self._write_rec(rec)
+        return codes
+
+    def use_recovery_code(self, code: str) -> bool:
+        """Consume a recovery code if it matches. True = used."""
+        if not code or not code.strip():
+            return False
+        h = recovery_code_hash(code)
+        rec = self._rec()
+        stored = rec.get("recovery_codes", [])
+        if h in stored:
+            stored.remove(h)
+            rec["recovery_codes"] = stored
+            self._write_rec(rec)
+            return True
+        return False
