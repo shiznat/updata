@@ -47,7 +47,7 @@ if have_deps; then
     echo "==> flask/paramiko/yaml already available"
 else
     echo "==> installing deps from distro packages"
-    run $SUDO apt-get install -y python3-flask python3-paramiko python3-yaml || true
+    run $SUDO apt-get install -y python3-flask python3-paramiko python3-yaml python3-qrcode || true
     if have_deps; then
         echo "==> system packages OK"
     else

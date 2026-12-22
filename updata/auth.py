@@ -10,12 +10,17 @@ Headless bootstrap: UPDATA_PASSWORD=*** seeds the password on first
 boot (user: UPDATA_USER, default "admin").
 """
 
+import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
+import struct
+import time
 from pathlib import Path
+from urllib.parse import quote
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -41,6 +46,69 @@ def verify_password(pw: str, stored: str) -> bool:
         return hmac.compare_digest(dk.hex(), dk_hex)
     except Exception:  # noqa: BLE001
         return False
+
+
+# -- TOTP (RFC 6238) -----------------------------------------------------------
+# Standard 6-digit / 30-second / SHA1 codes — what 2FAS, Authy, Google
+# Authenticator and Aegis all speak. Stdlib only: hmac + hashlib.
+
+TOTP_STEP = 30
+TOTP_DIGITS = 6
+
+
+def generate_totp_secret() -> str:
+    """20 random bytes as unpadded base32 (32 chars)."""
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def totp_code(secret_b32: str, t: float | None = None,
+              digits: int = TOTP_DIGITS) -> str:
+    """The TOTP code for time `t` (default: now)."""
+    t = time.time() if t is None else t
+    counter = int(t // TOTP_STEP)
+    key = base64.b32decode(secret_b32.upper() + "=" * (-len(secret_b32) % 8))
+    mac = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    o = mac[-1] & 0x0F
+    bincode = (struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    return str(bincode).zfill(digits)
+
+
+def verify_totp(secret_b32: str, code: str, window: int = 1) -> bool:
+    """Accept the current step plus adjacent steps (clock drift)."""
+    code = (code or "").strip().replace(" ", "")
+    if not code.isdigit() or len(code) != TOTP_DIGITS:
+        return False
+    now = time.time()
+    for offset in range(-window, window + 1):
+        if hmac.compare_digest(
+                totp_code(secret_b32, now + offset * TOTP_STEP), code):
+            return True
+    return False
+
+
+def totp_uri(username: str, secret_b32: str, issuer: str = "updata") -> str:
+    # literal colon between issuer and account (conventional otpauth label;
+    # a colon is legal in a path segment — quote each part, not the join)
+    label = f"{quote(issuer)}:{quote(username)}"
+    return (f"otpauth://totp/{label}?secret={secret_b32}"
+            f"&issuer={quote(issuer)}&digits={TOTP_DIGITS}"
+            f"&period={TOTP_STEP}&algorithm=SHA1")
+
+
+def totp_qr_svg(uri: str) -> str | None:
+    """QR code as inline SVG. Needs the pure-python `qrcode` package;
+    returns None when it's missing (the setup page degrades to manual
+    key entry)."""
+    try:
+        import qrcode
+        import qrcode.image.svg
+        img = qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathImage)
+        # ElementTree.write(encoding="UTF-8") emits bytes — BytesIO, then decode
+        buf = io.BytesIO()
+        img.save(buf)
+        return buf.getvalue().decode("utf-8")
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class AuthManager:
@@ -108,3 +176,48 @@ class AuthManager:
             self.set_password(new)
             return True
         return False
+
+    # -- TOTP enrollment ----------------------------------------------------
+
+    def _rec(self) -> dict:
+        if self.auth_path.exists():
+            try:
+                return json.loads(self.auth_path.read_text())
+            except Exception:  # noqa: BLE001
+                return {}
+        return {}
+
+    def _write_rec(self, rec: dict) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.auth_path.write_text(json.dumps(rec))
+        os.chmod(self.auth_path, 0o600)
+
+    def totp_secret(self) -> str | None:
+        return self._rec().get("totp_secret") or None
+
+    def totp_pending(self) -> str | None:
+        return self._rec().get("totp_pending") or None
+
+    def totp_enabled(self) -> bool:
+        return bool(self.totp_secret())
+
+    def set_totp_pending(self, secret: str) -> None:
+        rec = self._rec()
+        rec["totp_pending"] = secret
+        self._write_rec(rec)
+
+    def enable_totp(self) -> bool:
+        """Promote the pending secret to active. False if none pending."""
+        rec = self._rec()
+        pending = rec.pop("totp_pending", None)
+        if not pending:
+            return False
+        rec["totp_secret"] = pending
+        self._write_rec(rec)
+        return True
+
+    def disable_totp(self) -> None:
+        rec = self._rec()
+        rec.pop("totp_secret", None)
+        rec.pop("totp_pending", None)
+        self._write_rec(rec)

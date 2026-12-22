@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}updata — two-factor setup{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/settings">← settings</a>{% endblock %}
+{% block content %}
+<h1>Two-factor authentication</h1>
+<p class="dim small" style="max-width:640px">
+  Scan with <b>2FAS</b> (or any TOTP app — Authy, Google Authenticator,
+  Aegis…), or enter the key manually. Codes are 6 digits on a 30-second
+  window; the first valid code activates the secret.
+</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if err %}<div class="flash flash-err">{{ err }}</div>{% endif %}
+<div class="fgrid" style="grid-template-columns:auto 1fr;gap:28px;max-width:960px;align-items:start">
+  <div>
+    {% if qr %}
+    <div class="qrbox">{{ qr | safe }}</div>
+    {% else %}
+    <div class="dim small" style="max-width:220px">
+      QR generation unavailable (<span class="mono">pip install qrcode</span>)
+      — use the key below for manual entry.
+    </div>
+    {% endif %}
+  </div>
+  <div>
+    <h2 class="form-title">Key</h2>
+    <div class="keyrow">
+      <code class="mono" id="mfa-secret">{{ secret }}</code>
+      <button class="btn btn-sm" onclick="copyMfa()">Copy</button>
+    </div>
+    <p class="dim small">
+      2FAS: <b>+</b> → Manual → paste the key, name it <b>updata</b>.
+      Or scan the QR with the app's camera.
+    </p>
+    <p class="dim small mono" style="word-break:break-all">{{ uri }}</p>
+
+    <h2 class="form-title" style="margin-top:18px">Verify</h2>
+    <form class="hostform" method="post">
+      <label>Current code from your app
+        <input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}"
+               maxlength="6" required autofocus autocomplete="one-time-code"
+               placeholder="123456">
+      </label>
+      <div class="form-actions">
+        <button class="btn" type="submit">Verify &amp; enable</button>
+        <a class="btn" href="/settings">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function copyMfa() {
+  const t = document.getElementById('mfa-secret').textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).catch(() => fallbackCopy(t));
+  } else {
+    fallbackCopy(t);
+  }
+}
+function fallbackCopy(t) {
+  const ta = document.createElement('textarea');
+  ta.value = t;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } finally { ta.remove(); }
+}
+</script>
+{% endblock %}

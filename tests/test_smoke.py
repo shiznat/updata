@@ -823,6 +823,61 @@ def test_containers():
     check("exception tolerated", len(items3) == 3 and err3 is None, str(err3))
 
 
+def test_mfa():
+    print("mfa / totp:")
+    import json
+    import tempfile
+
+    from updata.auth import (AuthManager, generate_totp_secret, totp_code,
+                             totp_uri, verify_totp)
+
+    # RFC 6238 SHA-1 vectors: secret "12345678901234567890" (ASCII)
+    vec = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    for t, want in ((59, "287082"), (1111111109, "081804"),
+                    (1111111111, "050471"), (2000000000, "279037")):
+        got = totp_code(vec, t=t)
+        check(f"rfc6238 t={t}", got == want, f"{got} != {want}")
+
+    sec = generate_totp_secret()
+    check("secret shape", len(sec) == 32 and sec.isupper() and sec.isalnum(), sec)
+    check("secrets unique", generate_totp_secret() != sec)
+    code = totp_code(sec)
+    check("code shape", len(code) == 6 and code.isdigit(), code)
+    check("verify current", verify_totp(sec, code))
+    check("verify spaced", verify_totp(sec, f"{code[:3]} {code[3:]}"))
+    bad = "000000" if code != "000000" else "111111"
+    check("verify wrong", not verify_totp(sec, bad))
+    check("verify empty", not verify_totp(sec, ""))
+    check("verify short", not verify_totp(sec, "12"))
+    prev = totp_code(sec, t=time.time() - 30)
+    check("window accepts prev step", verify_totp(sec, prev))
+
+    uri = totp_uri("admin", sec)
+    check("uri shape", uri.startswith("otpauth://totp/updata:admin?secret=")
+          and "period=30" in uri and "algorithm=SHA1" in uri, uri)
+
+    # enrollment lifecycle (auth.json record)
+    d = tempfile.mkdtemp()
+    ap = Path(d) / "auth.json"
+    ph = "pbkdf2:sha256:600000$aa$bb"
+    ap.write_text(json.dumps({"user": "admin", "password_hash": ph}))
+    am = AuthManager(d)
+    check("no totp initially", am.totp_secret() is None and not am.totp_enabled())
+    am.set_totp_pending(generate_totp_secret())
+    check("pending stored", am.totp_pending() is not None
+          and am.totp_secret() is None)
+    check("enable promotes", am.enable_totp() is True
+          and am.totp_enabled() and am.totp_pending() is None
+          and am.totp_secret() is not None)
+    check("password_hash preserved",
+          json.loads(ap.read_text())["password_hash"] == ph)
+    check("auth.json 0600", oct(ap.stat().st_mode)[-3:] == "600",
+          oct(ap.stat().st_mode))
+    am.disable_totp()
+    check("disabled", am.totp_secret() is None and am.totp_pending() is None)
+    check("enable with no pending", am.enable_totp() is False)
+
+
 def test_app():
     print("app flow:")
     import os
@@ -1141,6 +1196,43 @@ def test_app():
     r = c3.get("/api/host/fake/active")
     check("api works when authenticated", r.status_code == 200)
 
+    # -- MFA: enroll via settings, verify a code, re-login with 2FA --
+    # (live password is "newpass-123" — changed by the c2 section above)
+    import importlib.util
+
+    from updata.auth import totp_code as _totp_code
+    mfa_pw = "newpass-123"
+    r = client.post("/settings", data={"action": "mfa_setup",
+                                       "password": mfa_pw},
+                    follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("mfa setup page", "Two-factor" in body and "2FAS" in body)
+    rec = _json.loads((Path(authdir) / "auth.json").read_text())
+    check("pending secret", bool(rec.get("totp_pending")), str(list(rec)))
+    if importlib.util.find_spec("qrcode"):
+        check("mfa qr rendered", "<svg" in body)
+    code = _totp_code(rec["totp_pending"])
+    r = client.post("/settings/mfa", data={"code": code}, follow_redirects=True)
+    check("mfa enabled", "two-factor authentication enabled"
+          in r.get_data(as_text=True).lower())
+    rec = _json.loads((Path(authdir) / "auth.json").read_text())
+    check("secret promoted", rec.get("totp_secret")
+          and not rec.get("totp_pending"))
+    client.get("/logout")
+    r = client.get("/login")
+    check("login shows totp field",
+          'name="totp_code"' in r.get_data(as_text=True))
+    cur = _totp_code(rec["totp_secret"])
+    bad = "000000" if cur != "000000" else "111111"
+    r = client.post("/login", data={"password": mfa_pw, "totp_code": bad})
+    check("wrong code 401", r.status_code == 401
+          and "invalid 2FA code" in r.get_data(as_text=True),
+          str(r.status_code))
+    r = client.post("/login", data={"password": mfa_pw, "totp_code": cur},
+                    follow_redirects=True)
+    check("correct code logs in", r.status_code == 200
+          and "Dashboard" in r.get_data(as_text=True))
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
     import shutil as _shutil
@@ -1291,6 +1383,7 @@ test_notify()
 test_settings()
 test_stats()
 test_containers()
+test_mfa()
 test_app()
 test_hosts()
 

@@ -44,6 +44,9 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   on the NAS for App Center → Install Manually
 - **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
   session cookie; `/api/*` returns 401 JSON when unauthenticated
+- **Two-factor authentication** — TOTP (2FAS / Authy / Google
+  Authenticator), enrolled from Settings with a QR or manual key;
+  login requires password + code
 - **Discord notifications** — high-priority findings (security/kernel/
   reboot/firmware/qpkg, each toggleable) pushed to a webhook with per-host
   fingerprint dedupe; findings are logged on every check regardless
@@ -237,6 +240,20 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - The QNAP backend's informational `kind="container"` item rows remain
   in the update listing; the section is the dedicated view.
 
+## Two-factor authentication (TOTP)
+
+- Standard **RFC 6238** TOTP — 6 digits, 30-second window, SHA1: works
+  with **2FAS**, Authy, Google Authenticator, Aegis. Stdlib only
+  (`hmac` + `hashlib`); the QR uses the pure-python `qrcode` package
+  when installed (the setup page degrades to manual key entry).
+- Enroll from **Settings → Two-factor authentication** (current password
+  required): a pending secret is generated, you scan the QR (or type the
+  key), and the first valid code activates it. Reset re-enrolls.
+- The secret lives in `data/auth.json` (`totp_secret`, 0600) alongside
+  the password hash; verification accepts ±1 step for clock drift.
+- Forgot 2FA? Delete `totp_secret` from `data/auth.json` (or the whole
+  file) and re-run first-run setup.
+
 ## Layout
 
 ```
@@ -294,6 +311,7 @@ cd deploy && docker compose up -d
 - [x] System info + threshold alerts (disk/mem/CPU-sustained, 60s sampler)
 - [x] Containers view (docker ps + Container Station fallback; management
       deferred — Dockhand is the planned docker manager)
+- [x] Two-factor authentication (TOTP) on login
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
 
 ## Notes

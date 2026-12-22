@@ -36,6 +36,32 @@
       </div>
     </form>
 
+    <h2 class="form-title" style="margin-top:26px">Two-factor authentication</h2>
+    {% if totp %}
+    <p class="dim small">TOTP enabled — sign-in requires a 2FAS code.</p>
+    <form class="hostform" method="post"
+          onsubmit="return confirm('Reset 2FA? You will re-enroll on the next page.');">
+      <input type="hidden" name="action" value="mfa_reset">
+      <label>Current password <span class="dim">(to confirm)</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-danger" type="submit">Reset 2FA</button>
+      </div>
+    </form>
+    {% else %}
+    <p class="dim small">Not enrolled — sign-in is password-only.</p>
+    <form class="hostform" method="post">
+      <input type="hidden" name="action" value="mfa_setup">
+      <label>Current password <span class="dim">(to confirm)</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <div class="form-actions">
+        <button class="btn" type="submit">Set up 2FA</button>
+      </div>
+    </form>
+    {% endif %}
+
     <h2 class="form-title" style="margin-top:26px">Server</h2>
     <form class="hostform" method="post">
       <input type="hidden" name="action" value="server">

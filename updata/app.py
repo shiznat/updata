@@ -17,7 +17,8 @@ from flask import (
 )
 
 from . import apt, ssh
-from .auth import AuthManager
+from .auth import (AuthManager, generate_totp_secret, totp_qr_svg,
+                   totp_uri, verify_totp)
 from .backends import CheckResult, get_backend
 from .containers import list_containers, running_count
 from .history import History
@@ -489,12 +490,20 @@ def create_app() -> Flask:
             elif not auth.check(pw):
                 return render_template(
                     "login.html", setup=False, user=user, next=nxt,
-                    error="wrong password",
+                    totp=auth.totp_enabled(), error="wrong password",
+                ), 401
+            secret = auth.totp_secret()
+            if secret and not verify_totp(
+                    secret, request.form.get("totp_code") or ""):
+                return render_template(
+                    "login.html", setup=False, user=user, next=nxt,
+                    totp=True, error="invalid 2FA code",
                 ), 401
             session["auth"] = True
             return redirect(nxt)
         return render_template(
             "login.html", setup=setup, user=user,
+            totp=auth.totp_enabled(),
             next=request.args.get("next"),
         )
 
@@ -544,13 +553,23 @@ def create_app() -> Flask:
             username=settings.username(),
             port=settings.port(),
             paths=paths,
+            totp=auth.totp_enabled(),
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
     @app.route("/settings", methods=["POST"])
     def settings_save():
         f = request.form
-        if f.get("action") == "server":
+        action = f.get("action")
+        if action in ("mfa_setup", "mfa_reset"):
+            if not auth.check(f.get("password") or ""):
+                return redirect(url_for("settings_page",
+                                        err="2FA: current password is wrong"))
+            if action == "mfa_reset":
+                auth.disable_totp()
+            auth.set_totp_pending(generate_totp_secret())
+            return redirect(url_for("mfa_page"))
+        if action == "server":
             try:
                 port = int(f.get("port") or 0)
                 if not 1 <= port <= 65535:
@@ -583,6 +602,25 @@ def create_app() -> Flask:
         settings.set_username(username)
         auth.set_username(username)
         return redirect(url_for("settings_page", msg="account saved"))
+
+    @app.route("/settings/mfa", methods=["GET", "POST"])
+    def mfa_page():
+        pending = auth.totp_pending()
+        if not pending:
+            return redirect(url_for("settings_page"))
+        if request.method == "POST":
+            if verify_totp(pending, request.form.get("code") or ""):
+                auth.enable_totp()
+                return redirect(url_for(
+                    "settings_page", msg="two-factor authentication enabled"))
+            return redirect(url_for(
+                "mfa_page",
+                err="invalid code — wait for the next window and retry"))
+        uri = totp_uri(settings.username(), pending)
+        return render_template(
+            "mfa.html", secret=pending, uri=uri, qr=totp_qr_svg(uri),
+            msg=request.args.get("msg"), err=request.args.get("err"),
+        )
 
     # -- notifications ----------------------------------------------------------------
 
