@@ -171,7 +171,10 @@ gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows:
 - the public key with a copy button, plus the fingerprint
 - a per-host install guide: `ssh-copy-id` one-liner or manual
   `authorized_keys` steps, with the QNAP quirk noted (its admin keys live in
-  `/share/HDA_DATA/.ssh/authorized_keys`, not `/root/.ssh`)
+  `/share/HDA_DATA/.ssh/authorized_keys`, not `/root/.ssh`) — per-host
+  snippets are port-aware (non-default SSH ports get `-p PORT`), the QNAP
+  card carries the full share-directory steps, and `ha` hosts get a token
+  note instead of SSH steps
 - a **Test SSH** button per host that verifies the connection end to end
 
 Set the host's `key_file:` to the generated private key path (shown on the

@@ -958,7 +958,11 @@ def test_app():
         "    host: 10.9.9.50\n"
         "    user: admin\n"
         "    type: qnap\n"
+        "    port: 2022\n"
         "    firmware_image: /share/Public/TS-253E.img\n"
+        "  - name: ha-box\n"
+        "    host: 10.0.0.50\n"
+        "    type: ha\n"
     )
     tmp.close()
     db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -1029,6 +1033,9 @@ def test_app():
     body = r.get_data(as_text=True)
     check("key generated", "ssh-ed25519" in body)
     check("copy button", "Copy public key" in body)
+    check("qnap guide (share dir + port)",
+          "HDA_DATA" in body and "-p 2022" in body)
+    check("ha guide (token note)", "API-monitored" in body)
     r = client.post("/api/host/fake/ssh-test")
     d = r.get_json()
     check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))

@@ -39,11 +39,14 @@ chmod 600 ~/.ssh/authorized_keys</pre>
      and verify with the <b>Test SSH</b> button below, or:</p>
   <pre class="joblog">ssh -i {{ keyinfo.private }} root@HOST 'echo updata-ok'</pre>
   <p class="dim small">For sudo hosts (non-root user), install the key in <em>that user's</em>
-     <span class="mono">~/.ssh/authorized_keys</span> — sudo wrapping is handled by updata.</p>
+     <span class="mono">~/.ssh/authorized_keys</span> — sudo wrapping is handled by updata.
+     Hosts on a non-standard SSH port: add <span class="mono">-p PORT</span> to the
+     ssh/ssh-copy-id commands — the per-host snippets below already include it.</p>
 </div>
 
 <h2 class="form-title">Per-host</h2>
 {% for h in hosts %}
+{% set pflag = '-p ' ~ h.port if h.port != 22 else '' %}
 <div class="hostkey">
   <div class="hostkey-head">
     <b class="mono">{{ h.name }}</b>
@@ -56,17 +59,27 @@ chmod 600 ~/.ssh/authorized_keys</pre>
   <pre class="joblog"># QNAP: the admin's authorized_keys lives in a share directory, not /root:
 #   /share/HDA_DATA/.ssh/authorized_keys   (classic QTS location)
 #   /root/.ssh/authorized_keys             (some newer builds)
-# create the .ssh dir if missing (chmod 700; file chmod 600), then:
+# on the NAS (as admin):
+mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
 echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys
-# verify:
-ssh -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+chmod 600 /share/HDA_DATA/.ssh/authorized_keys
+# or from the runner (if ssh-copy-id is installed):
+ssh-copy-id {{ pflag }} -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }}
+# verify from the runner:
+ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+  {% elif h.type == 'ha' %}
+  <pre class="joblog"># {{ h.name }}: API-monitored — no SSH key needed. The check
+# authenticates with a long-lived access token: HA → profile (bottom-left)
+# → Security → Long-lived access tokens → create, then paste it into the
+# host's Edit form (Access token field). Verify (from the runner):
+curl -s -H "Authorization: Bearer &lt;TOKEN&gt;" http://{{ h.host }}:{{ 8123 if h.port == 22 else h.port }}/api/</pre>
   {% else %}
   <pre class="joblog"># on {{ h.name }} (as {{ h.user }}):
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
 echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 # verify from the runner:
-ssh -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
   {% endif %}
 </div>
 {% endfor %}
