@@ -42,6 +42,18 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   headlessly: download the `.qpkg` from the catalog, install with
   `qpkg_cli -m` (QTS 6.x). On older QTS without `qpkg_cli`, the file is left
   on the NAS for App Center → Install Manually
+- **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
+  session cookie; `/api/*` returns 401 JSON when unauthenticated
+- **Discord notifications** — high-priority findings (security/kernel/
+  reboot/firmware/qpkg, each toggleable) pushed to a webhook with per-host
+  fingerprint dedupe; findings are logged on every check regardless
+- **Settings hub** — username, password and server port from `/settings`;
+  no config-file digging for the UI's own knobs
+- **System info + threshold alerts** — 60s sampler (CPU/mem/disk/uptime over
+  one SSH round-trip), stat bars on host pages, CPU/MEM/DISK stat lines on
+  dashboard cards, and Discord alerts on disk/mem/CPU-sustained thresholds
+- **Containers** — `docker ps` view per host (Container Station path
+  fallback for QNAP), status pills + ports, 🐳 running/total dashboard pill
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
 - SSH key or password auth, optional sudo wrapping
@@ -246,13 +258,20 @@ updata/
     jobs.py             # in-memory job manager
     history.py          # SQLite event log (upgrades/reboots/checks)
     keys.py             # runner SSH key generation (ssh-keygen/paramiko)
+    auth.py             # single-admin password gate (pbkdf2-sha256)
+    settings.py         # server settings (username, port)
+    notify.py           # Discord webhook notifications + fingerprint dedupe
+    stats.py            # system stats sampler (CPU/mem/disk) + thresholds
+    containers.py       # docker ps listing (Container Station fallback)
+    qpkg.py             # qpkg platform detection + catalog parsing
     backends/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
-    templates/          # dashboard, host detail, host mgmt, job log
+    templates/          # dashboard, host, job, hosts, host form/edit,
+                        # keys, login, account, notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (68 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (273 checks)
 ```
 
 ## Docker (optional)
@@ -270,8 +289,11 @@ cd deploy && docker compose up -d
 - [ ] Proxmox-aware: `pveversion`, subscription/no-subscription repos,
       kernel grouping
 - [ ] QNAP: automatic firmware image download, container update/recreate
-- [ ] Scheduled checks (cron-style) + Discord/webhook notifications
-- [ ] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)
+- [x] Scheduled checks (cron-style) + Discord/webhook notifications
+- [x] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)
+- [x] System info + threshold alerts (disk/mem/CPU-sustained, 60s sampler)
+- [x] Containers view (docker ps + Container Station fallback; management
+      deferred — Dockhand is the planned docker manager)
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
 
 ## Notes
