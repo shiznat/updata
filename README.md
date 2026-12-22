@@ -1,9 +1,9 @@
 # updata
 
-Lightweight web UI for updating a small fleet — **Proxmox VE 1/2, an Ubuntu
-VM, a QNAP NAS, Home Assistant** — driven from an isolated device.
-Built to run bare-metal on a **Raspberry Pi 3B**: no Docker required, no
-compiler, ~60 MB RAM, outbound SSH only.
+Lightweight web UI for updating a small fleet of hosts — **Proxmox VE,
+Linux, QNAP NAS** — driven from an isolated device (optionally the Updata
+host can also be updated). Built to run bare-metal on a **Raspberry Pi 3B**:
+no Docker required, no compiler, ~60 MB RAM, outbound SSH only.
 
 Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
