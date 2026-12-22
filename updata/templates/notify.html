@@ -33,12 +33,15 @@
       {% endfor %}
     </div>
     <div style="border-top:1px solid var(--border);padding-top:12px">
-      <span class="dim small">System alerts — sampled every 60s:</span><br>
+      <span class="dim small">System alerts — sampled every {{ cfg.stats_interval | int }}s:</span><br>
       <label class="checkline">
         <input type="checkbox" name="sys_enabled" {% if sa.enabled %}checked{% endif %}>
         threshold alerts
       </label>
       <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <label>Sample interval (seconds)
+          <input name="stats_interval" type="number" min="15" max="3600" value="{{ cfg.stats_interval }}">
+        </label>
         <label>Disk usage alert at %
           <input name="sys_disk" type="number" min="1" max="100" value="{{ sa.disk_pct }}">
         </label>

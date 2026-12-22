@@ -752,10 +752,16 @@ def create_app() -> Flask:
                 raise ValueError
         except ValueError:
             interval = 0
+        try:
+            stats_iv = int(max(15, min(3600,
+                                       float(f.get("stats_interval") or 60))))
+        except ValueError:
+            stats_iv = 60
         cfg = {
             "webhook_url": (f.get("webhook_url") or "").strip(),
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
+            "stats_interval": stats_iv,
             "categories": cats,
             "system_alerts": {
                 "enabled": f.get("sys_enabled") == "on",
@@ -804,7 +810,7 @@ def create_app() -> Flask:
                      name="updata-scheduler").start()
 
     def _stats_loop() -> None:
-        """Sample every host on the sampler interval; alert on violations."""
+        """Sample every host on the configured interval; alert on violations."""
         while True:
             for h in store.all():
                 if getattr(h, "type", "apt") == "ha":
@@ -826,7 +832,11 @@ def create_app() -> Flask:
                     notify.notify_system(h.name, viols)
                 except Exception:  # noqa: BLE001
                     pass
-            time.sleep(sampler.interval)
+            try:
+                iv = float(notify.config().get("stats_interval") or 60)
+            except (TypeError, ValueError):
+                iv = 60.0
+            time.sleep(max(15.0, min(3600.0, iv)))
 
     threading.Thread(target=_stats_loop, daemon=True,
                      name="updata-stats").start()

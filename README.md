@@ -61,9 +61,10 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   idle host is checked automatically, findings deduped per host
 - **Settings hub** — username, password and server port from `/settings`;
   no config-file digging for the UI's own knobs
-- **System info + threshold alerts** — 60s sampler (CPU/mem/disk/uptime over
-  one SSH round-trip), stat bars on host pages, CPU/MEM/DISK stat lines on
-  dashboard cards, and Discord alerts on disk/mem/CPU-sustained thresholds
+- **System info + threshold alerts** — configurable sampler (default 60s;
+  CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages,
+  CPU/MEM/DISK stat lines on dashboard cards, and Discord alerts on
+  disk/mem/CPU-sustained thresholds
 - **Containers** — `docker ps` view per host (Container Station path
   fallback for QNAP), status pills + ports, 🐳 running/total dashboard pill
 - **Self-hosting** — the runner can be its own host; a self-reboot is
@@ -207,6 +208,9 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Scheduled checks**: set an interval (hours) on the 🔔 Notifications
   page (0 = manual only) and the app checks every idle host on its own
   (daemon thread, 30s tick)
+- **Stats sampling interval**: the system-alert sampler runs on its own
+  interval (default 60s, 15–3600 — 🔔 page), independent of the
+  scheduled-check interval
 - Config + last-notified state in `data/notify.json` (0600); the "Send
   test message" button verifies the webhook end to end
 - Create the webhook: Discord channel → Settings → Integrations →
@@ -227,7 +231,8 @@ High-priority findings go to a Discord webhook — noise-controlled:
 
 ## System info & threshold alerts
 
-- **Sampler** — every 60s each host is sampled over one SSH round-trip
+- **Sampler** — on the configured interval (default 60s — 🔔 page) each
+  host is sampled over one SSH round-trip
   (POSIX `/proc` + `df -P` — works on PVE, Ubuntu and QNAP alike): CPU
   busy % (two `/proc/stat` samples 1s apart), load average, memory,
   per-disk usage, uptime. Latest snapshot renders on the dashboard cards

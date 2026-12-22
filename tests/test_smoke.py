@@ -575,6 +575,7 @@ def test_notify():
     nm = NotifyManager(nfile.name)
     nm.save({"webhook_url": "https://example.test/hook", "enabled": True,
              "interval_hours": 0, "categories": cats})
+    check("stats interval default 60", nm.config().get("stats_interval") == 60)
     sent = []
     nm.send = lambda url, embeds: (sent.append((url, embeds)), (True, "HTTP 204"))[1]
     line = nm.notify_findings("h1", f)
@@ -1213,7 +1214,7 @@ def test_app():
     check("last-notified listed", "fake" in body and "qnap1" in body)
     r = client.post("/notifications", data={
         "webhook_url": "https://discord.example.test/hook2",
-        "enabled": "on", "interval_hours": "12",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
         "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
         "cat_firmware": "on", "cat_qpkg": "on",
     }, follow_redirects=True)
@@ -1222,6 +1223,18 @@ def test_app():
     check("config round-trip via UI",
           "hook2" in r.get_data(as_text=True)
           and 'value="12' in r.get_data(as_text=True))
+    check("stats interval round-trip", 'value="30' in r.get_data(as_text=True))
+
+    # stats interval clamps into 15..3600
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "5",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+    }, follow_redirects=True)
+    check("stats interval clamp save", "saved" in r.get_data(as_text=True))
+    r = client.get("/notifications")
+    check("stats interval clamped to 15", 'value="15' in r.get_data(as_text=True))
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()
