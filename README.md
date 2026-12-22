@@ -211,6 +211,20 @@ High-priority findings go to a Discord webhook — noise-controlled:
   so a recurrence re-alerts.
 - `app.extensions["sampler"]` exposes the sampler for tests/debugging.
 
+## Containers
+
+- **Containers section** on every host page: name, image, status pill
+  (up/exited), ports. Fed by `updata/containers.py` — `docker ps -a`
+  with a Container Station path fallback (`/share/CACHEDEV1_DATA/.qpkg/
+  container-station/bin/docker`), so it works on Ubuntu/PVE and QNAP
+  alike.
+- Refreshed by the sampler thread every 60s (after a successful stats
+  sample) and on demand via the section's button
+  (`POST /api/host/<name>/containers`).
+- Dashboard cards show a 🐳 running/total pill when containers are known.
+- The QNAP backend's informational `kind="container"` item rows remain
+  in the update listing; the section is the dedicated view.
+
 ## Layout
 
 ```

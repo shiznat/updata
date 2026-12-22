@@ -18,6 +18,10 @@
       {% elif st.error %}<span class="pill pill-err">error</span>
       {% else %}<span class="pill pill-ok">ok</span>{% endif %}
       {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
+      {% if st.containers %}
+      {% set run = st.containers | selectattr('status', 'match', '(?i)^up') | list | length %}
+      <span class="pill" title="containers">🐳 {{ run }}/{{ st.containers | length }}</span>
+      {% endif %}
     </div>
     <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
     {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
