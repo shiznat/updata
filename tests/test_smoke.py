@@ -196,8 +196,11 @@ class FakeSSH:
 
     def _qpkg_listing(self):
         ver = "1.42.0" if "PlexMediaServer" in FakeSSH.qpkg_upgraded else "1.41.0"
+        hbs = "5.2.3" if "HBS3" in FakeSSH.qpkg_upgraded else "5.2.2"
         return ("PlexMediaServer|/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer|"
-                + ver + "|Plex Media Server\n")
+                + ver + "|Plex Media Server\n"
+                "HBS3|/share/CACHEDEV1_DATA/.qpkg/HBS3|"
+                + hbs + "|HBS 3\n")
 
     def _match(self, cmd):
         name = self.host.name
@@ -208,8 +211,9 @@ class FakeSSH:
             b = "bootid-after-222" if name in FakeSSH.rebooted else "bootid-before-111"
             return (0, b + "\n", "")
         if "qpkg_cli -m" in cmd:
-            if "PlexMediaServer" in cmd:
-                FakeSSH.qpkg_upgraded.add("PlexMediaServer")
+            for internal in ("PlexMediaServer", "HBS3"):
+                if f"/{internal}_" in cmd:
+                    FakeSSH.qpkg_upgraded.add(internal)
             return (0, "Installing package...\nDone.\n", "")
         if "wget -q -O" in cmd:
             return (0, "DL_OK\n", "")
@@ -351,7 +355,8 @@ def test_qnap_backend():
     result2 = backend.check(FakeJob())
     check("platform detected", result2.info.get("platform") == "a31",
           str(result2.info))
-    pq = next((i for i in result2.items if i.kind == "qpkg"), None)
+    pq = next((i for i in result2.items
+               if i.kind == "qpkg" and i.name == "Plex Media Server"), None)
     check("qpkg item present", pq is not None)
     check("qpkg display name", pq and pq.name == "Plex Media Server")
     check("qpkg versions",
@@ -359,6 +364,15 @@ def test_qnap_backend():
           pq and f"{pq.old_version}->{pq.new_version}")
     check("qpkg updatable", pq and pq.updatable is True)
     check("qpkg origin", pq and pq.origin == "app center")
+    # a non-Plex App Center app flows through the catalog path too
+    hb = next((i for i in result2.items
+               if i.kind == "qpkg" and i.name == "HBS 3"), None)
+    check("catalog app present", hb is not None)
+    check("catalog app versions",
+          hb and hb.old_version == "5.2.2" and hb.new_version == "5.2.3",
+          hb and f"{hb.old_version}->{hb.new_version}")
+    check("catalog app updatable", hb and hb.updatable is True)
+    check("catalog app origin", hb and hb.origin == "app center", hb and hb.origin)
 
     job = FakeJob()
     backend.upgrade(job, ["Plex Media Server"])
@@ -369,10 +383,20 @@ def test_qnap_backend():
     check("installed line", any("installed 1.42.0" in l for l in job.lines))
 
     result3 = backend.check(FakeJob())
-    pq3 = next((i for i in result3.items if i.kind == "qpkg"), None)
+    pq3 = next((i for i in result3.items
+                if i.kind == "qpkg" and i.name == "Plex Media Server"), None)
     check("qpkg version bumped",
           pq3 and pq3.old_version == "1.42.0" and pq3.updatable is False,
           pq3 and f"{pq3.old_version}->{pq3.new_version} up={pq3.updatable}")
+
+    # a non-Plex App Center app upgrades through the catalog path
+    job = FakeJob()
+    backend.upgrade(job, ["HBS 3"])
+    texts_hb = "\n".join(job.lines)
+    check("catalog app upgrade rc 0", job.rc == 0, str(job.rc))
+    check("catalog app url picked",
+          "HBS3_5.2.3_arm-x31.qpkg" in texts_hb, texts_hb[:300])
+    check("catalog app installed", any("installed 5.2.3" in l for l in job.lines))
 
     # external feed (Plex ships ahead of the App Center catalog)
     qpkg_feeds_mod.reset_cache()
@@ -380,7 +404,8 @@ def test_qnap_backend():
     FakeSSH.qpkg_upgraded.clear()
     FakeSSH.qpkg_checksum = "70c20879587e46b1f097154c60f76b4104092fdb"  # armv7hf
     result4 = backend.check(FakeJob())
-    pq4 = next((i for i in result4.items if i.kind == "qpkg"), None)
+    pq4 = next((i for i in result4.items
+                if i.kind == "qpkg" and i.name == "Plex Media Server"), None)
     check("feed origin", pq4 and pq4.origin == "plex feed", pq4 and pq4.origin)
     check("feed version",
           pq4 and pq4.new_version == "1.43.6.11212-fa660d0cd",
@@ -1243,7 +1268,7 @@ def test_app():
     check("discord notified (qnap1)", "updata — qnap1" in titles, str(titles))
     qnap_emb = next(e for e in sent_embeds if e.get("title") == "updata — qnap1")
     check("qnap embed content", "1 firmware" in qnap_emb["description"]
-          and "1 qpkg" in qnap_emb["description"], qnap_emb["description"][:120])
+          and "2 qpkg" in qnap_emb["description"], qnap_emb["description"][:120])
     # fake's high-priority set changed (bash upgraded, reboot done) -> re-notify;
     # an identical set right after -> silent
     n0 = len(sent_embeds)
