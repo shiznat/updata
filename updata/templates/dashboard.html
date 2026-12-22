@@ -24,8 +24,9 @@
       {% elif st.error %}
         <span class="err-text">{{ st.error }}</span>
       {% else %}
-        <span class="stat"><b>{{ st.packages | length }}</b> upgradable</span>
-        {% set sec = st.packages | selectattr('security') | list | length %}
+        {% set updatable = st.items | selectattr('updatable') | list %}
+        <span class="stat"><b>{{ updatable | length }}</b> upgradable</span>
+        {% set sec = st.items | selectattr('security') | list | length %}
         {% if sec %}<span class="stat sec">{{ sec }} security</span>{% endif %}
       {% endif %}
     </div>

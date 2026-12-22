@@ -4,7 +4,7 @@
 {% block content %}
 <div class="host-head">
   <div>
-    <h1>{{ host.name }}</h1>
+    <h1>{{ host.name }} <span class="tag">{{ host.type }}</span></h1>
     <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
     {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
   </div>
@@ -12,38 +12,49 @@
     {% if state.error %}
       <div class="err-text">{{ state.error }}</div>
     {% else %}
-      <div class="stat"><b>{{ state.packages | length }}</b> upgradable</div>
-      {% set sec = state.packages | selectattr('security') | list | length %}
+      {% set updatable = state.items | selectattr('updatable') | list %}
+      <div class="stat"><b>{{ updatable | length }}</b> upgradable</div>
+      {% set sec = state.items | selectattr('security') | list | length %}
       {% if sec %}<div class="stat sec">{{ sec }} from security</div>{% endif %}
     {% endif %}
     <div class="dim small">checked {{ state.checked_at | reltime }}</div>
   </div>
 </div>
 
+{% if state.info %}
+<div class="infopanel">
+  {% for k, v in state.info.items() %}
+  <div class="inforow"><span class="dim">{{ k }}</span><span class="mono">{{ v }}</span></div>
+  {% endfor %}
+</div>
+{% endif %}
+
 <div class="toolbar">
   <button class="btn" id="btn-check">Check for updates</button>
   <button class="btn" id="btn-update-sel" disabled>Update selected</button>
   <button class="btn btn-danger" id="btn-update-all">Update all</button>
   <span class="spacer"></span>
-  <input class="filter" id="filter" type="search" placeholder="filter packages…">
+  <input class="filter" id="filter" type="search" placeholder="filter…">
   <label class="dim small"><input type="checkbox" id="sel-all"> select all</label>
 </div>
 
 <table class="pkgs" id="pkg-table">
   <thead>
-    <tr><th class="col-check"></th><th>Package</th><th>Old version</th><th>New version</th><th>Origin</th></tr>
+    <tr><th class="col-check"></th><th>Item</th><th>Current</th><th>Available</th><th>Origin</th></tr>
   </thead>
   <tbody>
-    {% for p in state.packages %}
+    {% for p in state.items %}
     <tr data-name="{{ p.name }}">
-      <td class="col-check"><input type="checkbox" class="pkg-check" value="{{ p.name }}"></td>
-      <td class="mono">{{ p.name }}</td>
+      <td class="col-check">
+        {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
+      </td>
+      <td class="mono">{{ p.name }}{% if p.kind != 'package' %} <span class="tag">{{ p.kind }}</span>{% endif %}</td>
       <td class="mono dim">{{ p.old_version }}</td>
-      <td class="mono">{{ p.version }}</td>
+      <td class="mono">{{ p.new_version }}</td>
       <td>{% if p.security %}<span class="tag tag-sec">security</span>{% endif %}<span class="dim small mono">{{ p.origin }}</span></td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="dim">No packages listed yet — run a check.</td></tr>
+    <tr><td colspan="5" class="dim">No items listed yet — run a check.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -99,7 +110,7 @@ let wasRunning = false;
 function renderJob(job) {
   $('#jobpanel').hidden = false;
   $('#jobkind').textContent = `${job.kind} job · ${job.host}` +
-    (job.kind === 'upgrade' ? (job.packages.length ? ` (${job.packages.length} pkgs)` : ' (all)') : '');
+    (job.kind === 'upgrade' ? (job.packages.length ? ` (${job.packages.length} items)` : ' (all)') : '');
   $('#jobid').textContent = job.id;
   const st = $('#jobstatus');
   st.textContent = job.status;
@@ -107,8 +118,7 @@ function renderJob(job) {
   const log = $('#joblog');
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   log.textContent = job.log.map(l => {
-    const t = new Date(l.t * 1000);
-    const ts = t.toTimeString().slice(0, 8);
+    const ts = new Date(l.t * 1000).toTimeString().slice(0, 8);
     return `${ts}  ${l.text}`;
   }).join('\n');
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -121,7 +131,6 @@ async function pollActive() {
     wasRunning = true;
     renderJob(job);
   } else if (wasRunning) {
-    // job just finished -> refresh listings
     clearInterval(pollTimer); pollTimer = null;
     location.reload();
   }
@@ -139,11 +148,11 @@ $('#btn-check').addEventListener('click', async () => {
 $('#btn-update-sel').addEventListener('click', async () => {
   const pkgs = checks().filter(c => c.checked).map(c => c.value);
   if (!pkgs.length) return;
-  if (!confirm(`Upgrade ${pkgs.length} package(s) on ${HOST}?`)) return;
+  if (!confirm(`Upgrade ${pkgs.length} item(s) on ${HOST}?`)) return;
   await post(`/h/${HOST}/upgrade`, {packages: pkgs}); startPoll();
 });
 $('#btn-update-all').addEventListener('click', async () => {
-  if (!confirm(`dist-upgrade ALL pending packages on ${HOST}?`)) return;
+  if (!confirm(`Update ALL pending items on ${HOST}?`)) return;
   await post(`/h/${HOST}/upgrade`, {all: true}); startPoll();
 });
 

@@ -98,6 +98,14 @@ table.pkgs { width: 100%; border-collapse: collapse; background: var(--panel); b
 .col-check { width: 34px; }
 input[type="checkbox"] { accent-color: var(--accent); }
 
+/* host info panel */
+.infopanel {
+  display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 14px 0 4px;
+  padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+}
+.inforow { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.inforow .dim { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+
 /* job log */
 .jobpanel { margin-top: 22px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .jobpanel-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel2); }

@@ -1,17 +1,23 @@
 # updata host inventory
 #
-# Fields per host:
+# Common fields:
 #   name           — display name (required)
 #   host           — hostname or IP (defaults to name)
 #   port           — SSH port (default 22)
 #   user           — SSH user (default root)
-#   key_file       — path to a private key (relative to ~ or the app dir)
-#   password       — SSH password (fallback if no key; prefer keys)
-#   sudo           — true when user != root and apt needs sudo
+#   key_file       — path to a private key (~ or absolute)
+#   password       — SSH password fallback (prefer keys)
+#   sudo           — true when user != root and updates need sudo
 #   sudo_password  — only needed if sudo is NOT passwordless (NOPASSWD)
 #   labels         — freeform tags shown on the dashboard
+#   type           — "apt" (default: Debian/Ubuntu/Proxmox VE)
+#                    or "qnap" (QTS/QuTS hero firmware)
 #
-# Tip: for sudo hosts, add to the target's /etc/sudoers.d/updata:
+# qnap-only:
+#   firmware_image — path to the firmware .img ON THE NAS, e.g.
+#                    /share/Public/TS-253E.img (from QNAP Download Center)
+#
+# sudo tip — on the target, /etc/sudoers.d/updata:
 #   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
 
 hosts:
@@ -33,3 +39,12 @@ hosts:
     sudo: true
     key_file: ~/.ssh/id_ed25519
     labels: [vm]
+
+  # QNAP example — firmware-level updates:
+  # - name: qnap
+  #   host: 10.0.0.250
+  #   user: admin
+  #   type: qnap
+  #   key_file: ~/.ssh/id_ed25519
+  #   firmware_image: /share/Public/TS-253E.img
+  #   labels: [nas]

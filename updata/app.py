@@ -5,13 +5,15 @@ from dataclasses import dataclass, field
 
 from flask import Flask, abort, jsonify, render_template, request
 
-from . import apt, jobs as jobs_mod, ssh
+from .backends import CheckResult, get_backend
 from .hosts import Host, load_hosts
+from . import jobs as jobs_mod
 
 
 @dataclass
 class HostState:
-    packages: list[apt.Package] = field(default_factory=list)
+    items: list = field(default_factory=list)  # list[UpdateItem]
+    info: dict = field(default_factory=dict)
     checked_at: float | None = None
     error: str | None = None
 
@@ -30,52 +32,35 @@ def create_app() -> Flask:
             abort(404, f"unknown host: {name}")
         return h
 
-    def refresh_listing(job, host: Host) -> None:
-        """Fetch the upgradable list and store it in state."""
-        h = ssh.SSHHost(host)
-        try:
-            rc, out, err = h.run(apt.LIST_CMD)
-        except Exception as exc:  # noqa: BLE001
-            states[host.name].error = f"{type(exc).__name__}: {exc}"
-            raise
-        pkgs = apt.parse_upgradable(out)
+    def store_result(job, host: Host, result: CheckResult) -> None:
         st = states[host.name]
-        st.packages = pkgs
+        st.items = result.items
+        st.info = result.info
+        st.error = result.error
         st.checked_at = time.time()
-        st.error = None if rc == 0 or pkgs else (err.strip()[:400] or None)
-        job.line(f"{len(pkgs)} upgradable package(s) after refresh")
 
     # -- job bodies --------------------------------------------------------------
 
     def job_check(job) -> None:
-        host = job.host_obj
-        h = ssh.SSHHost(host)
-        job.line(f"[{host.name}] apt-get update")
+        backend = get_backend(job.host_obj)
         try:
-            rc = h.stream(apt.APT_UPDATE, job.line)
-            if rc != 0:
-                job.line(f"apt-get update exited {rc} — listing with cached indexes")
+            result = backend.check(job)
         except Exception as exc:  # noqa: BLE001
-            job.line(f"apt-get update failed ({exc}) — listing with cached indexes")
-        job.line("listing upgradable packages")
-        refresh_listing(job, host)
+            states[job.host].error = f"{type(exc).__name__}: {exc}"
+            raise
+        store_result(job, job.host_obj, result)
+        job.line(f"{len(result.items)} update item(s) found")
 
     def job_upgrade(job) -> None:
-        host = job.host_obj
-        h = ssh.SSHHost(host)
-        pkgs = job.packages
-        label = "ALL pending" if not pkgs else f"{len(pkgs)} selected"
-        job.line(f"upgrading: {label}")
-        rc = h.stream(apt.upgrade_cmd(pkgs), job.line)
-        job.rc = rc
-        job.line(f"apt-get exited with {rc}")
-        # reboot check
-        _, out, _ = h.run(apt.REBOOT_CHECK)
-        if out.strip():
-            job.reboot_required = True
-            job.line(f"REBOOT REQUIRED: {out.strip()}")
+        backend = get_backend(job.host_obj)
+        backend.upgrade(job, job.packages)
         # refresh listing
-        refresh_listing(job, host)
+        try:
+            result = backend.check(job)
+            store_result(job, job.host_obj, result)
+            job.line(f"post-update: {len(result.items)} item(s) remaining")
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"post-update refresh failed: {exc}")
 
     # -- routes --------------------------------------------------------------------
 
@@ -164,11 +149,5 @@ def create_app() -> Flask:
         if delta < 86400:
             return f"{int(delta // 3600)}h ago"
         return f"{int(delta // 86400)}d ago"
-
-    @app.template_filter("clock")
-    def clock(ts):
-        if not ts:
-            return "—"
-        return time.strftime("%H:%M:%S", time.localtime(ts))
 
     return app

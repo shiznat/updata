@@ -1,0 +1,16 @@
+[Unit]
+Description=updata — fleet update UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/updata
+ExecStart=/home/pi/updata/.venv/bin/python -m updata
+Environment=UPDATA_PORT=8099
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

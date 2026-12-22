@@ -20,6 +20,8 @@ class Host:
     sudo: bool = False
     sudo_password: str | None = None
     labels: list[str] = field(default_factory=list)
+    type: str = "apt"  # apt | qnap
+    firmware_image: str | None = None  # qnap only: path to .img on the NAS
 
     @property
     def address(self) -> str:
@@ -41,6 +43,12 @@ def load_hosts(path: str | None = None) -> list[Host]:
             user: youruser
             sudo: true
             key_file: ~/.ssh/id_ed25519
+          - name: qnap
+            host: 10.0.0.250
+            user: admin
+            type: qnap
+            key_file: ~/.ssh/id_ed25519
+            firmware_image: /share/Public/TS-253E.img
     """
     cfg_path = Path(
         path
@@ -61,6 +69,8 @@ def load_hosts(path: str | None = None) -> list[Host]:
                 sudo=bool(h.get("sudo", False)),
                 sudo_password=h.get("sudo_password"),
                 labels=h.get("labels", []),
+                type=h.get("type", "apt"),
+                firmware_image=h.get("firmware_image"),
             )
         )
     if not hosts:
