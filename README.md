@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (444 checks), but it
+> progresses — the code is complete and smoke-tested (472 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -60,7 +60,11 @@ intervals and system-alert thresholds.*
 - **Pluggable backends** (`type:` per host in `hosts.yaml`):
   - `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
     origin, security badge), per-package selection → `apt-get --only-upgrade`,
-    *Update all* → `dist-upgrade` (noninteractive, keeps conffiles)
+    *Update all* → `dist-upgrade` (noninteractive, keeps conffiles).
+    Proxmox VE is auto-detected (`pveversion`): version/build/running kernel
+    in the info panel, `pve-enterprise` vs `pve-no-subscription` repo
+    detection (the enterprise 401 trap), and `pve-kernel-*`/`pve-headers-*`
+    grouped into a single updatable item
   - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`,
     latest release from QNAP's live-update XML (the same source the QTS web
     UI uses), Container Station containers listed, firmware flash via the
@@ -452,7 +456,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (444 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (472 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
@@ -491,8 +495,8 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 - [x] Persistent job history (SQLite) + update history per host
 - [x] Reboot button per host + reboot-required detection
-- [ ] Proxmox-aware: `pveversion`, subscription/no-subscription repos,
-      kernel grouping
+- [x] Proxmox-aware: `pveversion` (auto-detected), subscription/no-
+      subscription repo detection, kernel grouping
 - [ ] QNAP: automatic firmware image download, container update/recreate
 - [x] Scheduled checks (cron-style) + Discord/webhook notifications
 - [x] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)

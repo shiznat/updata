@@ -159,6 +159,25 @@ APT_RESPONSES = [
     ("uname -n", (0, "fakehost\n", "")),
 ]
 
+# Proxmox VE host (labels: pve) — pveversion + repo layout + kernel packages
+PVEVERSION_OUT = ("pve-manager/8.2.7/9c89ae4876f2d3e8 "
+                  "(running kernel: 6.8.12-11-pve)\n")
+PVE_REPO_OUT = (
+    "deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n"
+    "deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise\n")
+PVE_LIST = """\
+Listing...
+bash/jammy-upgrade 5.1-6ubuntu1.1 amd64 [upgradable from: 5.1-6ubuntu1]
+openssl/jammy-security 3.0.2-0ubuntu1.10 amd64 [upgradable from: 3.0.2-0ubuntu1.9]
+pve-kernel-6.8.12-11-pve/bookworm 6.8.12-11 amd64 [upgradable from: 6.8.8-9]
+pve-headers-6.8.12-11-pve/bookworm 6.8.12-11 amd64 [upgradable from: 6.8.8-9]
+pve-kernel-meta/bookworm 8.2.7 amd64 [upgradable from: 8.2.6]
+"""
+PVE_RESPONSES = [
+    ("pveversion", (0, PVEVERSION_OUT, "")),
+    ("sources.list.d", (0, PVE_REPO_OUT, "")),
+] + APT_RESPONSES
+
 
 class FakeSSH:
     """Drop-in for SSHHost backed by canned command outputs.
@@ -177,15 +196,19 @@ class FakeSSH:
 
     def __init__(self, host):
         self.host = host
+        self.list_src = SAMPLE_APT_LIST
         if getattr(host, "type", "apt") == "qnap":
             self.responses = QNAP_RESPONSES
+        elif "pve" in (getattr(host, "labels", None) or []):
+            self.responses = PVE_RESPONSES
+            self.list_src = PVE_LIST
         else:
             self.responses = APT_RESPONSES
 
     def _filtered_list(self):
         gone = FakeSSH.upgraded.get(self.host.name, set())
         keep = []
-        for ln in SAMPLE_APT_LIST.splitlines():
+        for ln in self.list_src.splitlines():
             if ln.startswith("Listing..."):
                 keep.append(ln)
                 continue
@@ -439,6 +462,84 @@ def test_qnap_backend():
     check("detect a64", detect_arch("aarch64", "x") == "a64")
     check("detect a41", detect_arch("armv7l", "ARM_AL") == "a41")
     check("detect a19", detect_arch("armv5tel", "x") == "a19")
+
+
+def test_pve():
+    print("proxmox-aware:")
+    from updata import apt as apt_mod
+    from updata.backends import UpdateItem, get_backend
+    from updata.hosts import Host
+
+    pv = apt_mod.parse_pveversion(PVEVERSION_OUT)
+    check("pveversion parsed",
+          pv == {"version": "8.2.7", "build": "9c89ae4876f2d3e8",
+                 "kernel": "6.8.12-11-pve"}, str(pv))
+    check("pveversion none",
+          apt_mod.parse_pveversion("sh: pveversion: not found") is None)
+    check("repos both", apt_mod.parse_pve_repos(PVE_REPO_OUT)
+          == {"enterprise": True, "nosub": True})
+    check("repos enterprise only",
+          apt_mod.parse_pve_repos(
+              "deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise")
+          == {"enterprise": True, "nosub": False})
+    check("repos nosub only",
+          apt_mod.parse_pve_repos(
+              "deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription")
+          == {"enterprise": False, "nosub": True})
+    check("repos none",
+          apt_mod.parse_pve_repos("") == {"enterprise": False, "nosub": False})
+
+    pkgs = apt_mod.parse_upgradable(PVE_LIST)
+    check("kernel members",
+          apt_mod.kernel_group_members(pkgs) == [
+              "pve-headers-6.8.12-11-pve", "pve-kernel-6.8.12-11-pve",
+              "pve-kernel-meta"],
+          str(apt_mod.kernel_group_members(pkgs)))
+    check("is_kernel_pkg",
+          apt_mod.is_kernel_pkg("pve-kernel-meta")
+          and apt_mod.is_kernel_pkg("pve-headers-6.8.12-11-pve")
+          and not apt_mod.is_kernel_pkg("pve-manager"))
+
+    # backend: check groups kernels + exposes PVE info
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.upgraded.pop("pveunit", None)
+    b = get_backend(Host(name="pveunit", host="10.9.9.20", labels=["pve"]))
+    res = b.check(FakeJob())
+    check("pve info", res.info.get("proxmox")
+          == "8.2.7 (build 9c89ae4876f2d3e8, kernel 6.8.12-11-pve)",
+          str(res.info))
+    check("pve repos info",
+          res.info.get("pve repos") == "enterprise + no-subscription",
+          str(res.info))
+    kg = next((i for i in res.items if i.name == "pve-kernel"), None)
+    check("kernel grouped", kg is not None, str([i.name for i in res.items]))
+    check("group versions", kg is not None
+          and "6.8.12-11" in kg.new_version
+          and "6.8.8-9" in kg.old_version and "8.2.6" in kg.old_version,
+          kg and f"{kg.old_version} -> {kg.new_version}")
+    check("flat kernels gone",
+          not any(apt_mod.is_kernel_pkg(i.name) for i in res.items),
+          str([i.name for i in res.items]))
+    check("non-kernel kept", any(i.name == "bash" for i in res.items))
+
+    # upgrade: the group expands to its member packages
+    job = FakeJob()
+    b.upgrade(job, ["pve-kernel"])
+    check("upgrade rc 0", job.rc == 0, str(job.rc))
+    check("expansion logged", any("expanding" in l for l in job.lines),
+          str(job.lines[:4]))
+    res2 = b.check(FakeJob())
+    check("members gone after upgrade",
+          not any(apt_mod.is_kernel_pkg(i.name) for i in res2.items),
+          str([i.name for i in res2.items]))
+    ok, detail = b.verify(FakeJob(), ["pve-kernel"], res2.items)
+    check("verify group clean", ok, detail)
+    ok2, detail2 = b.verify(
+        FakeJob(), ["pve-kernel"],
+        [UpdateItem(name="pve-kernel-6.8.12-11-pve", old_version="1",
+                    new_version="2", origin="bookworm")])
+    check("verify group straggler",
+          not ok2 and "pve-kernel-6.8.12-11-pve" in detail2, detail2)
 
 
 def test_history():
@@ -1072,6 +1173,10 @@ def test_app():
         "  - name: ha-box\n"
         "    host: 10.0.0.50\n"
         "    type: ha\n"
+        "  - name: pvebox\n"
+        "    host: 10.9.9.20\n"
+        "    labels:\n"
+        "    - pve\n"
     )
     tmp.close()
     db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -1293,6 +1398,45 @@ def test_app():
     r = client.get(f"/job/{quid}")
     check("job page 200", r.status_code == 200)
     check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
+
+    # -- proxmox-aware: pvebox (labels: pve) --
+    r = client.post("/h/pvebox/check")
+    check("pvebox check submitted", r.status_code == 200)
+    for _ in range(50):
+        r = client.get("/api/host/pvebox/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.1)
+    r = client.get("/h/pvebox")
+    body = r.get_data(as_text=True)
+    check("pve info on host page", "8.2.7" in body
+          and "6.8.12-11-pve" in body, body[:200])
+    check("pve repos on host page", "enterprise + no-subscription" in body)
+    check("grouped kernel checkbox", 'value="pve-kernel"' in body)
+    r = client.post("/h/pvebox/upgrade", json={"packages": ["pve-kernel"]})
+    check("pvebox upgrade submitted", r.status_code == 200)
+    pbid = r.get_json()["job"]["id"]
+    for _ in range(50):
+        r = client.get(f"/api/jobs/{pbid}")
+        job = r.get_json()["job"]
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    check("pvebox upgrade done", job["status"] == "done", job["status"])
+    check("expansion logged in job",
+          any("expanding" in l["text"] for l in job["log"]),
+          str([l["text"] for l in job["log"]][:4]))
+    check("pvebox upgrade verified", job["verified"] is True, str(job["verified"]))
+    # re-check: the grouped item is gone (members upgraded)
+    r = client.post("/h/pvebox/check")
+    for _ in range(50):
+        r = client.get("/api/host/pvebox/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.1)
+    r = client.get("/h/pvebox")
+    check("kernel group gone after upgrade",
+          'value="pve-kernel"' not in r.get_data(as_text=True))
 
     # -- discord notifications: qnap findings + dedupe --
     titles = [e.get("title") for e in sent_embeds]
@@ -2071,6 +2215,7 @@ def test_host_alerts():
 test_parser()
 test_cmds()
 test_qnap_backend()
+test_pve()
 test_history()
 test_keys()
 test_verify()

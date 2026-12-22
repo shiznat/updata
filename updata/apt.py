@@ -23,6 +23,20 @@ BOOT_ID_CMD = (
     "|| awk '/^btime/ {print $2}' /proc/stat"
 )
 
+# Proxmox VE — auto-detected on apt hosts via pveversion
+PVEVERSION_CMD = "pveversion 2>/dev/null || true"
+PVE_REPO_CMD = (
+    "grep -rEh 'pve-enterprise|pve-no-subscription' "
+    "/etc/apt/sources.list.d/ /etc/apt/sources.list 2>/dev/null || true"
+)
+PVEVERSION_RE = re.compile(
+    r"pve-manager/(?P<version>\S+?)/(?P<build>\S+?)\s*"
+    r"\(running kernel:\s*(?P<kernel>[^)]+)\)"
+)
+# kernel packages that move together — grouped into one update item
+KERNEL_PREFIXES = ("pve-kernel-", "pve-headers-")
+KERNEL_GROUP_NAME = "pve-kernel"
+
 _DPFOPTS = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
 
@@ -68,6 +82,29 @@ def parse_upgradable(text: str) -> list[Package]:
             )
     pkgs.sort(key=lambda p: p.name.lower())
     return pkgs
+
+
+def parse_pveversion(text: str) -> dict | None:
+    """pveversion output -> {version, build, kernel}, or None (not PVE)."""
+    m = PVEVERSION_RE.search(text or "")
+    if not m:
+        return None
+    return {"version": m["version"], "build": m["build"], "kernel": m["kernel"]}
+
+
+def parse_pve_repos(text: str) -> dict:
+    """PVE repo layout from a sources grep: enterprise / no-subscription."""
+    low = (text or "").lower()
+    return {"enterprise": "pve-enterprise" in low,
+            "nosub": "pve-no-subscription" in low}
+
+
+def is_kernel_pkg(name: str) -> bool:
+    return name.startswith(KERNEL_PREFIXES)
+
+
+def kernel_group_members(pkgs: list[Package]) -> list[str]:
+    return [p.name for p in pkgs if is_kernel_pkg(p.name)]
 
 
 def upgrade_cmd(packages: list[str] | None) -> str:
