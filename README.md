@@ -8,6 +8,12 @@ no Docker required, no compiler, ~60 MB RAM, outbound SSH only.
 Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
+> **Status: public, not yet field-tested.** Published as development
+> progresses — the code is complete and smoke-tested (442 checks), but it
+> has not yet been deployed and live-tested against a real fleet. Expect
+> rough edges; try it read-only first and pin a release once you've
+> exercised it on your own hosts.
+
 ## Features
 
 - Dashboard with per-host status, upgradable counts, security counts
