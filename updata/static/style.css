@@ -111,8 +111,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   padding: 8px 14px; margin-bottom: 14px; border-radius: 8px; font-size: 13px;
   background: #16241a; border: 1px solid #2b4a33; color: var(--green);
 }
-.actions-col { text-align: right; width: 150px; }
-.actions-col form { margin-left: 6px; }
+.actions-col { text-align: right; width: 170px; white-space: nowrap; }
+.actions-col form { margin-left: 6px; display: inline-block; }
 .form-title { font-size: 17px; margin: 30px 0 12px; }
 .hostform { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 18px; }
