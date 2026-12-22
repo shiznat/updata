@@ -14,6 +14,46 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
 
+## Screenshots
+
+Dark theme with an orange accent, shot from a demo instance with
+placeholder hosts (`10.0.0.x`).
+
+![Dashboard](docs/screenshots/02-dashboard.png)
+
+*Dashboard — per-host status pills, upgradable counts, check-all.*
+
+![Host page](docs/screenshots/03-host-nas.png)
+
+*Host page — update table with per-item selection, containers, history,
+reboot control.*
+
+![Host management](docs/screenshots/04-hosts.png)
+
+*Host management — inventory list + add-host form.*
+
+![Host edit](docs/screenshots/05-host-edit.png)
+
+*Host edit — connection, backend type, key/password, and per-host alert
+threshold overrides (blank = inherit the global set).*
+
+![Notifications](docs/screenshots/06-notifications.png)
+
+*Discord notifications — webhook, high-priority categories, sampling
+intervals and system-alert thresholds.*
+
+![SSH keys](docs/screenshots/08-keys.png)
+
+*SSH keys — runner key generation + per-host install guide.*
+
+![Settings](docs/screenshots/07-settings.png)
+
+*Settings — account password, two-factor authentication, web UI port.*
+
+![Login](docs/screenshots/01-login.png)
+
+*Password-protected sign-in (single admin).*
+
 ## Features
 
 - Dashboard with per-host status, upgradable counts, security counts
@@ -416,6 +456,7 @@ updata/
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
+  docs/screenshots/     # README screenshots (demo instance)
 ```
 
 ## Docker (optional)
