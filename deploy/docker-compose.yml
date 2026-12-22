@@ -1,0 +1,16 @@
+# Optional container path (e.g. QNAP Container Station).
+# Bare metal on a Pi is the primary target — see README.
+#
+#   cd deploy && docker compose up -d
+services:
+  updata:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: updata
+    ports:
+      - "8099:8099"
+    volumes:
+      - ../hosts.yaml:/app/hosts.yaml:ro
+      - ${HOME}/.ssh:/root/.ssh:ro
+    restart: unless-stopped

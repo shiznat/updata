@@ -1,18 +1,19 @@
 # updata
 
-Web UI for updating a small fleet of machines — **Proxmox VE 1/2, an Ubuntu
-VM, and optionally the QNAP NAS itself** — run from an isolated device
-(QNAP via Container Station, or a Raspberry Pi 3B you don't otherwise use).
+Lightweight web UI for updating a small fleet — **Proxmox VE 1/2, an Ubuntu
+VM, and optionally the QNAP NAS itself** — driven from an isolated device.
+Built to run bare-metal on a **Raspberry Pi 3B**: no Docker required, no
+compiler, ~60 MB RAM, outbound SSH only.
 
-Lists every upgradable package per host (with security flags), lets you tick
-individual items or hit *Update all*, and streams the output live.
+Lists every upgradable item per host, lets you tick individual ones or hit
+*Update all*, and streams the output live.
 
-## Features (v0.2)
+## Features
 
 - Dashboard with per-host status, upgradable counts, security counts
-- **Pluggable backends** (`type:` per host):
-  - `apt` — Debian/Ubuntu/Proxmox VE: package table (old → new, origin,
-    security badge), per-package selection → `apt-get --only-upgrade`,
+- **Pluggable backends** (`type:` per host in `hosts.yaml`):
+  - `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
+    origin, security badge), per-package selection → `apt-get --only-upgrade`,
     *Update all* → `dist-upgrade` (noninteractive, keeps conffiles)
   - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`,
     latest release from QNAP's live-update XML (the same source the QTS web
@@ -24,73 +25,47 @@ individual items or hit *Update all*, and streams the output live.
 - SSH key or password auth, optional sudo wrapping
 - One job per host at a time; duplicates rejected with 409
 
-## Layout
+## Run on a Raspberry Pi (primary path)
 
-```
-updata/
-  hosts.yaml            # host inventory (edit this)
-  deploy/updata.service # systemd unit (Pi/NAS install)
-  updata/
-    app.py              # Flask routes + job bodies
-    hosts.py            # hosts.yaml loader
-    ssh.py              # paramiko wrapper (run + stream, sudo wrap)
-    apt.py              # apt list parser + command builders
-    jobs.py             # in-memory job manager
-    backends/
-      __init__.py       # Backend interface + registry
-      apt.py            # Debian/Ubuntu/Proxmox VE backend
-      qnap.py           # QTS/QuTS hero firmware backend
-    templates/          # dashboard, host detail, job log
-    static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite
+Any Pi that can run Debian-family OS + python3. On **Raspberry Pi OS
+Bookworm** (64- or 32-bit) everything installs from distro packages —
+`python3-flask`, `python3-paramiko`, `python3-yaml` are all prebuilt in the
+repos, so there is no pip and no compiling:
+
+```sh
+sudo apt update && sudo apt install -y git python3
+git clone <your-repo-url> updata && cd updata
+sudo ./install.sh          # deps + systemd service + start
 ```
 
-## Running
+Then edit `hosts.yaml` and restart:
 
-### Bare Python (any Linux box with python3)
+```sh
+$EDITOR hosts.yaml
+sudo systemctl restart updata
+```
+
+Open `http://<pi-ip>:8099`.
+
+`install.sh` prefers distro packages and falls back to `venv + pip` if they
+are missing; it wires up `deploy/updata.service` (correct user/paths/python)
+and enables it. `./install.sh --dry-run` shows what it would do.
+
+**Isolation:** the Pi only makes *outbound* SSH connections to your hosts —
+nothing needs to reach the Pi except your browser. It doesn't have to live on
+the same segment as the fleet, and the fleet never calls home.
+
+## Run manually (any Linux)
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m updata          # listens on :8099
+.venv/bin/python -m updata            # or: ./run.sh
 ```
 
-Env vars: `UPDATA_PORT` (default 8099), `UPDATA_HOSTS` (path to hosts.yaml),
+CLI: `python -m updata [--port N] [--bind ADDR] [--debug]`
+Env: `UPDATA_PORT`, `UPDATA_BIND`, `UPDATA_HOSTS` (path to hosts.yaml),
 `UPDATA_DEBUG=1`.
-
-### Docker / QNAP Container Station
-
-```sh
-docker compose up -d
-```
-
-Mounts `hosts.yaml` read-only and `~/.ssh` for keys.
-
-### Raspberry Pi 3B (isolated runner)
-
-The Pi is a fine runner — the app is just Flask + paramiko (~60 MB RAM), and
-it only makes **outbound SSH connections**, so the Pi needs no inbound access
-and the primary hosts never need to reach it.
-
-- **Use 64-bit Raspberry Pi OS** (Bookworm): `cryptography` and `PyNaCl`
-  (paramiko deps) ship aarch64 wheels, so `pip install` is painless. On 32-bit
-  armv7l you may need `build-essential` + `libsodium-dev` to compile PyNaCl.
-- Install:
-
-```sh
-sudo apt install python3-venv git
-git clone <repo> updata && cd updata
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-```
-
-- Run as a service:
-
-```sh
-sudo cp deploy/updata.service /etc/systemd/system/
-# adjust User / WorkingDirectory if not /home/pi/updata
-sudo systemctl daemon-reload
-sudo systemctl enable --now updata
-```
 
 ## Hosts
 
@@ -128,7 +103,43 @@ sudoers entry scoped to apt:
 youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
 ```
 
-QNAP: enable SSH (Console Management → telnet/ssh → allow), admin user works.
+QNAP: enable SSH (Console Management → telnet/ssh → allow); the admin user
+works.
+
+## Layout
+
+```
+updata/
+  install.sh            # bare-metal installer (Pi/Debian) + systemd
+  run.sh                # manual launcher
+  hosts.yaml            # host inventory (edit this)
+  requirements.txt      # only needed for the pip path
+  deploy/
+    updata.service      # systemd template (install.sh fills it in)
+    Dockerfile          # optional container path
+    docker-compose.yml  # optional (e.g. QNAP Container Station)
+  updata/
+    app.py              # Flask routes + job bodies
+    hosts.py            # hosts.yaml loader
+    ssh.py              # paramiko wrapper (run + stream, sudo wrap)
+    apt.py              # apt list parser + command builders
+    jobs.py             # in-memory job manager
+    backends/
+      __init__.py       # Backend interface + registry
+      apt.py            # Debian/Ubuntu/Proxmox VE backend
+      qnap.py           # QTS/QuTS hero firmware backend
+    templates/          # dashboard, host detail, job log
+    static/style.css
+  tests/test_smoke.py   # no-pytest smoke suite (46 checks)
+```
+
+## Docker (optional)
+
+Only if you'd rather run it on the QNAP via Container Station:
+
+```sh
+cd deploy && docker compose up -d
+```
 
 ## Roadmap (iteration candidates)
 
@@ -145,7 +156,7 @@ QNAP: enable SSH (Console Management → telnet/ssh → allow), admin user works
 ## Notes
 
 - Jobs are in-memory: restarting the app loses history, not config.
-- The QNAP live-update XML format is parsed defensively (regex for versions
-  in the current series); if QNAP changes it, the check degrades to
+- The QNAP live-update XML is parsed defensively (regex for versions in the
+  current series); if QNAP changes it, the check degrades to
   "latest: unknown" rather than failing.
 - Smoke tests: `.venv/bin/python tests/test_smoke.py` (no pytest needed).

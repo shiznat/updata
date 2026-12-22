@@ -5,10 +5,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=pi
-WorkingDirectory=/home/pi/updata
-ExecStart=/home/pi/updata/.venv/bin/python -m updata
-Environment=UPDATA_PORT=8099
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__PYTHON__ -m updata
+Environment=UPDATA_PORT=__PORT__
 Restart=on-failure
 RestartSec=5
 
