@@ -183,6 +183,19 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - Create the webhook: Discord channel → Settings → Integrations →
   Webhooks → New Webhook → copy the URL
 
+## Settings
+
+`/settings` (⚙ in the topbar) — server-level config, no file digging:
+
+- **Account** — username + password change in one form (username lives
+  in `data/settings.json`; priority: settings.json → auth.json record →
+  `UPDATA_USER` env → "admin")
+- **Server** — web UI port (restart required; priority: `--port` flag →
+  settings.json → `UPDATA_PORT` env → 8099) + a read-only panel showing
+  exactly where every state file lives
+- Hosts, SSH keys and notifications keep their own pages; everything
+  else is either in those pages or in `data/settings.json`
+
 ## Layout
 
 ```

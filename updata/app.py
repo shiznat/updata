@@ -23,6 +23,7 @@ from .history import History
 from .hosts import Host
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
+from .settings import SettingsManager
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -97,6 +98,7 @@ def create_app() -> Flask:
     hist = History()
     km = KeyManager()
     notify = NotifyManager()
+    settings = SettingsManager()
     auth = AuthManager()
     app.secret_key = auth.secret_key()
     app.config.update(
@@ -447,7 +449,7 @@ def create_app() -> Flask:
             return redirect(_safe_next(request.values.get("next")))
         rec = auth.get()
         setup = rec is None
-        user = (rec or {}).get("user", "admin")
+        user = settings.username()
         if request.method == "POST":
             pw = request.form.get("password") or ""
             nxt = _safe_next(request.values.get("next"))
@@ -483,8 +485,7 @@ def create_app() -> Flask:
 
     @app.route("/account", methods=["GET", "POST"])
     def account():
-        rec = auth.get() or {}
-        user = rec.get("user", "admin")
+        user = settings.username()
         if request.method == "POST":
             old = request.form.get("old") or ""
             new = request.form.get("new") or ""
@@ -503,7 +504,65 @@ def create_app() -> Flask:
                     "account.html", user=user, error="current password is wrong",
                 ), 401
             return render_template("account.html", user=user, msg="password changed")
-        return render_template("account.html", user=user)
+        return redirect(url_for("settings_page"))
+
+    # -- settings --------------------------------------------------------------------
+
+    @app.route("/settings")
+    def settings_page():
+        paths = [
+            ("hosts.yaml", str(store.path)),
+            ("history.db", str(hist.path)),
+            ("ssh keys", str(km.dir)),
+            ("auth.json", str(auth.auth_path)),
+            ("session secret", str(auth.secret_path)),
+            ("notify.json", str(notify.path)),
+            ("settings.json", str(settings.path)),
+        ]
+        return render_template(
+            "settings.html",
+            username=settings.username(),
+            port=settings.port(),
+            paths=paths,
+            msg=request.args.get("msg"), err=request.args.get("err"),
+        )
+
+    @app.route("/settings", methods=["POST"])
+    def settings_save():
+        f = request.form
+        if f.get("action") == "server":
+            try:
+                port = int(f.get("port") or 0)
+                if not 1 <= port <= 65535:
+                    raise ValueError
+            except ValueError:
+                return redirect(url_for("settings_page",
+                                        err="port must be 1-65535"))
+            settings.set_port(port)
+            return redirect(url_for(
+                "settings_page", msg=f"port saved — restart updata to use {port}"))
+        # account
+        username = (f.get("username") or "").strip()
+        if not username or len(username) > 32 or " " in username:
+            return redirect(url_for("settings_page",
+                                    err="username: 1-32 chars, no spaces"))
+        old = f.get("old") or ""
+        new = f.get("new") or ""
+        new2 = f.get("new2") or ""
+        if new or old or new2:
+            if len(new) < 8:
+                return redirect(url_for(
+                    "settings_page",
+                    err="new password must be at least 8 characters"))
+            if new != new2:
+                return redirect(url_for("settings_page",
+                                        err="new passwords do not match"))
+            if not auth.change(old, new):
+                return redirect(url_for("settings_page",
+                                        err="current password is wrong"))
+        settings.set_username(username)
+        auth.set_username(username)
+        return redirect(url_for("settings_page", msg="account saved"))
 
     # -- notifications ----------------------------------------------------------------
 

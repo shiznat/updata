@@ -575,6 +575,93 @@ def test_notify():
     Path(nfile.name).unlink()
 
 
+def test_settings():
+    print("settings:")
+    import os
+    import tempfile
+
+    from updata.settings import SettingsManager
+
+    # unit: round-trip + fallback chain
+    d = tempfile.mkdtemp()
+    sm = SettingsManager(d)
+    check("default username", sm.username() == "admin", sm.username())
+    check("default port", sm.port() == 8099, str(sm.port()))
+    sm.set_username("youruser")
+    check("username round-trip", sm.username() == "youruser")
+    sm.set_port(9000)
+    check("port round-trip", sm.port() == 9000)
+    sm2 = SettingsManager(d)
+    check("persists", sm2.username() == "youruser" and sm2.port() == 9000)
+    # auth.json fallback when settings.json has no username
+    d2 = tempfile.mkdtemp()
+    sm3 = SettingsManager(d2)
+    (Path(d2) / "auth.json").write_text(
+        '{"user": "fromauth", "password_hash": "x"}')
+    check("auth.json fallback", sm3.username() == "fromauth", sm3.username())
+
+    # app level
+    hosts_tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    hosts_tmp.write("hosts:\n  - name: only\n    host: 10.9.9.9\n")
+    hosts_tmp.close()
+    os.environ["UPDATA_HOSTS"] = hosts_tmp.name
+    os.environ["UPDATA_DB"] = tempfile.mkdtemp() + "/h.db"
+    os.environ["UPDATA_KEYS"] = tempfile.mkdtemp()
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_PASSWORD"] = "smoke-test-pass"
+    import updata.app as app_mod
+    app = app_mod.create_app()
+    app.testing = True
+    c = app.test_client()
+    pw = "smoke-test-pass"
+    c.post("/login", data={"password": pw})
+
+    r = c.get("/settings")
+    check("settings page 200", r.status_code == 200)
+    body = r.get_data(as_text=True)
+    check("settings paths panel", "hosts.yaml" in body
+          and "settings.json" in body)
+    check("settings shows username", 'value="admin"' in body)
+
+    # username-only change
+    r = c.post("/settings", data={"action": "account", "username": "youruser"},
+               follow_redirects=True)
+    check("username changed", "account saved" in r.get_data(as_text=True))
+    check("username on page", 'value="youruser"' in r.get_data(as_text=True))
+
+    # username + password change together
+    r = c.post("/settings", data={"action": "account", "username": "youruser",
+                                  "old": pw, "new": "newpass-456",
+                                  "new2": "newpass-456"}, follow_redirects=True)
+    check("password changed via settings",
+          "account saved" in r.get_data(as_text=True))
+    c.get("/logout")
+    r = c.post("/login", data={"password": "newpass-456"}, follow_redirects=True)
+    check("login with new password", "Dashboard" in r.get_data(as_text=True))
+
+    # wrong current password rejected
+    r = c.post("/settings", data={"action": "account", "username": "youruser",
+                                  "old": "bad", "new": "xxxxxxx!",
+                                  "new2": "xxxxxxx!"}, follow_redirects=True)
+    check("wrong current rejected",
+          "current password is wrong" in r.get_data(as_text=True))
+
+    # port
+    r = c.post("/settings", data={"action": "server", "port": "9001"},
+               follow_redirects=True)
+    check("port saved", "restart updata" in r.get_data(as_text=True))
+    r = c.post("/settings", data={"action": "server", "port": "99999"},
+               follow_redirects=True)
+    check("bad port rejected", "port must be 1-65535" in r.get_data(as_text=True))
+
+    # /account GET redirects to settings
+    r = c.get("/account", follow_redirects=False)
+    check("account redirects to settings", r.status_code == 302
+          and "/settings" in r.headers.get("Location", ""),
+          str(r.status_code))
+    Path(hosts_tmp.name).unlink()
+
+
 def test_app():
     print("app flow:")
     import os
@@ -1012,6 +1099,7 @@ test_keys()
 test_verify()
 test_auth()
 test_notify()
+test_settings()
 test_app()
 test_hosts()
 

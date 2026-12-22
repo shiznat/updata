@@ -76,10 +76,28 @@ class AuthManager:
 
     def set_password(self, pw: str) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.auth_path.write_text(
-            json.dumps({"user": USER, "password_hash": hash_password(pw)})
-        )
+        rec: dict = {}
+        if self.auth_path.exists():
+            try:
+                rec = json.loads(self.auth_path.read_text())
+            except Exception:  # noqa: BLE001
+                rec = {}
+        rec["password_hash"] = hash_password(pw)
+        rec.setdefault("user", USER)
+        self.auth_path.write_text(json.dumps(rec))
         os.chmod(self.auth_path, 0o600)
+
+    def set_username(self, name: str) -> None:
+        """Keep the auth.json record in sync (settings.json is the source
+        of truth for the username)."""
+        if not self.auth_path.exists():
+            return
+        try:
+            rec = json.loads(self.auth_path.read_text())
+        except Exception:  # noqa: BLE001
+            return
+        rec["user"] = name
+        self.auth_path.write_text(json.dumps(rec))
 
     def check(self, pw: str) -> bool:
         rec = self.get()
