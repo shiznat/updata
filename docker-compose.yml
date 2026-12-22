@@ -1,0 +1,10 @@
+services:
+  updata:
+    build: .
+    container_name: updata
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./hosts.yaml:/app/hosts.yaml:ro
+      - ${HOME}/.ssh:/root/.ssh:ro
+    restart: unless-stopped

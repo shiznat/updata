@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}updata — job {{ job.id }}{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/h/{{ job.host }}">← {{ job.host }}</a>{% endblock %}
+{% block content %}
+<h1 class="mono">{{ job.kind }} <span class="dim">#{{ job.id }}</span></h1>
+<div class="dim mono">{{ job.host }} · {{ job.status }} · rc={{ job.rc if job.rc is not none else '—' }}</div>
+{% if job.reboot_required %}<div class="stat sec" style="margin-top:8px">⚠ reboot required</div>{% endif %}
+<pre class="joblog tall" id="joblog"></pre>
+<script>
+const JID = "{{ job.id }}";
+const $ = (s) => document.querySelector(s);
+function render(job) {
+  const log = $('#joblog');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  log.textContent = job.log.map(l => {
+    const ts = new Date(l.t * 1000).toTimeString().slice(0, 8);
+    return `${ts}  ${l.text}`;
+  }).join('\n');
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+async function poll() {
+  const r = await fetch(`/api/jobs/${JID}`);
+  const {job} = await r.json();
+  render(job);
+  if (job.status === 'running') setTimeout(poll, 2000);
+  else location.reload();
+}
+poll();
+</script>
+{% endblock %}

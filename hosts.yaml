@@ -1,0 +1,35 @@
+# updata host inventory
+#
+# Fields per host:
+#   name           — display name (required)
+#   host           — hostname or IP (defaults to name)
+#   port           — SSH port (default 22)
+#   user           — SSH user (default root)
+#   key_file       — path to a private key (relative to ~ or the app dir)
+#   password       — SSH password (fallback if no key; prefer keys)
+#   sudo           — true when user != root and apt needs sudo
+#   sudo_password  — only needed if sudo is NOT passwordless (NOPASSWD)
+#   labels         — freeform tags shown on the dashboard
+#
+# Tip: for sudo hosts, add to the target's /etc/sudoers.d/updata:
+#   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
+
+hosts:
+  - name: proxmox1
+    host: 10.0.0.11          # TODO: real IP
+    user: root
+    key_file: ~/.ssh/id_ed25519
+    labels: [proxmox]
+
+  - name: proxmox2
+    host: 10.0.0.12          # TODO: real IP
+    user: root
+    key_file: ~/.ssh/id_ed25519
+    labels: [proxmox]
+
+  - name: ubuntu-vm
+    host: 10.0.0.20          # TODO: real IP
+    user: youruser
+    sudo: true
+    key_file: ~/.ssh/id_ed25519
+    labels: [vm]

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}updata — {{ host.name }}{% endblock %}
+{% block topbar %}<a class="btn btn-sm" href="/">← dashboard</a>{% endblock %}
+{% block content %}
+<div class="host-head">
+  <div>
+    <h1>{{ host.name }}</h1>
+    <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
+    {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
+  </div>
+  <div class="host-summary">
+    {% if state.error %}
+      <div class="err-text">{{ state.error }}</div>
+    {% else %}
+      <div class="stat"><b>{{ state.packages | length }}</b> upgradable</div>
+      {% set sec = state.packages | selectattr('security') | list | length %}
+      {% if sec %}<div class="stat sec">{{ sec }} from security</div>{% endif %}
+    {% endif %}
+    <div class="dim small">checked {{ state.checked_at | reltime }}</div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <button class="btn" id="btn-check">Check for updates</button>
+  <button class="btn" id="btn-update-sel" disabled>Update selected</button>
+  <button class="btn btn-danger" id="btn-update-all">Update all</button>
+  <span class="spacer"></span>
+  <input class="filter" id="filter" type="search" placeholder="filter packages…">
+  <label class="dim small"><input type="checkbox" id="sel-all"> select all</label>
+</div>
+
+<table class="pkgs" id="pkg-table">
+  <thead>
+    <tr><th class="col-check"></th><th>Package</th><th>Old version</th><th>New version</th><th>Origin</th></tr>
+  </thead>
+  <tbody>
+    {% for p in state.packages %}
+    <tr data-name="{{ p.name }}">
+      <td class="col-check"><input type="checkbox" class="pkg-check" value="{{ p.name }}"></td>
+      <td class="mono">{{ p.name }}</td>
+      <td class="mono dim">{{ p.old_version }}</td>
+      <td class="mono">{{ p.version }}</td>
+      <td>{% if p.security %}<span class="tag tag-sec">security</span>{% endif %}<span class="dim small mono">{{ p.origin }}</span></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="dim">No packages listed yet — run a check.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="jobpanel" id="jobpanel" hidden>
+  <div class="jobpanel-head">
+    <span id="jobkind" class="mono"></span>
+    <span id="jobstatus" class="pill"></span>
+    <span class="spacer"></span>
+    <span class="dim small mono" id="jobid"></span>
+  </div>
+  <pre id="joblog" class="joblog"></pre>
+</div>
+
+<script>
+const HOST = "{{ host.name }}";
+const $ = (s) => document.querySelector(s);
+
+// -- selection ---------------------------------------------------------------
+const checks = () => [...document.querySelectorAll('.pkg-check')];
+function syncButtons() {
+  const n = checks().filter(c => c.checked).length;
+  $('#btn-update-sel').disabled = n === 0;
+  $('#btn-update-sel').textContent = n ? `Update selected (${n})` : 'Update selected';
+}
+document.addEventListener('change', (e) => {
+  if (e.target.classList.contains('pkg-check') || e.target.id === 'sel-all') syncButtons();
+});
+$('#sel-all').addEventListener('change', (e) => {
+  checks().forEach(c => { if (!c.closest('tr').hidden) c.checked = e.target.checked; });
+  syncButtons();
+});
+
+// -- filter --------------------------------------------------------------------
+$('#filter').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase();
+  document.querySelectorAll('#pkg-table tbody tr[data-name]').forEach(tr => {
+    tr.hidden = q && !tr.dataset.name.toLowerCase().includes(q);
+  });
+});
+
+// -- jobs ----------------------------------------------------------------------
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                              body: body ? JSON.stringify(body) : undefined});
+  if (!r.ok && r.status !== 409) throw new Error(await r.text());
+  return r.json().catch(() => ({}));
+}
+
+let pollTimer = null;
+let wasRunning = false;
+
+function renderJob(job) {
+  $('#jobpanel').hidden = false;
+  $('#jobkind').textContent = `${job.kind} job · ${job.host}` +
+    (job.kind === 'upgrade' ? (job.packages.length ? ` (${job.packages.length} pkgs)` : ' (all)') : '');
+  $('#jobid').textContent = job.id;
+  const st = $('#jobstatus');
+  st.textContent = job.status;
+  st.className = 'pill ' + (job.status === 'running' ? 'pill-run' : job.status === 'done' ? 'pill-ok' : 'pill-err');
+  const log = $('#joblog');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  log.textContent = job.log.map(l => {
+    const t = new Date(l.t * 1000);
+    const ts = t.toTimeString().slice(0, 8);
+    return `${ts}  ${l.text}`;
+  }).join('\n');
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+async function pollActive() {
+  const r = await fetch(`/api/host/${HOST}/active`);
+  const {job} = await r.json();
+  if (job) {
+    wasRunning = true;
+    renderJob(job);
+  } else if (wasRunning) {
+    // job just finished -> refresh listings
+    clearInterval(pollTimer); pollTimer = null;
+    location.reload();
+  }
+}
+
+function startPoll() {
+  if (pollTimer) return;
+  pollActive();
+  pollTimer = setInterval(pollActive, 2000);
+}
+
+$('#btn-check').addEventListener('click', async () => {
+  await post(`/h/${HOST}/check`); startPoll();
+});
+$('#btn-update-sel').addEventListener('click', async () => {
+  const pkgs = checks().filter(c => c.checked).map(c => c.value);
+  if (!pkgs.length) return;
+  if (!confirm(`Upgrade ${pkgs.length} package(s) on ${HOST}?`)) return;
+  await post(`/h/${HOST}/upgrade`, {packages: pkgs}); startPoll();
+});
+$('#btn-update-all').addEventListener('click', async () => {
+  if (!confirm(`dist-upgrade ALL pending packages on ${HOST}?`)) return;
+  await post(`/h/${HOST}/upgrade`, {all: true}); startPoll();
+});
+
+// resume polling if a job was already running when the page loaded
+{% if active %}startPoll();{% endif %}
+</script>
+{% endblock %}

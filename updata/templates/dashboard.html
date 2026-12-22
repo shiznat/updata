@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}updata — dashboard{% endblock %}
+{% block topbar %}
+  <button class="btn" id="btn-check-all">Check all hosts</button>
+{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="cards">
+  {% for host in hosts %}
+  {% set st = states[host.name] %}
+  {% set job = active[host.name] %}
+  <div class="card" data-host="{{ host.name }}">
+    <div class="card-head">
+      <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
+      {% if job %}<span class="pill pill-run" data-active="{{ host.name }}">working…</span>
+      {% elif st.error %}<span class="pill pill-err">error</span>
+      {% else %}<span class="pill pill-ok">ok</span>{% endif %}
+    </div>
+    <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
+    {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
+    <div class="card-stats">
+      {% if job and job.kind == 'check' %}
+        <span class="dim">checking…</span>
+      {% elif st.error %}
+        <span class="err-text">{{ st.error }}</span>
+      {% else %}
+        <span class="stat"><b>{{ st.packages | length }}</b> upgradable</span>
+        {% set sec = st.packages | selectattr('security') | list | length %}
+        {% if sec %}<span class="stat sec">{{ sec }} security</span>{% endif %}
+      {% endif %}
+    </div>
+    <div class="dim small">checked {{ st.checked_at | reltime }}</div>
+    <div class="card-actions">
+      <button class="btn btn-sm" data-check="{{ host.name }}">Check</button>
+      <a class="btn btn-sm" href="/h/{{ host.name }}">Open →</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<script>
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                              body: body ? JSON.stringify(body) : undefined});
+  if (!r.ok && r.status !== 409) throw new Error(await r.text());
+  return r.json().catch(() => ({}));
+}
+document.getElementById('btn-check-all').addEventListener('click', async () => {
+  await post('/api/check-all');
+  location.reload();
+});
+document.querySelectorAll('[data-check]').forEach(btn => {
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await post(`/h/${btn.dataset.check}/check`);
+    location.reload();
+  });
+});
+// refresh dashboard every 15s while any job is running
+{% if active.values() | selectattr('status', 'equalto', 'running') | list %}
+setInterval(() => location.reload(), 15000);
+{% endif %}
+</script>
+{% endblock %}

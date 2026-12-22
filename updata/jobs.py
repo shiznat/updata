@@ -1,0 +1,79 @@
+"""In-memory background job manager (one thread per job, one job per host)."""
+
+import threading
+import time
+import uuid
+
+
+class Job:
+    def __init__(self, jid: str, host: str, kind: str, host_obj=None, packages=None):
+        self.id = jid
+        self.host = host
+        self.kind = kind  # "check" | "upgrade"
+        self.host_obj = host_obj
+        self.packages = packages or []
+        self.status = "running"  # running | done | failed
+        self.started = time.time()
+        self.finished: float | None = None
+        self.rc: int | None = None
+        self.reboot_required = False
+        self.log: list[dict] = []
+        self._lock = threading.Lock()
+
+    def line(self, text: str) -> None:
+        with self._lock:
+            self.log.append({"t": round(time.time(), 1), "text": text.rstrip("\r")})
+
+    def to_dict(self) -> dict:
+        with self._lock:
+            log = list(self.log)
+        return {
+            "id": self.id,
+            "host": self.host,
+            "kind": self.kind,
+            "packages": self.packages,
+            "status": self.status,
+            "started": self.started,
+            "finished": self.finished,
+            "rc": self.rc,
+            "reboot_required": self.reboot_required,
+            "log": log,
+        }
+
+
+class JobManager:
+    def __init__(self):
+        self.jobs: dict[str, Job] = {}
+        self._lock = threading.Lock()
+
+    def submit(self, host: str, kind: str, fn, host_obj=None, packages=None) -> Job:
+        job = Job(uuid.uuid4().hex[:8], host, kind, host_obj=host_obj, packages=packages)
+        with self._lock:
+            self.jobs[job.id] = job
+
+        def runner():
+            try:
+                fn(job)
+                if job.status == "running":
+                    job.status = "done"
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"ERROR: {type(exc).__name__}: {exc}")
+                job.status = "failed"
+            finally:
+                job.finished = time.time()
+
+        threading.Thread(target=runner, daemon=True, name=f"job-{job.id}").start()
+        return job
+
+    def active_for_host(self, host: str) -> Job | None:
+        with self._lock:
+            jobs = list(self.jobs.values())
+        running = [j for j in jobs if j.host == host and j.status == "running"]
+        if not running:
+            return None
+        return max(running, key=lambda j: j.started)
+
+    def recent(self, limit: int = 50) -> list[Job]:
+        with self._lock:
+            jobs = list(self.jobs.values())
+        return sorted(jobs, key=lambda j: j.started, reverse=True)[:limit]
