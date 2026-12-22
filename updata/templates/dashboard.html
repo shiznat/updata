@@ -33,6 +33,14 @@
         {% if sec %}<span class="stat sec">{{ sec }} security</span>{% endif %}
       {% endif %}
     </div>
+    {% if st.system %}
+    <div class="statline">
+      {% if st.system.cpu_pct is not none %}<span class="stat" title="cpu">CPU {{ st.system.cpu_pct }}%</span>{% endif %}
+      {% if st.system.mem_used_pct is not none %}<span class="stat" title="memory">MEM {{ st.system.mem_used_pct }}%</span>{% endif %}
+      {% set worst = st.system.disks | sort(attribute='used_pct') | last %}
+      {% if worst %}<span class="stat" title="{{ worst.mount }}">DISK {{ worst.used_pct }}%</span>{% endif %}
+    </div>
+    {% endif %}
     <div class="dim small">checked {{ st.checked_at | reltime }}</div>
     <div class="card-actions">
       <button class="btn btn-sm" data-check="{{ host.name }}">Check</button>

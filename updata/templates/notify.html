@@ -32,6 +32,27 @@
       </label>
       {% endfor %}
     </div>
+    <div style="border-top:1px solid var(--border);padding-top:12px">
+      <span class="dim small">System alerts — sampled every 60s:</span><br>
+      <label class="checkline">
+        <input type="checkbox" name="sys_enabled" {% if sa.enabled %}checked{% endif %}>
+        threshold alerts
+      </label>
+      <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <label>Disk usage alert at %
+          <input name="sys_disk" type="number" min="1" max="100" value="{{ sa.disk_pct }}">
+        </label>
+        <label>Memory usage alert at %
+          <input name="sys_mem" type="number" min="1" max="100" value="{{ sa.mem_pct }}">
+        </label>
+        <label>CPU usage alert at %
+          <input name="sys_cpu" type="number" min="1" max="100" value="{{ sa.cpu_pct }}">
+        </label>
+        <label>CPU sustained for (minutes)
+          <input name="sys_cpu_min" type="number" min="1" max="1440" value="{{ sa.cpu_minutes }}">
+        </label>
+      </div>
+    </div>
   </div>
   <div class="form-actions">
     <button class="btn" type="submit" name="action" value="save">Save</button>
@@ -51,6 +72,9 @@
       {% if st.ok %}<span class="pill pill-ok">sent</span>
       {% else %}<span class="pill pill-reboot">send failed</span>{% endif %}
     </div>
+    {% if st.sys_violations %}
+    <div class="dim small" style="margin-top:4px">system: {{ st.sys_violations | join('; ') }}</div>
+    {% endif %}
   </div>
   {% endfor %}
 {% else %}

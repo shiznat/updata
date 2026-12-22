@@ -24,6 +24,7 @@ from .hosts import Host
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
 from .settings import SettingsManager
+from .stats import StatsSampler
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -36,6 +37,7 @@ class HostState:
     error: str | None = None
     reboot_required: bool = False
     reboot_pkgs: list = field(default_factory=list)
+    system: dict | None = None  # latest stats snapshot (sampler thread)
 
 
 def parse_host_form(f, existing: Host | None = None):
@@ -100,11 +102,13 @@ def create_app() -> Flask:
     notify = NotifyManager()
     settings = SettingsManager()
     auth = AuthManager()
+    sampler = StatsSampler(lambda h: ssh.SSHHost(h), interval=60)
     app.secret_key = auth.secret_key()
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
+    app.extensions["sampler"] = sampler
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
     mgr = jobs_mod.JobManager()
 
@@ -576,12 +580,21 @@ def create_app() -> Flask:
             )
         return render_template(
             "notify.html", cfg=cfg, state=state, categories=CATEGORIES,
+            sa=cfg["system_alerts"],
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
     @app.route("/notifications", methods=["POST"])
     def notifications_save():
         f = request.form
+
+        def _num(name, default, lo, hi):
+            try:
+                v = float(f.get(name) or default)
+            except ValueError:
+                return default
+            return int(max(lo, min(hi, v)))
+
         cats = {c: f.get(f"cat_{c}") == "on" for c in CATEGORIES}
         try:
             interval = float(f.get("interval_hours") or 0)
@@ -594,6 +607,13 @@ def create_app() -> Flask:
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
             "categories": cats,
+            "system_alerts": {
+                "enabled": f.get("sys_enabled") == "on",
+                "disk_pct": _num("sys_disk", 90, 1, 100),
+                "cpu_pct": _num("sys_cpu", 85, 1, 100),
+                "cpu_minutes": _num("sys_cpu_min", 5, 1, 1440),
+                "mem_pct": _num("sys_mem", 90, 1, 100),
+            },
         }
         notify.save(cfg)
         if f.get("action") == "test":
@@ -632,6 +652,26 @@ def create_app() -> Flask:
 
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
+
+    def _stats_loop() -> None:
+        """Sample every host on the sampler interval; alert on violations."""
+        while True:
+            for h in store.all():
+                try:
+                    snap = sampler.sample(h)
+                    if snap is None:
+                        continue
+                    states[h.name].system = snap
+                    viols = sampler.violations(
+                        h.name, snap,
+                        notify.config().get("system_alerts", {}))
+                    notify.notify_system(h.name, viols)
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(sampler.interval)
+
+    threading.Thread(target=_stats_loop, daemon=True,
+                     name="updata-stats").start()
 
     # -- template helpers -------------------------------------------------------------
 

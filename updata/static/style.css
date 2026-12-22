@@ -169,3 +169,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
   background: #0b0e12; color: #c9d1d9; overflow: auto; max-height: 420px; white-space: pre-wrap; word-break: break-all;
 }
 .joblog.tall { max-height: 70vh; border: 1px solid var(--border); border-radius: 10px; }
+
+/* -- system stats ------------------------------------------------------------ */
+.statline { display: flex; gap: 12px; margin: 6px 0; flex-wrap: wrap; }
+.syspanel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; max-width: 760px; }
+.sysrow { display: grid; grid-template-columns: 120px 1fr 56px 110px; gap: 10px; align-items: center; margin: 7px 0; }
+.sylabel { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statbar { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; height: 12px; overflow: hidden; }
+.statbar-fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.statbar-fill.hot { background: var(--red); }

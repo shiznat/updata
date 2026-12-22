@@ -33,6 +33,8 @@ DEFAULTS = {
     "enabled": True,
     "interval_hours": 0,
     "categories": {c: True for c in CATEGORIES},
+    "system_alerts": {"enabled": True, "disk_pct": 90, "cpu_pct": 85,
+                      "cpu_minutes": 5, "mem_pct": 90},
 }
 
 ORANGE = 0xE8823C
@@ -61,6 +63,8 @@ class NotifyManager:
                     self._cache = {}
         cfg = {**DEFAULTS, **{k: v for k, v in self._cache.items() if k != "state"}}
         cfg["categories"] = {**DEFAULTS["categories"], **cfg.get("categories", {})}
+        cfg["system_alerts"] = {**DEFAULTS["system_alerts"],
+                                **cfg.get("system_alerts", {})}
         return cfg
 
     def save(self, cfg: dict) -> None:
@@ -160,6 +164,53 @@ class NotifyManager:
             "color": ORANGE,
             "footer": {"text": "updata"},
         }
+
+    @staticmethod
+    def system_embed(host: str, violations: list[str]) -> dict:
+        return {
+            "title": f"updata — {host} ⚠ system",
+            "description": "System threshold alerts:\n\n"
+                           + "\n".join(f"• {v}" for v in violations[:20])[:4000],
+            "color": ORANGE,
+            "footer": {"text": "updata"},
+        }
+
+    def notify_system(self, host: str, violations: list[str]) -> str | None:
+        """Dedupe + send system threshold alerts ('sys:' fingerprint
+        namespace). Empty violations = recovery: clears the fingerprint so
+        a recurrence re-alerts."""
+        cfg = self.config()
+        sa = cfg.get("system_alerts", {})
+        if not cfg.get("webhook_url") or not cfg.get("enabled", True):
+            return None
+        if not sa.get("enabled", True):
+            return None
+        st = self.state().get(host) or {}
+        if not violations:
+            if st.get("sys_fp"):
+                with self._lock:
+                    st2 = (self._cache or {}).setdefault(
+                        "state", {}).setdefault(host, {})
+                    st2["sys_fp"] = None
+                    st2["sys_violations"] = []
+                    self._write()
+            return None
+        fp = self.fingerprint("sys:" + host, {"v": sorted(violations)})
+        if st.get("sys_fp") == fp:
+            return None  # same violations as last alert
+        ok, detail = self.send(
+            cfg["webhook_url"], [self.system_embed(host, violations)])
+        with self._lock:
+            st2 = (self._cache or {}).setdefault(
+                "state", {}).setdefault(host, {})
+            st2["sys_fp"] = fp
+            st2["sys_ts"] = time.time()
+            st2["sys_ok"] = ok
+            st2["sys_violations"] = violations
+            self._write()
+        if ok:
+            return f"discord: system alert ({len(violations)} violation(s))"
+        return f"discord: system alert FAILED — {detail}"
 
     def notify_findings(self, host: str, findings: dict) -> str | None:
         """Dedupe + send. Returns a job-log line, or None if nothing to do."""

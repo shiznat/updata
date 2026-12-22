@@ -76,8 +76,24 @@ QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </plugins>
 """
 
+STATS_OUTPUT = """\
+UPDATA_STATS_V1
+cpu  1000 50 300 9000 200 10 5 0 0 0
+cpu  1040 52 312 9200 205 10 6 0 0 0
+2.10 1.80 1.50 2/350 12345
+MemTotal:       16384000 kB
+MemAvailable:    8192000 kB
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/sda1 41287680 29000000 12287680 71% /
+tmpfs 2048000 1000 2047000 1% /run
+/dev/sda2 1024000 512000 512000 50% /var/lib/vz
+
+123456.78 999999.00
+"""
+
 # substring -> (rc, out, err) for qnap-type hosts
 QNAP_RESPONSES = [
+    ("UPDATA_STATS_V1", (0, STATS_OUTPUT, "")),
     ("getcfg system version", (0, "5.2.10\n", "")),
     ("Build Number", (0, "20240601\n", "")),
     ("Product Model", (0, "TS-253E\n", "")),
@@ -93,6 +109,7 @@ QNAP_RESPONSES = [
 ]
 
 APT_RESPONSES = [
+    ("UPDATA_STATS_V1", (0, STATS_OUTPUT, "")),
     ("echo updata-ok", (0, "updata-ok\nfakehost\n", "")),
     (apt.LIST_CMD, (0, SAMPLE_APT_LIST, "")),
     (apt.REBOOT_CHECK, (0, "reboot required\n", "")),
@@ -662,6 +679,94 @@ def test_settings():
     Path(hosts_tmp.name).unlink()
 
 
+def test_stats():
+    print("system stats:")
+    import tempfile
+    from collections import deque
+
+    from updata.hosts import Host
+    from updata.notify import NotifyManager
+    from updata.stats import StatsSampler, cpu_pct, parse_stats
+
+    snap = parse_stats(STATS_OUTPUT)
+    check("parse cpu", snap["cpu_pct"] == 21.2, str(snap["cpu_pct"]))
+    check("parse load", snap["load1"] == 2.1)
+    check("parse mem", snap["mem_used_pct"] == 50.0)
+    check("parse disks", len(snap["disks"]) == 2, str(snap["disks"]))
+    root = next(d for d in snap["disks"] if d["mount"] == "/")
+    check("root disk pct", root["used_pct"] == 70.2, str(root["used_pct"]))
+    check("tmpfs excluded",
+          all("tmpfs" not in d["device"] for d in snap["disks"]))
+    check("parse uptime", snap["uptime_s"] == 123456.78)
+    check("garbage -> None", parse_stats("hello") is None)
+    check("cpu single sample", cpu_pct([[1, 1, 1, 1, 0, 0, 0, 0]]) is None)
+
+    # sampler + violations
+    class StubSSH:
+        def __init__(self, host):
+            self.host = host
+
+        def run(self, cmd, timeout=300):
+            return (0, STATS_OUTPUT, "")
+
+    sampler = StatsSampler(StubSSH, interval=60)
+    h = Host(name="statshost", host="10.9.9.1")
+    snap2 = sampler.sample(h)
+    check("sample via ssh", snap2 is not None and snap2["cpu_pct"] == 21.2)
+    cfg = {"disk_pct": 70, "cpu_pct": 85, "cpu_minutes": 5, "mem_pct": 90}
+    v = sampler.violations("statshost", snap2, cfg)
+    check("disk violation", any("disk /" in x for x in v), str(v))
+    check("no mem violation", not any("memory" in x for x in v))
+    check("no cpu violation (1 sample)", not any("cpu" in x for x in v))
+    # sustained cpu: backfill the history ring
+    now = time.time()
+    sampler.cpu_history["statshost"] = deque(
+        [(now - 300 + i * 60, 90.0) for i in range(6)])
+    v2 = sampler.violations("statshost", snap2, cfg)
+    check("sustained cpu violation",
+          any("cpu" in x and "avg" in x for x in v2), str(v2))
+    # single hot sample -> no alert
+    sampler.cpu_history["statshost"] = deque([(now, 95.0)])
+    v3 = sampler.violations("statshost", snap2, cfg)
+    check("single hot sample no alert", not any("cpu" in x for x in v3))
+
+    # notify_system dedupe / recovery / disabled
+    nfile = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nfile.close()
+    nm = NotifyManager(nfile.name)
+    nm.save({"webhook_url": "https://example.test/hook", "enabled": True,
+             "interval_hours": 0,
+             "categories": {c: True for c in
+                            ("security", "kernel", "reboot", "firmware", "qpkg")},
+             "system_alerts": {"enabled": True, "disk_pct": 70, "cpu_pct": 85,
+                               "cpu_minutes": 5, "mem_pct": 90}})
+    sent2 = []
+    nm.send = lambda url, embeds: (sent2.append(embeds), (True, "HTTP 204"))[1]
+    viols = ["disk / at 70.2% (40G)"]
+    line = nm.notify_system("statshost", viols)
+    check("system alert sent", line is not None and "system alert" in line,
+          str(line))
+    check("system embed title",
+          sent2[0][0]["title"] == "updata — statshost ⚠ system",
+          sent2[0][0]["title"])
+    check("system deduped", nm.notify_system("statshost", viols) is None)
+    viols2 = ["disk / at 70.2% (40G)", "memory at 91.0%"]
+    check("changed violations re-alert",
+          nm.notify_system("statshost", viols2) is not None)
+    check("recovery clears",
+          nm.notify_system("statshost", []) is None
+          and nm.state()["statshost"].get("sys_fp") is None)
+    check("recurrence re-alerts",
+          nm.notify_system("statshost", viols) is not None)
+    cfgd = nm.config()
+    cfgd["system_alerts"] = {**cfgd["system_alerts"], "enabled": False}
+    nm.save(cfgd)
+    before = len(sent2)
+    nm.notify_system("other", viols)
+    check("system alerts disabled", len(sent2) == before)
+    Path(nfile.name).unlink()
+
+
 def test_app():
     print("app flow:")
     import os
@@ -700,7 +805,10 @@ def test_app():
     notifyfile = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
     _json.dump({"webhook_url": "https://discord.example.test/hook",
                 "enabled": True, "interval_hours": 0,
-                "categories": {c: True for c in notify_mod.CATEGORIES}},
+                "categories": {c: True for c in notify_mod.CATEGORIES},
+                "system_alerts": {"enabled": True, "disk_pct": 70,
+                                  "cpu_pct": 85, "cpu_minutes": 5,
+                                  "mem_pct": 90}},
                notifyfile)
     notifyfile.close()
     os.environ["UPDATA_NOTIFY"] = notifyfile.name
@@ -726,6 +834,7 @@ def test_app():
 
     app = app_mod.create_app()
     app.testing = True
+    time.sleep(0.6)  # stats sampler thread: first pass
     client = app.test_client()
 
     # auth: UPDATA_PASSWORD bootstrapped the store; log in first
@@ -737,6 +846,7 @@ def test_app():
     check("dashboard 200", r.status_code == 200)
     body = r.get_data(as_text=True)
     check("dashboard lists hosts", all(h in body for h in ("fake", "slow", "qnap1")))
+    check("dashboard stats line", "CPU 21.2%" in body, body[:200])
 
     # ssh keys page + generation + ssh-test
     r = client.get("/keys")
@@ -791,6 +901,8 @@ def test_app():
     check("info panel", "Ubuntu 22.04.4 LTS" in body)
     check("reboot banner", "Reboot required" in body and "btn-reboot-banner" in body)
     check("reboot pkgs listed", "linux-image-generic" in body)
+    check("host system section", "System" in body and "CPU" in body)
+    check("host system values", "21.2%" in body and "/var/lib/vz" in body)
 
     # dashboard reboot badge
     r = client.get("/")
@@ -907,6 +1019,17 @@ def test_app():
             break
         time.sleep(0.1)
     check("identical set deduped", len(sent_embeds) == n1, str(len(sent_embeds)))
+
+    # sampler exposed on the app + system alert embed (thread's first pass:
+    # fixture root disk is 70.2% >= the 70% test threshold)
+    sampler = app.extensions["sampler"]
+    fake_host = next(h for h in load_hosts(tmp.name) if h.name == "fake")
+    snap = sampler.sample(fake_host)
+    check("sampler via FakeSSH", snap is not None and snap["cpu_pct"] == 21.2,
+          str(snap))
+    check("system alert embed",
+          any("⚠ system" in (e.get("title") or "") for e in sent_embeds),
+          str([e.get("title") for e in sent_embeds]))
 
     # notifications settings page + save round-trip
     r = client.get("/notifications")
@@ -1100,6 +1223,7 @@ test_verify()
 test_auth()
 test_notify()
 test_settings()
+test_stats()
 test_app()
 test_hosts()
 

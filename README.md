@@ -196,6 +196,21 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - Hosts, SSH keys and notifications keep their own pages; everything
   else is either in those pages or in `data/settings.json`
 
+## System info & threshold alerts
+
+- **Sampler** — every 60s each host is sampled over one SSH round-trip
+  (POSIX `/proc` + `df -P` — works on PVE, Ubuntu and QNAP alike): CPU
+  busy % (two `/proc/stat` samples 1s apart), load average, memory,
+  per-disk usage, uptime. Latest snapshot renders on the dashboard cards
+  and as bars in the host page's System section.
+- **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
+  ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
+  ring buffer of samples, so a momentary spike doesn't page you.
+- Same fingerprint dedupe as update notifications (`sys:` namespace):
+  alert when the violation set changes; recovery clears the fingerprint
+  so a recurrence re-alerts.
+- `app.extensions["sampler"]` exposes the sampler for tests/debugging.
+
 ## Layout
 
 ```

@@ -1,0 +1,169 @@
+"""System stats: CPU / memory / storage per host, one SSH round-trip.
+
+Everything is POSIX /proc + `df -P`, so the same collector works on
+Debian/Ubuntu/PVE and QNAP alike. A sampler thread samples every host on
+an interval, keeps the latest snapshot on HostState.system, and feeds
+threshold violations (low storage, sustained-high CPU, high memory) to
+the notifier.
+"""
+
+import re
+import time
+from collections import deque
+
+STATS_CMD = (
+    "echo UPDATA_STATS_V1; "
+    "head -1 /proc/stat; sleep 1; head -1 /proc/stat; "
+    "cat /proc/loadavg; "
+    "grep -E '^(MemTotal|MemAvailable):' /proc/meminfo; "
+    "df -P; "
+    "echo; "
+    "cat /proc/uptime"
+)
+
+# df -P devices that are never worth alerting on (mount "/" is kept as a
+# safety net for hosts whose root is unusual)
+PSEUDO_DEVICE_RE = re.compile(
+    r"^(tmpfs|devtmpfs|devfs|overlay|shm|udev|cgroup.*|proc|sysfs|none|"
+    r"rootfs|iso.*|loop.*|sr[0-9].*|fd[0-9].*|ram[0-9]+|anon|.*fuse.*)$"
+)
+
+LOAD_RE = re.compile(r"^([\d.]+) ([\d.]+) ([\d.]+) \d+/\d+")
+UPTIME_RE = re.compile(r"^([\d.]+) [\d.]+$")
+
+
+def _fmt_size(kb: int) -> str:
+    if kb >= 1024 * 1024:
+        return f"{kb / (1024 * 1024):.0f}G"
+    if kb >= 1024:
+        return f"{kb // 1024}M"
+    return f"{kb}K"
+
+
+def cpu_pct(samples: list) -> float | None:
+    """CPU busy % between two /proc/stat 'cpu ...' samples."""
+    if len(samples) < 2:
+        return None
+    a, b = samples[-2][:8], samples[-1][:8]
+    dt = sum(b) - sum(a)
+    if dt <= 0:
+        return None
+    didle = (b[3] + b[4]) - (a[3] + a[4])
+    return round((1 - didle / dt) * 100, 1)
+
+
+def parse_stats(out: str) -> dict | None:
+    """Parse the sectioned STATS_CMD output. None if unrecognizable."""
+    if "UPDATA_STATS_V1" not in out:
+        return None
+    cpu_samples, mem, disks = [], {}, []
+    load1 = uptime = None
+    in_df = False
+    for line in out.splitlines():
+        s = line.strip()
+        if not s:
+            in_df = False
+            continue
+        if s.startswith("cpu "):
+            cpu_samples.append([int(x) for x in s.split()[1:]])
+            continue
+        if s.startswith("MemTotal:"):
+            mem["total"] = int(s.split()[1])
+            continue
+        if s.startswith("MemAvailable:"):
+            mem["avail"] = int(s.split()[1])
+            continue
+        m = LOAD_RE.match(s)
+        if m and load1 is None:
+            load1 = float(m.group(1))
+            continue
+        if s.startswith("Filesystem"):
+            in_df = True
+            continue
+        if in_df:
+            parts = s.split(None, 5)
+            if len(parts) == 6:
+                dev, blocks, used, avail, _cap, mount = parts
+                if PSEUDO_DEVICE_RE.match(dev) and mount != "/":
+                    continue
+                try:
+                    blocks, used, avail = int(blocks), int(used), int(avail)
+                except ValueError:
+                    continue
+                if blocks <= 0:
+                    continue
+                disks.append({
+                    "device": dev, "mount": mount,
+                    "size_kb": blocks, "used_kb": used, "avail_kb": avail,
+                    "used_pct": round(used / blocks * 100, 1),
+                    "size_h": _fmt_size(blocks),
+                })
+                continue
+            in_df = False  # not a df line — fall through (uptime etc.)
+        m = UPTIME_RE.match(s)
+        if m:
+            uptime = float(m.group(1))
+    total = mem.get("total")
+    avail = mem.get("avail")
+    mem_pct = (round((1 - avail / total) * 100, 1)
+               if total and avail is not None else None)
+    return {
+        "cpu_pct": cpu_pct(cpu_samples),
+        "load1": load1,
+        "mem_total_kb": total,
+        "mem_used_pct": mem_pct,
+        "disks": sorted(disks, key=lambda d: d["mount"]),
+        "uptime_s": uptime,
+        "ts": time.time(),
+    }
+
+
+class StatsSampler:
+    """Samples hosts on an interval; keeps CPU history for sustained checks."""
+
+    def __init__(self, ssh_factory, interval: int = 60):
+        self.ssh_factory = ssh_factory
+        self.interval = interval
+        self.cpu_history: dict[str, deque] = {}
+
+    def sample(self, host) -> dict | None:
+        try:
+            rc, out, _ = self.ssh_factory(host).run(STATS_CMD, timeout=30)
+        except Exception:  # noqa: BLE001
+            return None
+        if rc != 0:
+            return None
+        snap = parse_stats(out)
+        if snap is None:
+            return None
+        if snap["cpu_pct"] is not None:
+            hist = self.cpu_history.setdefault(host.name, deque(maxlen=600))
+            hist.append((time.time(), snap["cpu_pct"]))
+        return snap
+
+    def violations(self, host: str, snap: dict, cfg: dict) -> list[str]:
+        """Threshold violations for one snapshot.
+
+        cfg: disk_pct, mem_pct, cpu_pct, cpu_minutes. CPU must be at or
+        above cpu_pct across a window of at least cpu_minutes (80% of it
+        counted, with >= 2 samples) to count as "sustained".
+        """
+        out = []
+        disk_pct = float(cfg.get("disk_pct", 90))
+        for d in snap.get("disks", []):
+            if d["used_pct"] >= disk_pct:
+                out.append(f"disk {d['mount']} at {d['used_pct']}% ({d['size_h']})")
+        mem_pct = float(cfg.get("mem_pct", 90))
+        if snap.get("mem_used_pct") is not None and snap["mem_used_pct"] >= mem_pct:
+            out.append(f"memory at {snap['mem_used_pct']}%")
+        cpu_th = float(cfg.get("cpu_pct", 85))
+        minutes = float(cfg.get("cpu_minutes", 5))
+        now = time.time()
+        window = [(ts, p) for ts, p in self.cpu_history.get(host, ())
+                  if now - ts <= minutes * 60]
+        if len(window) >= 2:
+            span = window[-1][0] - window[0][0]
+            if span >= minutes * 60 * 0.8 and all(p >= cpu_th for _, p in window):
+                avg = sum(p for _, p in window) / len(window)
+                out.append(f"cpu {avg:.0f}% avg for {minutes:.0f}m")
+        return out
