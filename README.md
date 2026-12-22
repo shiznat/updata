@@ -259,6 +259,10 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
   ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
   ring buffer of samples, so a momentary spike doesn't page you.
+  Thresholds are global, but any host can override them — the add/edit
+  host form carries per-host Disk/CPU/Mem/sustained-min fields (blank =
+  inherit the global set), for a NAS or small box that runs hotter or
+  fuller than the rest.
 - Same fingerprint dedupe as update notifications (`sys:` namespace):
   alert when the violation set changes; recovery clears the fingerprint
   so a recurrence re-alerts.

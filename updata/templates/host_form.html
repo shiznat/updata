@@ -56,6 +56,22 @@
       <input name="token" placeholder="HA long-lived access token"
              value="{{ host.token or '' if host else '' }}">
     </label>
+    <label>Disk alert % <span class="dim">(blank = global)</span>
+      <input name="disk_pct" placeholder="global"
+             value="{{ host.alerts.get('disk_pct', '') if host else (form.get('disk_pct', '') if form else '') }}">
+    </label>
+    <label>CPU alert % <span class="dim">(blank = global)</span>
+      <input name="cpu_pct" placeholder="global"
+             value="{{ host.alerts.get('cpu_pct', '') if host else (form.get('cpu_pct', '') if form else '') }}">
+    </label>
+    <label>CPU sustained min <span class="dim">(blank = global)</span>
+      <input name="cpu_minutes" placeholder="global"
+             value="{{ host.alerts.get('cpu_minutes', '') if host else (form.get('cpu_minutes', '') if form else '') }}">
+    </label>
+    <label>Mem alert % <span class="dim">(blank = global)</span>
+      <input name="mem_pct" placeholder="global"
+             value="{{ host.alerts.get('mem_pct', '') if host else (form.get('mem_pct', '') if form else '') }}">
+    </label>
     <label class="checkline">
       <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
       sudo — user is not root

@@ -1990,6 +1990,75 @@ def test_qpkg_feeds():
     qf.reset_cache()
 
 
+def test_host_alerts():
+    print("per-host alert thresholds:")
+    import tempfile
+    from pathlib import Path
+
+    from updata.app import parse_host_form
+    from updata.hosts import Host, load_hosts
+    from updata.stats import StatsSampler, alert_thresholds
+    from updata.store import host_to_dict
+
+    host, errs = parse_host_form({
+        "name": "qnap", "host": "10.0.0.5", "type": "qnap",
+        "disk_pct": "95", "cpu_pct": "90", "cpu_minutes": "10",
+        "mem_pct": ""})
+    check("alerts parsed", host is not None and host.alerts == {
+        "disk_pct": 95.0, "cpu_pct": 90.0, "cpu_minutes": 10.0},
+        str(getattr(host, "alerts", None)) + " / " + str(errs))
+    check("blank alert omitted",
+          "mem_pct" not in (host.alerts if host else {}))
+
+    _, errs2 = parse_host_form({"name": "x", "disk_pct": "abc"})
+    check("alert non-numeric rejected", "disk_pct" in errs2, str(errs2))
+    _, errs3 = parse_host_form({"name": "x", "cpu_pct": "150"})
+    check("alert range rejected", "cpu_pct" in errs3, str(errs3))
+
+    d = host_to_dict(host)
+    check("alerts serialized",
+          d.get("alerts") == {"disk_pct": 95.0, "cpu_pct": 90.0,
+                              "cpu_minutes": 10.0}, str(d.get("alerts")))
+
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "hosts.yaml"
+        p.write_text(
+            "hosts:\n"
+            "  - name: qnap\n"
+            "    host: 10.0.0.5\n"
+            "    type: qnap\n"
+            "    alerts:\n"
+            "      disk_pct: 95\n"
+            "      cpu_pct: 90\n")
+        loaded = load_hosts(str(p))
+        check("alerts loaded from yaml",
+              bool(loaded) and loaded[0].alerts == {"disk_pct": 95,
+                                                    "cpu_pct": 90},
+              str(getattr(loaded[0], "alerts", None) if loaded else None))
+
+    g = {"disk_pct": 90, "cpu_pct": 85, "cpu_minutes": 5, "mem_pct": 90}
+    merged = alert_thresholds(host, g)
+    check("merge: override wins",
+          merged["disk_pct"] == 95.0 and merged["cpu_pct"] == 90.0,
+          str(merged))
+    check("merge: fallthrough",
+          merged["mem_pct"] == 90 and merged["cpu_minutes"] == 10.0,
+          str(merged))
+    plain = Host(name="x", host="1.2.3.4")
+    check("merge: no overrides", alert_thresholds(plain, g) == g)
+
+    # the override actually changes a violation
+    s = StatsSampler(lambda h: None, interval=60)
+    snap = {"disks": [{"mount": "/", "used_pct": 92.0, "size_h": "10G"}],
+            "mem_used_pct": 50.0}
+    v_global = s.violations("qnap", snap, g)
+    v_host = s.violations("qnap", snap, alert_thresholds(host, g))
+    check("violation: global fires",
+          any(x.startswith("disk") for x in v_global), str(v_global))
+    check("violation: override suppresses",
+          not any(x.startswith("disk") for x in v_host), str(v_host))
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -2009,6 +2078,7 @@ test_hosts()
 test_selfreboot()
 test_ha()
 test_qpkg_feeds()
+test_host_alerts()
 
 print()
 if failures:

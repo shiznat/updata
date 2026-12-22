@@ -146,6 +146,20 @@ def idle_interval(cfg: dict) -> float:
     return iv
 
 
+def alert_thresholds(host, global_sa: dict) -> dict:
+    """Global system-alert thresholds with this host's overrides applied.
+
+    A host's optional `alerts` (disk_pct / cpu_pct / cpu_minutes / mem_pct)
+    win over the global set; anything blank or absent falls through to the
+    global value. The sampler applies it before violations().
+    """
+    sa = dict(global_sa)
+    for k, v in (getattr(host, "alerts", None) or {}).items():
+        if v is not None:
+            sa[k] = v
+    return sa
+
+
 class StatsSampler:
     """Samples hosts on an interval; keeps CPU history for sustained checks."""
 

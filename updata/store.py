@@ -48,6 +48,8 @@ def host_to_dict(h: Host) -> dict:
         d["firmware_image"] = h.firmware_image
     if h.token:
         d["token"] = h.token
+    if h.alerts:
+        d["alerts"] = h.alerts
     return d
 
 

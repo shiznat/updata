@@ -31,7 +31,7 @@ from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
 from .sessions import SessionManager
 from .settings import SettingsManager
-from .stats import StatsSampler, idle_interval
+from .stats import StatsSampler, alert_thresholds, idle_interval
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -119,6 +119,24 @@ def parse_host_form(f, existing: Host | None = None):
         if tok is None:
             tok = existing.token
 
+    # Per-host system-alert overrides (blank = inherit the global set)
+    alerts: dict = {}
+    alert_range = {"disk_pct": (1, 100), "cpu_pct": (1, 100),
+                   "cpu_minutes": (1, 1440), "mem_pct": (1, 100)}
+    for key, (lo, hi) in alert_range.items():
+        raw = (f.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            v = float(raw)
+        except ValueError:
+            errors[key] = "must be a number"
+            continue
+        if not lo <= v <= hi:
+            errors[key] = "must be %g-%g" % (lo, hi)
+            continue
+        alerts[key] = v
+
     host = Host(
         name=name,
         host=addr,
@@ -132,6 +150,7 @@ def parse_host_form(f, existing: Host | None = None):
         type=htype,
         firmware_image=(f.get("firmware_image") or "").strip() or None,
         token=tok,
+        alerts=alerts,
     )
     return (None if errors else host), errors
 
@@ -858,7 +877,8 @@ def create_app() -> Flask:
                         pass
                 viols = sampler.violations(
                     h.name, snap,
-                    notify.config().get("system_alerts", {}))
+                    alert_thresholds(
+                        h, notify.config().get("system_alerts", {})))
                 notify.notify_system(h.name, viols)
             except Exception:  # noqa: BLE001
                 pass
