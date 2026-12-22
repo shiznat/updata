@@ -46,6 +46,8 @@ def host_to_dict(h: Host) -> dict:
         d["type"] = h.type
     if h.firmware_image:
         d["firmware_image"] = h.firmware_image
+    if h.token:
+        d["token"] = h.token
     return d
 
 

@@ -19,6 +19,9 @@ Lists every upgradable item per host, lets you tick individual ones or hit
     latest release from QNAP's live-update XML (the same source the QTS web
     UI uses), Container Station containers listed, firmware flash via the
     official SSH procedure (`/etc/init.d/update.sh`)
+  - `ha` — Home Assistant: running version from the HA REST API (Bearer
+    long-lived token), compared against the latest stable GitHub release;
+    a new release fires the **ha** notification category
 - Live job logs (background thread per job, polled every 2s)
 - **Reboot control** — reboot-required detection on every check (with the
   kernel packages that triggered it), amber badges on the dashboard, a
@@ -52,7 +55,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
   grants nothing), single active session per login, revocation on logout
   and password change; old password required for any password change
 - **Discord notifications** — high-priority findings (security/kernel/
-  reboot/firmware/qpkg, each toggleable) pushed to a webhook with per-host
+  reboot/firmware/qpkg/ha, each toggleable) pushed to a webhook with per-host
   fingerprint dedupe; findings are logged on every check regardless
 - **Settings hub** — username, password and server port from `/settings`;
   no config-file digging for the UI's own knobs
@@ -299,6 +302,28 @@ reboot-required flag is gone), and history carries the verdict.
 Detection is by **boot id, not address**: the job compares the SSH-read
 boot id against the local one — equal means the same machine, however
 the host is addressed (127.0.0.1, LAN IP, or hostname).
+
+## Home Assistant
+
+updata can watch a Home Assistant instance and notify you when a new HA
+Core release is out — replacing a separate update-briefing schedule.
+
+Add it as a host with `type: ha`:
+
+- **Address** — the HA instance (e.g. `10.0.0.50`). **Port** left at 22
+  means the HA API port 8123; set it explicitly to override.
+- **Access token** — a Home Assistant *long-lived access token*
+  (Profile → Security → Long-lived access tokens). The HA API is
+  Bearer-authenticated, so the check needs one.
+
+The check reads the running version from the HA API and compares it
+against the latest stable GitHub release (cached 6h, to stay inside
+GitHub's unauthenticated rate limit). A newer release shows up as an
+update item and fires the **ha** Discord notification category (on by
+default, deduped per host like the rest).
+
+Applying the update stays in Home Assistant (Settings, or the container
+image) — updata detects and notifies; it doesn't restart HA for you.
 
 ## Layout
 

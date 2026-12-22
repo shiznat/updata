@@ -72,4 +72,8 @@ def get_backend(host) -> Backend:
         from .qnap import QnapBackend
 
         return QnapBackend(host)
+    if t == "ha":
+        from .ha import HaBackend
+
+        return HaBackend(host)
     raise ValueError(f"unknown host type: {t!r} (host {host.name})")

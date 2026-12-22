@@ -1548,6 +1548,101 @@ def test_selfreboot():
         Path(db.name).unlink(missing_ok=True)
 
 
+def test_ha():
+    print("home assistant backend:")
+    import json
+
+    import updata.backends.ha as ha_mod
+    from updata.app import parse_host_form
+    from updata.hosts import Host
+    from updata.notify import NotifyManager
+
+    check("vkey orders", ha_mod._vkey("2026.12.4") > ha_mod._vkey("2026.12.3"))
+    check("vkey equal", ha_mod._vkey("2026.12.3") == ha_mod._vkey("2026.12.3"))
+    check("vkey major", ha_mod._vkey("2027.1.0") > ha_mod._vkey("2026.12.9"))
+
+    h22 = Host(name="x", host="1.2.3.4", type="ha")
+    check("port default 8123", ha_mod.ha_port(h22) == 8123)
+    hset = Host(name="x", host="1.2.3.4", type="ha", port=9582)
+    check("port explicit", ha_mod.ha_port(hset) == 9582)
+
+    tkn = "tok-123"
+    host, errs = parse_host_form({
+        "name": "ha-box", "host": "10.0.0.50", "type": "ha", "token": tkn})
+    check("parse ha type", host is not None and host.type == "ha", str(errs))
+    check("parse ha token", host is not None and host.token == tkn,
+          str(getattr(host, "token", None)))
+    _, errs2 = parse_host_form({"name": "x", "type": "bogus"})
+    check("bogus type rejected", "type" in errs2, str(errs2))
+
+    ha_mod._latest_cache.update(ts=0.0, version=None)
+    orig_get = ha_mod._http_get
+
+    def fake_get(url, token=None, timeout=12):
+        if "releases/latest" in url:
+            return json.dumps({"tag_name": "2026.12.4"})
+        if "/api/config" in url:
+            return json.dumps({"version": {"version": "2026.12.3"}})
+        return json.dumps({"message": "API running.",
+                           "manifest": {"version": "2026.12.3"}})
+
+    class J:
+        def __init__(self):
+            self.lines = []
+
+        def line(self, t):
+            self.lines.append(t)
+
+    from updata.backends.ha import HaBackend
+
+    ha_mod._http_get = fake_get
+    try:
+        check("current version", ha_mod.ha_current_version(h22) == "2026.12.3")
+        check("latest version", ha_mod.latest_ha_version() == "2026.12.4")
+
+        job = J()
+        res = HaBackend(h22).check(job)
+        check("check no error", res.error is None, str(res.error))
+        check("one update item", len(res.items) == 1, str(len(res.items)))
+        if res.items:
+            it = res.items[0]
+            check("item kind ha", it.kind == "ha", it.kind)
+            check("item versions",
+                  it.old_version == "2026.12.3"
+                  and it.new_version == "2026.12.4",
+                  f"{it.old_version}->{it.new_version}")
+        check("info has version", res.info.get("HA version") == "2026.12.3")
+        check("info has latest", res.info.get("Latest") == "2026.12.4")
+
+        findings = NotifyManager.classify(res, {"ha": True})
+        check("classify ha",
+              findings.get("ha")
+              == ["Home Assistant Core 2026.12.3 → 2026.12.4"],
+              str(findings))
+
+        def fake_same(url, token=None, timeout=12):
+            if "releases/latest" in url:
+                return json.dumps({"tag_name": "2026.12.3"})
+            return json.dumps({"manifest": {"version": "2026.12.3"}})
+
+        ha_mod._http_get = fake_same
+        ha_mod._latest_cache.update(ts=0.0, version=None)
+        res2 = HaBackend(h22).check(J())
+        check("up to date -> no items", len(res2.items) == 0,
+              str(len(res2.items)))
+
+        def fake_down(url, token=None, timeout=12):
+            raise OSError("connection refused")
+
+        ha_mod._http_get = fake_down
+        ha_mod._latest_cache.update(ts=0.0, version=None)
+        res3 = HaBackend(h22).check(J())
+        check("unreachable -> error", res3.error is not None, str(res3.error))
+    finally:
+        ha_mod._http_get = orig_get
+        ha_mod._latest_cache.update(ts=0.0, version=None)
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -1564,6 +1659,7 @@ test_mfa()
 test_app()
 test_hosts()
 test_selfreboot()
+test_ha()
 
 print()
 if failures:

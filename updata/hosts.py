@@ -20,8 +20,9 @@ class Host:
     sudo: bool = False
     sudo_password: str | None = None
     labels: list[str] = field(default_factory=list)
-    type: str = "apt"  # apt | qnap
+    type: str = "apt"  # apt | qnap | ha
     firmware_image: str | None = None  # qnap only: path to .img on the NAS
+    token: str | None = None  # ha only: long-lived access token
 
     @property
     def address(self) -> str:
@@ -73,6 +74,7 @@ def load_hosts(path: str | None = None) -> list[Host]:
                 labels=h.get("labels", []),
                 type=h.get("type", "apt"),
                 firmware_image=h.get("firmware_image"),
+                token=h.get("token"),
             )
         )
     if not hosts:

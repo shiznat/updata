@@ -88,8 +88,8 @@ def parse_host_form(f, existing: Host | None = None):
         port = 22
 
     htype = (f.get("type") or "apt").strip().lower()
-    if htype not in ("apt", "qnap"):
-        errors["type"] = "must be 'apt' or 'qnap'"
+    if htype not in ("apt", "qnap", "ha"):
+        errors["type"] = "must be 'apt', 'qnap' or 'ha'"
         htype = "apt"
 
     user = (f.get("user") or "root").strip() or "root"
@@ -98,11 +98,14 @@ def parse_host_form(f, existing: Host | None = None):
 
     pw = f.get("password") or None
     spw = f.get("sudo_password") or None
+    tok = (f.get("token") or "").strip() or None
     if existing is not None:
         if pw is None:
             pw = existing.password
         if spw is None:
             spw = existing.sudo_password
+        if tok is None:
+            tok = existing.token
 
     host = Host(
         name=name,
@@ -116,6 +119,7 @@ def parse_host_form(f, existing: Host | None = None):
         labels=labels,
         type=htype,
         firmware_image=(f.get("firmware_image") or "").strip() or None,
+        token=tok,
     )
     return (None if errors else host), errors
 
@@ -801,6 +805,8 @@ def create_app() -> Flask:
         """Sample every host on the sampler interval; alert on violations."""
         while True:
             for h in store.all():
+                if getattr(h, "type", "apt") == "ha":
+                    continue  # API-monitored — no SSH stats/containers
                 try:
                     snap = sampler.sample(h)
                     if snap is None:

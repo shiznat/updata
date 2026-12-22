@@ -22,7 +22,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-CATEGORIES = ("security", "kernel", "reboot", "firmware", "qpkg")
+CATEGORIES = ("security", "kernel", "reboot", "firmware", "qpkg", "ha")
 
 KERNEL_RE = re.compile(
     r"^(linux-image|linux-headers|linux-modules|linux-generic|pve-kernel|kernel)"
@@ -119,6 +119,12 @@ class NotifyManager:
             if qk:
                 findings["qpkg"] = [
                     f"{i.name} {i.old_version} → {i.new_version}" for i in qk
+                ]
+        if cats.get("ha"):
+            ha = [i for i in result.items if i.kind == "ha" and i.updatable]
+            if ha:
+                findings["ha"] = [
+                    f"{i.name} {i.old_version} → {i.new_version}" for i in ha
                 ]
         return findings
 
