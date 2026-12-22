@@ -33,7 +33,11 @@ def create_app() -> Flask:
     def refresh_listing(job, host: Host) -> None:
         """Fetch the upgradable list and store it in state."""
         h = ssh.SSHHost(host)
-        rc, out, err = h.run(apt.LIST_CMD)
+        try:
+            rc, out, err = h.run(apt.LIST_CMD)
+        except Exception as exc:  # noqa: BLE001
+            states[host.name].error = f"{type(exc).__name__}: {exc}"
+            raise
         pkgs = apt.parse_upgradable(out)
         st = states[host.name]
         st.packages = pkgs
