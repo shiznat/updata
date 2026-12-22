@@ -1765,15 +1765,7 @@ def test_ha():
     check("bogus type rejected", "type" in errs2, str(errs2))
 
     ha_mod._latest_cache.update(ts=0.0, version=None)
-    orig_get = ha_mod._http_get
-
-    def fake_get(url, token=None, timeout=12):
-        if "releases/latest" in url:
-            return json.dumps({"tag_name": "2026.12.4"})
-        if "/api/config" in url:
-            return json.dumps({"version": {"version": "2026.12.3"}})
-        return json.dumps({"message": "API running.",
-                           "manifest": {"version": "2026.12.3"}})
+    orig_get, orig_post = ha_mod._http_get, ha_mod._http_post
 
     class J:
         def __init__(self):
@@ -1784,51 +1776,161 @@ def test_ha():
 
     from updata.backends.ha import HaBackend
 
-    ha_mod._http_get = fake_get
+    posted: list = []
+
+    # GitHub fallback path (no supervisor on the install)
+    def fake_gh(url, token=None, timeout=12):
+        if "/api/hassio/" in url:
+            raise OSError("404")
+        if "releases/latest" in url:
+            return json.dumps({"tag_name": "2026.12.4"})
+        if "/api/config" in url:
+            return json.dumps({"version": {"version": "2026.12.3"}})
+        return json.dumps({"manifest": {"version": "2026.12.3"}})
+
+    # Supervisor mode: core + add-on updates pending
+    def fake_sup(url, token=None, timeout=12):
+        if "/api/hassio/core/info" in url:
+            return json.dumps({"data": {"version": "2026.12.3",
+                                        "version_latest": "2026.12.4",
+                                        "update_available": True}})
+        if "/api/hassio/os/info" in url:
+            return json.dumps({"data": {"version": "16.3",
+                                        "version_latest": "16.3",
+                                        "update_available": False}})
+        if "/api/hassio/supervisor/info" in url:
+            return json.dumps({"data": {"version": "2026.12.0",
+                                        "version_latest": "2026.12.0",
+                                        "update_available": False,
+                                        "channel": "stable"}})
+        if "/api/hassio/store" in url:
+            return json.dumps({"addons": [
+                {"name": "File editor", "slug": "core_configurator",
+                 "version": "5.2.3", "installed": "5.2.2"},
+                {"name": "Not installed", "slug": "nope",
+                 "version": "1.0", "installed": False}]})
+        if "releases/latest" in url:
+            return json.dumps({"tag_name": "2026.12.4"})
+        return json.dumps({"manifest": {"version": "2026.12.3"}})
+
+    def fake_uptodate(url, token=None, timeout=12):
+        if "/api/hassio/core/info" in url:
+            return json.dumps({"data": {"version": "2026.12.3",
+                                        "version_latest": "2026.12.3",
+                                        "update_available": False}})
+        if "/api/hassio/os/info" in url or "/api/hassio/supervisor/info" in url:
+            return json.dumps({"data": {"version": "1.0",
+                                        "version_latest": "1.0",
+                                        "update_available": False}})
+        if "/api/hassio/store" in url:
+            return json.dumps({"addons": []})
+        return json.dumps({"manifest": {"version": "2026.12.3"}})
+
+    def fake_down(url, token=None, timeout=12):
+        raise OSError("connection refused")
+
+    def fake_avail(url, token=None, timeout=12):
+        if "/available_updates" in url:
+            return json.dumps({"available_updates": [
+                {"update_type": "core", "version_latest": "2026.12.4",
+                 "panel_path": "/update-available/core"},
+                {"update_type": "addon", "name": "File editor",
+                 "version_latest": "5.2.3",
+                 "panel_path": "/update-available/core_configurator"}]})
+        return json.dumps({})
+
+    def fake_avail_down(url, token=None, timeout=12):
+        raise OSError("404")
+
+    def fake_post(url, token=None, timeout=12):
+        posted.append(url)
+        return json.dumps({"result": "update_requested"})
+
     try:
+        # helper functions still work (GitHub path)
+        ha_mod._http_get = fake_gh
         check("current version", ha_mod.ha_current_version(h22) == "2026.12.3")
         check("latest version", ha_mod.latest_ha_version() == "2026.12.4")
 
-        job = J()
-        res = HaBackend(h22).check(job)
-        check("check no error", res.error is None, str(res.error))
-        check("one update item", len(res.items) == 1, str(len(res.items)))
-        if res.items:
-            it = res.items[0]
-            check("item kind ha", it.kind == "ha", it.kind)
-            check("item versions",
-                  it.old_version == "2026.12.3"
-                  and it.new_version == "2026.12.4",
-                  f"{it.old_version}->{it.new_version}")
-        check("info has version", res.info.get("HA version") == "2026.12.3")
-        check("info has latest", res.info.get("Latest") == "2026.12.4")
+        # supervisor mode
+        ha_mod._http_get = fake_sup
+        res = HaBackend(h22).check(J())
+        check("sup: no error", res.error is None, str(res.error))
+        check("sup: core item",
+              any(i.name == "Home Assistant Core"
+                  and i.old_version == "2026.12.3"
+                  and i.new_version == "2026.12.4" for i in res.items),
+              str([i.name for i in res.items]))
+        check("sup: addon item",
+              any(i.name == "File editor" and i.old_version == "5.2.2"
+                  and i.new_version == "5.2.3" for i in res.items),
+              str([i.name for i in res.items]))
+        check("sup: two items", len(res.items) == 2, str(len(res.items)))
+        check("sup: kinds ha", all(i.kind == "ha" for i in res.items))
+        check("sup: info core", res.info.get("Home Assistant Core") == "2026.12.3")
+        check("sup: info os", res.info.get("Home Assistant OS") == "16.3")
+        check("sup: addon count", res.info.get("Add-ons") == "1",
+              str(res.info.get("Add-ons")))
+        check("sup: channel", res.info.get("Channel") == "stable")
 
         findings = NotifyManager.classify(res, {"ha": True})
-        check("classify ha",
-              findings.get("ha")
-              == ["Home Assistant Core 2026.12.3 → 2026.12.4"],
+        check("sup: classify ha",
+              findings.get("ha") == ["Home Assistant Core 2026.12.3 → 2026.12.4",
+                                     "File editor 5.2.2 → 5.2.3"],
               str(findings))
 
-        def fake_same(url, token=None, timeout=12):
-            if "releases/latest" in url:
-                return json.dumps({"tag_name": "2026.12.3"})
-            return json.dumps({"manifest": {"version": "2026.12.3"}})
-
-        ha_mod._http_get = fake_same
+        # supervisor unreachable -> GitHub fallback
+        ha_mod._http_get = fake_gh
         ha_mod._latest_cache.update(ts=0.0, version=None)
         res2 = HaBackend(h22).check(J())
-        check("up to date -> no items", len(res2.items) == 0,
+        check("fallback: core item",
+              len(res2.items) == 1
+              and res2.items[0].name == "Home Assistant Core",
               str(len(res2.items)))
+        check("fallback: info",
+              res2.info.get("HA version") == "2026.12.3"
+              and res2.info.get("Latest") == "2026.12.4")
 
-        def fake_down(url, token=None, timeout=12):
-            raise OSError("connection refused")
+        # up to date (supervisor, nothing pending)
+        ha_mod._http_get = fake_uptodate
+        res3 = HaBackend(h22).check(J())
+        check("sup: up to date -> no items", len(res3.items) == 0,
+              str(len(res3.items)))
 
+        # totally unreachable -> error
         ha_mod._http_get = fake_down
         ha_mod._latest_cache.update(ts=0.0, version=None)
-        res3 = HaBackend(h22).check(J())
-        check("unreachable -> error", res3.error is not None, str(res3.error))
+        res4 = HaBackend(h22).check(J())
+        check("unreachable -> error", res4.error is not None, str(res4.error))
+
+        # upgrade: POST the matched update actions
+        ha_mod._http_get = fake_avail
+        ha_mod._http_post = fake_post
+        jb = J()
+        HaBackend(h22).upgrade(jb, ["Home Assistant Core", "File editor"])
+        check("upgrade: core posted", any("/core/update" in u for u in posted),
+              str(posted))
+        check("upgrade: addon posted",
+              any("/store/addons/core_configurator/update" in u for u in posted),
+              str(posted))
+        check("upgrade: rc 0", jb.rc == 0, str(jb.rc))
+
+        # upgrade: nothing selected/matching
+        posted.clear()
+        jb2 = J()
+        HaBackend(h22).upgrade(jb2, ["Nothing"])
+        check("upgrade: no match", len(posted) == 0
+              and any("no matching" in l for l in jb2.lines), str(jb2.lines))
+
+        # upgrade: supervisor unreachable -> apply-in-HA message
+        ha_mod._http_get = fake_avail_down
+        jb3 = J()
+        HaBackend(h22).upgrade(jb3, ["Home Assistant Core"])
+        check("upgrade: no supervisor", jb3.rc == 0
+              and any("apply" in l for l in jb3.lines), str(jb3.lines))
     finally:
         ha_mod._http_get = orig_get
+        ha_mod._http_post = orig_post
         ha_mod._latest_cache.update(ts=0.0, version=None)
 
 

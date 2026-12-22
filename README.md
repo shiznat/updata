@@ -19,9 +19,10 @@ Lists every upgradable item per host, lets you tick individual ones or hit
     latest release from QNAP's live-update XML (the same source the QTS web
     UI uses), Container Station containers listed, firmware flash via the
     official SSH procedure (`/etc/init.d/update.sh`)
-  - `ha` — Home Assistant: running version from the HA REST API (Bearer
-    long-lived token), compared against the latest stable GitHub release;
-    a new release fires the **ha** notification category
+  - `ha` — Home Assistant: the whole stack over the HA REST API (Bearer
+    long-lived token, no SSH) — HA Core, HAOS, Supervisor and add-ons via
+    the Supervisor API, with a GitHub latest-release fallback for Core-only
+    installs; anything pending fires the **ha** notification category
 - Live job logs (background thread per job, polled every 2s)
 - **Reboot control** — reboot-required detection on every check (with the
   kernel packages that triggered it), amber badges on the dashboard, a
@@ -333,8 +334,10 @@ the host is addressed (127.0.0.1, LAN IP, or hostname).
 
 ## Home Assistant
 
-updata can watch a Home Assistant instance and notify you when a new HA
-Core release is out — replacing a separate update-briefing schedule.
+updata can watch a Home Assistant OS instance and check/update the whole
+stack — HA Core, the host OS, the Supervisor and add-ons — over the HA REST
+API. No SSH to the HAOS install: the HA API proxies the Supervisor at
+`/api/hassio/*` behind the same Bearer long-lived token.
 
 Add it as a host with `type: ha`:
 
@@ -344,14 +347,22 @@ Add it as a host with `type: ha`:
   (Profile → Security → Long-lived access tokens). The HA API is
   Bearer-authenticated, so the check needs one.
 
-The check reads the running version from the HA API and compares it
-against the latest stable GitHub release (cached 6h, to stay inside
-GitHub's unauthenticated rate limit). A newer release shows up as an
-update item and fires the **ha** Discord notification category (on by
-default, deduped per host like the rest).
+On a **HAOS / Supervised** install the check queries the Supervisor API
+(`/core/info`, `/os/info`, `/supervisor/info` and `/store`) and reports
+every pending update — Core, HAOS, Supervisor and each add-on — with its
+versions. *Update selected* applies them through the Supervisor
+(`POST /core/update`, `/os/update`, `/supervisor/update`,
+`/store/addons/<slug>/update`); the Supervisor applies them asynchronously,
+so a re-check right after may still list them. Anything pending fires the
+**ha** Discord notification category (on by default, deduped per host).
 
-Applying the update stays in Home Assistant (Settings, or the container
-image) — updata detects and notifies; it doesn't restart HA for you.
+If no Supervisor is reachable (e.g. a Core/container install), updata falls
+back to comparing the running version against the latest stable GitHub
+release (cached 6h, to stay inside GitHub's unauthenticated rate limit) —
+detection only; applying stays in Home Assistant.
+
+**Not covered yet:** HACS (the marketplace) and custom integrations update
+through HACS itself, not the Supervisor — a separate source, on the roadmap.
 
 ## Layout
 
@@ -386,7 +397,7 @@ updata/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
-      ha.py             # Home Assistant version-check backend (REST API)
+      ha.py             # Home Assistant backend (supervisor API + GitHub fallback)
     templates/          # dashboard, host, job, hosts, host form/edit,
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
@@ -438,7 +449,10 @@ cd deploy && docker compose up -d  # build + start on :8099
 - [x] Session hardening (server-side registry, single session, revocation)
 - [x] Self-hosting — updata as its own endpoint (boot-id self-reboot
       verification)
-- [x] Home Assistant update detection (`type: ha` — check + notify)
+- [x] Home Assistant stack updates (`type: ha` — Core/HAOS/Supervisor/add-ons
+      via the supervisor API: check + apply + notify)
+- [ ] HACS (marketplace) + custom-integration updates (separate from the
+      supervisor — not yet wired)
 - [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
 
 ## Notes
