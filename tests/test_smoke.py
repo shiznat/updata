@@ -1180,7 +1180,8 @@ def test_app():
     check("dashboard 200", r.status_code == 200)
     body = r.get_data(as_text=True)
     check("dashboard lists hosts", all(h in body for h in ("fake", "slow", "qnap1")))
-    check("dashboard stats line", "CPU 21.2%" in body, body[:200])
+    check("dashboard meters", 'meter-label">CPU' in body and "21.2%" in body, body[:200])
+    check("dashboard meter tiers", "meter-fill ok" in body and "meter-fill hot" in body, body[:200])
 
     # ssh keys page + generation + ssh-test
     r = client.get("/keys")
@@ -1240,6 +1241,7 @@ def test_app():
     check("reboot pkgs listed", "linux-image-generic" in body)
     check("host system section", "System" in body and "CPU" in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
+    check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
 
     # dashboard reboot badge
     r = client.get("/")

@@ -147,6 +147,20 @@
   <pre id="joblog" class="joblog"></pre>
 </div>
 
+<div class="shell-overlay" id="shelloverlay" hidden>
+  <div class="shell-modal">
+    <div class="shell-head">
+      <span class="shell-title mono" id="shelltitle">❯ shell</span>
+      <span class="pill" id="shellstatus"></span>
+      <span class="spacer"></span>
+      <span class="dim small mono" id="shellid"></span>
+      <button class="btn btn-sm" id="shellclose" title="minimize — the job keeps running">✕</button>
+    </div>
+    <pre class="shell-body" id="shelllog"></pre>
+    <div class="shell-foot dim small">live output — closing this keeps the job running</div>
+  </div>
+</div>
+
 <script>
 const HOST = "{{ host.name }}";
 const $ = (s) => document.querySelector(s);
@@ -202,12 +216,36 @@ function renderJob(job) {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+// -- live shell (upgrade modal) ---------------------------------------------
+function openShell() { $('#shelloverlay').hidden = false; }
+function closeShell() { $('#shelloverlay').hidden = true; }
+$('#shellclose').addEventListener('click', closeShell);
+$('#shelloverlay').addEventListener('click', (e) => {
+  if (e.target === $('#shelloverlay')) closeShell();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#shelloverlay').hidden) closeShell();
+});
+function renderShell(job) {
+  $('#shelltitle').textContent = `❯ ${job.kind} · ${job.host}` +
+    (job.kind === 'upgrade' ? (job.packages.length ? ` (${job.packages.length} items)` : ' (all)') : '');
+  const st = $('#shellstatus');
+  st.textContent = job.status;
+  st.className = 'pill ' + (job.status === 'running' ? 'pill-run' : job.status === 'done' ? 'pill-ok' : 'pill-err');
+  $('#shellid').textContent = job.id;
+  const log = $('#shelllog');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  log.textContent = $('#joblog').textContent;
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
 async function pollActive() {
   const r = await fetch(`/api/host/${HOST}/active`);
   const {job} = await r.json();
   if (job) {
     wasRunning = true;
     renderJob(job);
+    if (!$('#shelloverlay').hidden) renderShell(job);
   } else if (wasRunning) {
     clearInterval(pollTimer); pollTimer = null;
     location.reload();
@@ -227,11 +265,11 @@ $('#btn-update-sel').addEventListener('click', async () => {
   const pkgs = checks().filter(c => c.checked).map(c => c.value);
   if (!pkgs.length) return;
   if (!confirm(`Upgrade ${pkgs.length} item(s) on ${HOST}?`)) return;
-  await post(`/h/${HOST}/upgrade`, {packages: pkgs}); startPoll();
+  await post(`/h/${HOST}/upgrade`, {packages: pkgs}); openShell(); startPoll();
 });
 $('#btn-update-all').addEventListener('click', async () => {
   if (!confirm(`Update ALL pending items on ${HOST}?`)) return;
-  await post(`/h/${HOST}/upgrade`, {all: true}); startPoll();
+  await post(`/h/${HOST}/upgrade`, {all: true}); openShell(); startPoll();
 });
 
 // -- reboot ----------------------------------------------------------------------
@@ -244,7 +282,9 @@ const brb = document.getElementById('btn-reboot-banner');
 if (brb) brb.addEventListener('click', doReboot);
 
 // resume polling if a job was already running when the page loaded
-{% if active %}startPoll();{% endif %}
+{% if active %}startPoll();
+{% if active.kind == 'upgrade' %}openShell();{% endif %}
+{% endif %}
 
 </script>
 {% endblock %}

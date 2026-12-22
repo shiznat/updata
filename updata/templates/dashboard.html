@@ -34,11 +34,27 @@
       {% endif %}
     </div>
     {% if st.system %}
-    <div class="statline">
-      {% if st.system.cpu_pct is not none %}<span class="stat" title="cpu">CPU {{ st.system.cpu_pct }}%</span>{% endif %}
-      {% if st.system.mem_used_pct is not none %}<span class="stat" title="memory">MEM {{ st.system.mem_used_pct }}%</span>{% endif %}
-      {% set worst = st.system.disks | sort(attribute='used_pct') | last %}
-      {% if worst %}<span class="stat" title="{{ worst.mount }}">DISK {{ worst.used_pct }}%</span>{% endif %}
+    {% set sy = st.system %}
+    {% set th = thresholds[host.name] %}
+    {% set worst = sy.disks | sort(attribute='used_pct') | last %}
+    {% set meters = [
+         ("CPU", sy.cpu_pct, th.cpu, "cpu utilisation"),
+         ("MEM", sy.mem_used_pct, th.mem, "memory used"),
+       ] %}
+    {% if worst %}{% set meters = meters + [("DISK", worst.used_pct, th.disk, worst.mount ~ " · " ~ worst.size_h)] %}{% endif %}
+    <div class="meters">
+      {% for label, val, limit, tip in meters %}
+      {% set tier = "hot" if val is not none and val >= limit
+                   else ("warn" if val is not none and val >= ([40, limit - 20] | max)
+                   else ("ok" if val is not none else "")) %}
+      <div class="meter" title="{{ tip }}">
+        <span class="meter-label">{{ label }}</span>
+        <span class="meter-bar">
+          {% if val is not none %}<span class="meter-fill {{ tier }}" style="width:{{ [val, 100] | min }}%"></span>{% endif %}
+        </span>
+        <span class="meter-pct{% if tier %} {{ tier }}{% endif %}">{% if val is not none %}{{ val }}%{% else %}—{% endif %}</span>
+      </div>
+      {% endfor %}
     </div>
     {% endif %}
     <div class="dim small">checked {{ st.checked_at | reltime }}</div>

@@ -357,11 +357,23 @@ def create_app() -> Flask:
     @app.route("/")
     def dashboard():
         active = {name: mgr.active_for_host(name) for name in store.hosts}
+        hosts = store.all()
+        # per-host effective alert thresholds drive the dashboard meter colours
+        sa = notify.config().get("system_alerts", {})
+        thresholds = {}
+        for h in hosts:
+            th = alert_thresholds(h, sa)
+            thresholds[h.name] = {
+                "cpu": th.get("cpu_pct") or 85,
+                "mem": th.get("mem_pct") or 90,
+                "disk": th.get("disk_pct") or 90,
+            }
         return render_template(
             "dashboard.html",
-            hosts=store.all(),
+            hosts=hosts,
             states=states,
             active=active,
+            thresholds=thresholds,
             now=time.time(),
         )
 

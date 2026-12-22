@@ -171,8 +171,44 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .joblog.tall { max-height: 70vh; border: 1px solid var(--border); border-radius: 10px; }
 
+/* -- live shell (upgrade modal) --------------------------------------------- */
+.shell-overlay {
+  position: fixed; inset: 0; z-index: 100; padding: 24px;
+  background: rgba(6, 8, 11, 0.72); backdrop-filter: blur(2px);
+  display: flex; align-items: center; justify-content: center;
+}
+.shell-modal {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  width: min(880px, 100%); max-height: 82vh; display: flex; flex-direction: column;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); overflow: hidden;
+}
+.shell-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel2);
+}
+.shell-title { font-size: 13px; font-weight: 600; }
+.shell-body {
+  margin: 0; padding: 14px 16px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  background: #0b0e12; color: #c9d1d9; overflow: auto; min-height: 240px; flex: 1;
+  white-space: pre-wrap; word-break: break-all;
+}
+.shell-foot { padding: 8px 14px; border-top: 1px solid var(--border); background: var(--panel2); }
+
 /* -- system stats ------------------------------------------------------------ */
 .statline { display: flex; gap: 12px; margin: 6px 0; flex-wrap: wrap; }
+/* dashboard compact meters (cpu / mem / disk) */
+.meters { display: flex; flex-direction: column; gap: 5px; margin: 6px 0 2px; }
+.meter { display: grid; grid-template-columns: 38px 1fr 46px; gap: 8px; align-items: center; }
+.meter-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.5px; color: var(--dim); text-transform: uppercase; }
+.meter-bar { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; height: 8px; overflow: hidden; }
+.meter-fill { display: block; height: 100%; border-radius: 3px; }
+.meter-fill.ok { background: var(--green); }
+.meter-fill.warn { background: var(--amber); }
+.meter-fill.hot { background: var(--red); }
+.meter-pct { font-family: var(--mono); font-size: 11px; text-align: right; color: var(--dim); }
+.meter-pct.ok { color: var(--green); }
+.meter-pct.warn { color: var(--amber); }
+.meter-pct.hot { color: var(--red); }
 .syspanel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; max-width: 760px; }
 .sysrow { display: grid; grid-template-columns: 120px 1fr 56px 110px; gap: 10px; align-items: center; margin: 7px 0; }
 .sylabel { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

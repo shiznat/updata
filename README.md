@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (460 checks), but it
+> progresses — the code is complete and smoke-tested (462 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -72,7 +72,10 @@ intervals and system-alert thresholds.*
     long-lived token, no SSH) — HA Core, HAOS, Supervisor and add-ons via
     the Supervisor API, with a GitHub latest-release fallback for Core-only
     installs; anything pending fires the **ha** notification category
-- Live job logs (background thread per job, polled every 2s)
+- Live job logs (background thread per job, polled every 2s) — plus a
+  **live shell**: a terminal-style overlay opens when an upgrade starts
+  (any backend) and streams the job output as it runs; closing it just
+  minimizes (the job keeps running)
 - **Reboot control** — reboot-required detection on every check (with the
   kernel packages that triggered it), amber badges on the dashboard, a
   per-host *Reboot now* button, and wait-for-recovery: the reboot job polls
@@ -117,8 +120,8 @@ intervals and system-alert thresholds.*
   no config-file digging for the UI's own knobs
 - **System info + threshold alerts** — configurable sampler (default 60s;
   CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages,
-  CPU/MEM/DISK stat lines on dashboard cards, and Discord alerts on
-  disk/mem/CPU-sustained thresholds
+  threshold-coloured CPU/MEM/DISK **meters** on dashboard cards, and
+  Discord alerts on disk/mem/CPU-sustained thresholds
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -436,7 +439,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (460 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (462 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
