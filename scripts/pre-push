@@ -1,0 +1,18 @@
+#!/bin/sh
+# pre-push — run the public-repo sensitive sweep before every push.
+#
+# Blocks the push when scripts/sweep.sh finds hits. Skip once with:
+#   git push --no-verify
+#
+# Enable per clone with:  git config core.hooksPath scripts
+set -u
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+if [ -f "$top/scripts/sweep.sh" ]; then
+  bash "$top/scripts/sweep.sh" || {
+    echo ""
+    echo "pre-push: sensitive-pattern hits found (see above)."
+    echo "  Fix them, or push once with: git push --no-verify"
+    exit 1
+  }
+fi
+exit 0

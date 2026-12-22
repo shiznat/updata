@@ -406,7 +406,10 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (360 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (442 checks)
+  scripts/
+    sweep.sh            # public-repo sensitive-pattern sweep
+    pre-push            # pre-push hook (runs the sweep; core.hooksPath)
 ```
 
 ## Docker (optional)
@@ -466,3 +469,9 @@ cd deploy && docker compose up -d  # build + start on :8099
   current series); if QNAP changes it, the check degrades to
   "latest: unknown" rather than failing.
 - Smoke tests: `.venv/bin/python tests/test_smoke.py` (no pytest needed).
+- **Public-repo sweep** — `scripts/sweep.sh` checks every commit's blobs +
+  messages against the sensitive-pattern list (real LAN IPs, handle, model,
+  webhook URL/id, PAT prefixes, key material, runner hostname, dev password,
+  bridge token) and exits 1 on hits. `scripts/pre-push` runs it on every
+  push — enable per clone with `git config core.hooksPath scripts`; skip
+  once with `git push --no-verify`.
