@@ -1292,7 +1292,9 @@ def test_app():
     check("host system section", "System" in body and "CPU" in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
-    check("shell open button", 'id="btn-shell"' in body)
+    check("shell button in the toolbar (always visible)",
+          'id="btn-shell"' in body
+          and body.index('id="btn-shell"') < body.index('id="jobpanel"'))
     check("css cache-bust", "style.css?v=" in body)
     check("host summary chips", "stat-chip" in body and "stat-chip sec" in body
           and "stat-chip reboot" in body, body[:200])
