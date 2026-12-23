@@ -240,6 +240,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .hosts-table td { display: inline; padding: 0; border-bottom: none; vertical-align: middle; }
   .hosts-table td:nth-child(2)::after, .hosts-table td:nth-child(3)::after { content: ""; display: block; }
   .hosts-table td[colspan] { display: block; }
+  /* the actions cell stacks too: a full-width block so Edit/Remove sit
+     off to the right (v0.67.5) — matches the desktop column's alignment */
+  .hosts-table td.actions-col { display: block; text-align: right; padding: 6px 0 0; }
   /* settings: the Account / Where-things-live grid stacks to one column —
      !important because the base 1fr 1fr rule sits later in the file */
   .fgrid.settings-grid { grid-template-columns: 1fr !important; }

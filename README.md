@@ -141,8 +141,9 @@ See **System info & threshold alerts**
 **Interface** — dark theme with an orange accent; the stacked-arrow logo is
 the favicon; an installable **PWA** (manifest + icons + service worker —
 HTTPS required for the install prompt, see *HTTPS via Caddy*); a
-mobile layout that stacks the tables into cards under 640px; host names and
-the wordmark render in the accent orange
+mobile layout that stacks the tables into cards under 640px — the hosts
+table's Edit/Remove actions drop to their own right-aligned row; host
+names and the wordmark render in the accent orange
 
 ## Run on a Raspberry Pi (primary path)
 
