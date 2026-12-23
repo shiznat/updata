@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (479 checks), but it
+> progresses — the code is complete and smoke-tested (480 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -307,8 +307,11 @@ High-priority findings go to a Discord webhook — noise-controlled:
   host is sampled over one SSH round-trip
   (POSIX `/proc` + `df -P` — works on PVE, Ubuntu and QNAP alike): CPU
   busy % (two `/proc/stat` samples 1s apart), load average, memory,
-  per-disk usage, uptime. Latest snapshot renders on the dashboard cards
-  and as bars in the host page's System section.
+  per-disk usage, uptime. Disk usage reads df's own Capacity column
+  (matching `df -h`) and **network mounts are ignored** — CIFS/SMB and
+  NFS shares report the share, not the disk behind them. Latest snapshot
+  renders on the dashboard cards and as bars in the host page's System
+  section.
 - **Headless alerts** — stats + threshold alerts run always: a full disk
   or a maxed CPU notifies Discord even when nobody is connected. Sampling
   is two-tier — fast while the UI is active, slower while idle — but the
@@ -450,7 +453,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (479 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (480 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

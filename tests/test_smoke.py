@@ -118,6 +118,9 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
 /dev/sda1 41287680 29000000 12287680 71% /
 tmpfs 2048000 1000 2047000 1% /run
 /dev/sda2 1024000 512000 512000 50% /var/lib/vz
+//10.0.0.50/config 102400000 47000000 55400000 46% /mnt/ha_config
+nas1:/volume1/storage 8124000000 81240000 8042760000 1% /mnt/storage
+efivarfs 256 108 144 43% /sys/firmware/efi/efivars
 
 123456.78 999999.00
 """
@@ -913,9 +916,12 @@ def test_stats():
     check("parse mem", snap["mem_used_pct"] == 50.0)
     check("parse disks", len(snap["disks"]) == 2, str(snap["disks"]))
     root = next(d for d in snap["disks"] if d["mount"] == "/")
-    check("root disk pct", root["used_pct"] == 70.2, str(root["used_pct"]))
-    check("tmpfs excluded",
-          all("tmpfs" not in d["device"] for d in snap["disks"]))
+    check("root disk pct", root["used_pct"] == 71.0, str(root["used_pct"]))
+    check("pseudo excluded",
+          all(d["device"] not in ("tmpfs", "efivarfs") for d in snap["disks"]))
+    check("network mounts excluded",
+          all(d["mount"] not in ("/mnt/ha_config", "/mnt/storage")
+              for d in snap["disks"]), str(snap["disks"]))
     check("parse uptime", snap["uptime_s"] == 123456.78)
     check("garbage -> None", parse_stats("hello") is None)
     check("cpu single sample", cpu_pct([[1, 1, 1, 1, 0, 0, 0, 0]]) is None)
@@ -970,7 +976,7 @@ def test_stats():
                                "cpu_minutes": 5, "mem_pct": 90}})
     sent2 = []
     nm.send = lambda url, embeds: (sent2.append(embeds), (True, "HTTP 204"))[1]
-    viols = ["disk / at 70.2% (40G)"]
+    viols = ["disk / at 71.0% (39G)"]
     line = nm.notify_system("statshost", viols)
     check("system alert sent", line is not None and "system alert" in line,
           str(line))
@@ -978,7 +984,7 @@ def test_stats():
           sent2[0][0]["title"] == "updata — statshost ⚠ system",
           sent2[0][0]["title"])
     check("system deduped", nm.notify_system("statshost", viols) is None)
-    viols2 = ["disk / at 70.2% (40G)", "memory at 91.0%"]
+    viols2 = ["disk / at 71.0% (39G)", "memory at 91.0%"]
     check("changed violations re-alert",
           nm.notify_system("statshost", viols2) is not None)
     check("recovery clears",
@@ -1435,7 +1441,7 @@ def test_app():
     check("identical set deduped", len(sent_embeds) == n1, str(len(sent_embeds)))
 
     # sampler exposed on the app + system alert embed (thread's first pass:
-    # fixture root disk is 70.2% >= the 70% test threshold)
+    # fixture root disk is 71% >= the 70% test threshold)
     sampler = app.extensions["sampler"]
     fake_host = next(h for h in load_hosts(tmp.name) if h.name == "fake")
     snap = sampler.sample(fake_host)

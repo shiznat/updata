@@ -24,9 +24,15 @@ STATS_CMD = (
 # df -P devices that are never worth alerting on (mount "/" is kept as a
 # safety net for hosts whose root is unusual)
 PSEUDO_DEVICE_RE = re.compile(
-    r"^(tmpfs|devtmpfs|devfs|overlay|shm|udev|cgroup.*|proc|sysfs|none|"
-    r"rootfs|iso.*|loop.*|sr[0-9].*|fd[0-9].*|ram[0-9]+|anon|.*fuse.*)$"
+    r"^(tmpfs|devtmpfs|devfs|efivarfs|overlay|shm|udev|cgroup.*|proc|"
+    r"sysfs|none|rootfs|iso.*|loop.*|sr[0-9].*|fd[0-9].*|ram[0-9]+|anon|"
+    r".*fuse.*)$"
 )
+
+# network filesystems — CIFS/SMB ("//server/share") and NFS
+# ("server:/export") report the share, not the disk behind it, so they
+# are never worth charting or alerting on
+NETWORK_DEVICE_RE = re.compile(r"^(//|[^/]+:/.+)")
 
 LOAD_RE = re.compile(r"^([\d.]+) ([\d.]+) ([\d.]+) \d+/\d+")
 UPTIME_RE = re.compile(r"^([\d.]+) [\d.]+$")
@@ -83,8 +89,9 @@ def parse_stats(out: str) -> dict | None:
         if in_df:
             parts = s.split(None, 5)
             if len(parts) == 6:
-                dev, blocks, used, avail, _cap, mount = parts
-                if PSEUDO_DEVICE_RE.match(dev) and mount != "/":
+                dev, blocks, used, avail, cap, mount = parts
+                if mount != "/" and (PSEUDO_DEVICE_RE.match(dev)
+                                     or NETWORK_DEVICE_RE.match(dev)):
                     continue
                 try:
                     blocks, used, avail = int(blocks), int(used), int(avail)
@@ -92,10 +99,19 @@ def parse_stats(out: str) -> dict | None:
                     continue
                 if blocks <= 0:
                     continue
+                # df's own Capacity column (used/(used+avail), rounded up)
+                # so the number matches `df -h`; fall back to used/blocks
+                # if the column is unusable ("-")
+                used_pct = round(used / blocks * 100, 1)
+                if cap.endswith("%"):
+                    try:
+                        used_pct = float(cap[:-1])
+                    except ValueError:
+                        pass
                 disks.append({
                     "device": dev, "mount": mount,
                     "size_kb": blocks, "used_kb": used, "avail_kb": avail,
-                    "used_pct": round(used / blocks * 100, 1),
+                    "used_pct": used_pct,
                     "size_h": _fmt_size(blocks),
                 })
                 continue
