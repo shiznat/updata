@@ -82,6 +82,62 @@
   {% endfor %}
 </div>
 
+<h2 class="runner-title">updata host <span class="tag">this machine</span></h2>
+<div class="card runner-card" data-host="{{ self_host.name }}">
+  {% set st = states[self_host.name] %}
+  {% set job = active[self_host.name] %}
+  <div class="card-head">
+    <a class="card-title" href="/h/{{ self_host.name }}">{{ self_host.name }}</a>
+    {% if job %}<span class="pill pill-run" data-active="{{ self_host.name }}">working…</span>
+    {% elif st.error %}<span class="pill pill-err">error</span>
+    {% else %}<span class="pill pill-ok">ok</span>{% endif %}
+    {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
+  </div>
+  <div class="dim mono">{{ self_host.address }}{% if self_host.sudo %} · sudo{% endif %} · v{{ app_version }}{% if git_head %} · {{ git_head }}{% endif %}</div>
+  <div class="card-stats">
+    {% if job and job.kind == 'check' %}
+      <span class="dim">checking…</span>
+    {% elif st.error %}
+      <span class="err-text">{{ st.error }}</span>
+    {% else %}
+      {% set updatable = st.items | selectattr('updatable') | list %}
+      {% set sec = st.items | selectattr('security') | list | length %}
+      <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
+      {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
+    {% endif %}
+  </div>
+  {% if st.system %}
+  {% set sy = st.system %}
+  {% set th = thresholds[self_host.name] %}
+  {% set worst = sy.disks | sort(attribute='used_pct') | last %}
+  {% set meters = [
+       ("CPU", sy.cpu_pct, th.cpu, "cpu utilisation"),
+       ("MEM", sy.mem_used_pct, th.mem, "memory used"),
+     ] %}
+  {% if worst %}{% set meters = meters + [("DISK", worst.used_pct, th.disk, worst.mount ~ " · " ~ worst.size_h)] %}{% endif %}
+  <div class="meters">
+    {% for label, val, limit, tip in meters %}
+    {% set tier = "hot" if val is not none and val >= limit
+                 else ("warn" if val is not none and val >= ([40, limit - 20] | max)
+                 else ("ok" if val is not none else "")) %}
+    <div class="meter" title="{{ tip }}">
+      <span class="meter-label">{{ label }}</span>
+      <span class="meter-bar">
+        {% if val is not none %}<span class="meter-fill {{ tier }}" style="width:{{ [val, 100] | min }}%"></span>{% endif %}
+      </span>
+      <span class="meter-pct{% if tier %} {{ tier }}{% endif %}">{% if val is not none %}{{ val }}%{% else %}—{% endif %}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="dim small">checked {{ st.checked_at | reltime }}</div>
+  <div class="card-actions">
+    <button class="btn btn-sm" data-check="{{ self_host.name }}">Check</button>
+    <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>
+    <a class="btn btn-sm" href="/h/{{ self_host.name }}">Open →</a>
+  </div>
+</div>
+
 <script>
 async function post(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -106,6 +162,26 @@ document.getElementById('btn-autoremove-all').addEventListener('click', async ()
 document.getElementById('btn-reboot-flagged').addEventListener('click', async () => {
   if (!confirm('Reboot every host flagged reboot-required?')) return;
   await post('/api/fleet/reboot');
+  location.reload();
+});
+// updata self-update — the service restarts mid-job, so wait for it to come
+// back up (no running job) before reloading
+const btnSelf = document.getElementById('btn-selfupdate');
+if (btnSelf) btnSelf.addEventListener('click', async () => {
+  if (!confirm('Update updata from origin/main and restart?\n\nThe UI goes down for a few seconds while it restarts.')) return;
+  btnSelf.disabled = true;
+  btnSelf.textContent = 'updating…';
+  await post(`/h/{{ self_host.name }}/selfupdate`);
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 1500));
+    try {
+      const r = await fetch(`/api/host/{{ self_host.name }}/active`);
+      if (r.ok) {
+        const {job} = await r.json();
+        if (!job) break;
+      }
+    } catch (e) { /* still restarting */ }
+  }
   location.reload();
 });
 document.querySelectorAll('[data-check]').forEach(btn => {

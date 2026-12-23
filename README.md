@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (503 checks), but it
+> progresses — the code is complete and smoke-tested (526 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -104,6 +104,12 @@ intervals and system-alert thresholds.*
 - **Aligned stat chips** — the upgradable / security counts on the dashboard
   cards and the host summary render as matching colour-coded chips (number
   + label) instead of mismatched inline text
+- **Self-update from the web UI** — the machine updata runs on gets its own
+  "updata host" panel below the fleet grid (no card of its own, skipped by
+  check-all / upgrade-all / reboot-flagged) and runs its commands locally
+  instead of over SSH. **Update updata** pulls `origin/main`, resets the
+  checkout and restarts the service, with a startup marker verifying the new
+  code loaded. Mark a host `self: true` to make it the runner
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
 - **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
@@ -464,7 +470,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (503 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (526 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

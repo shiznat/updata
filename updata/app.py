@@ -1,7 +1,9 @@
 """Flask app: dashboard, host detail, host management, reboots, job API."""
 
+import getpass
 import json
 import os
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -64,6 +66,26 @@ def _selfreboot_marker() -> Path:
     return Path(base) / "pending_reboot.json"
 
 
+def _selfupdate_marker() -> Path:
+    base = os.environ.get("UPDATA_DATA") or str(BASE_DIR / "data")
+    return Path(base) / "pending_selfupdate.json"
+
+
+def _git(args: list[str], repo: str) -> tuple[int, str, str]:
+    """Run a git command in `repo`. Returns (rc, stdout, stderr)."""
+    try:
+        p = subprocess.run(["git", *args], cwd=repo, capture_output=True,
+                           text=True, timeout=180)
+        return p.returncode, p.stdout, p.stderr
+    except Exception as exc:  # noqa: BLE001
+        return 127, "", str(exc)
+
+
+def _git_head(repo: str | None = None) -> str | None:
+    rc, out, _ = _git(["rev-parse", "--short", "HEAD"], repo or str(BASE_DIR))
+    return out.strip() or None if rc == 0 else None
+
+
 @dataclass
 class HostState:
     items: list = field(default_factory=list)  # list[UpdateItem]
@@ -103,6 +125,7 @@ def parse_host_form(f, existing: Host | None = None):
 
     user = (f.get("user") or "root").strip() or "root"
     sudo = f.get("sudo") == "on"
+    is_self = f.get("self") == "on"
     labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
 
     pw = f.get("password") or None
@@ -148,6 +171,7 @@ def parse_host_form(f, existing: Host | None = None):
         firmware_image=(f.get("firmware_image") or "").strip() or None,
         token=tok,
         alerts=alerts,
+        self=is_self,
     )
     return (None if errors else host), errors
 
@@ -172,6 +196,23 @@ def create_app() -> Flask:
     app.extensions["activity"] = activity
     statestore = StateStore()
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
+    # -- the updata host: the machine this process runs on. It sits off the
+    # fleet list (no card in the dashboard grid, skipped by check-all and the
+    # fleet actions) and executes locally instead of over SSH. A `self: true`
+    # entry in hosts.yaml overrides the synthesized default.
+    _store_self = next((h for h in store.all() if getattr(h, "self", False)),
+                       None)
+    if _store_self is not None:
+        self_host = _store_self
+    else:
+        try:
+            _run_user = getpass.getuser()
+        except Exception:  # noqa: BLE001
+            _run_user = "root"
+        self_host = Host(name="updata", host="localhost", user=_run_user,
+                         type="apt", sudo=True, self=True)
+    states.setdefault(self_host.name, HostState())
+    git_head = _git_head()
     # restore the last known check state + reboot flags across restarts
     for name, d in statestore.load().items():
         st = states.get(name)
@@ -213,15 +254,42 @@ def create_app() -> Flask:
                         note=("boot id changed across restart" if changed
                               else "boot id unchanged across restart"))
 
+    # self-update verification across restart: if a self-update was in flight
+    # when the process went down, the marker records old -> new and we prove
+    # the restart loaded the new code from the current HEAD
+    def _check_selfupdate() -> None:
+        p = _selfupdate_marker()
+        if not p.exists():
+            return
+        try:
+            rec = json.loads(p.read_text())
+        except Exception:  # noqa: BLE001
+            rec = {}
+        try:
+            p.unlink()
+        except Exception:  # noqa: BLE001
+            pass
+        old = rec.get("old")
+        new = rec.get("new")
+        host = rec.get("host", "updata")
+        cur = _git_head()
+        verified = (cur == new) if (cur and new) else None
+        hist.record(host, "selfupdate", old=old, new=new, verified=verified,
+                    note=(f"restarted into {cur}" if verified
+                          else "restart not independently verified"))
+
     _check_selfreboot()
+    _check_selfupdate()
 
     # -- helpers ---------------------------------------------------------------
 
     def get_host(name: str) -> Host:
         h = store.get(name)
-        if h is None:
-            abort(404, f"unknown host: {name}")
-        return h
+        if h is not None:
+            return h
+        if name == self_host.name:
+            return self_host
+        abort(404, f"unknown host: {name}")
 
     def persist_states() -> None:
         """Mirror the live states to data/state.json (best-effort)."""
@@ -395,23 +463,94 @@ def create_app() -> Flask:
         job.line(f"apt-get autoremove exited {rc}")
         hist.record(host.name, "autoremove", rc=rc)
 
+    def job_selfupdate(job) -> None:
+        """Update updata itself from the public repo, then restart.
+
+        git fetch + reset run as the service user (no sudo — the checkout is
+        theirs); only the restart needs root. The restart kills this process
+        mid-job, so a marker records old -> new and the next startup verifies
+        it from the current HEAD.
+        """
+        host = job.host_obj
+        repo = os.environ.get("UPDATA_SELF_REPO") or str(BASE_DIR)
+        job.line(f"updata self-update — repo {repo}")
+        rc, old_sha, _ = _git(["rev-parse", "--short", "HEAD"], repo)
+        old_sha = old_sha.strip()
+        if rc != 0:
+            job.line("cannot read HEAD — not a git checkout?")
+            job.rc = 1
+            return
+        job.line(f"current {old_sha} — fetching origin…")
+        rc, out, err = _git(["fetch", "origin"], repo)
+        for ln in (out + err).splitlines():
+            if ln.strip():
+                job.line(ln)
+        if rc != 0:
+            job.line(f"git fetch exited {rc}")
+            job.rc = rc
+            return
+        rc, new_sha, _ = _git(["rev-parse", "--short", "origin/main"], repo)
+        new_sha = new_sha.strip()
+        if rc != 0:
+            job.line("cannot resolve origin/main")
+            job.rc = 1
+            return
+        job.line(f"origin/main is at {new_sha}")
+        if old_sha == new_sha:
+            job.line("already up to date — nothing to do")
+            job.verified = True
+            return
+        job.line(f"resetting {old_sha} -> {new_sha}…")
+        rc, out, err = _git(["reset", "--hard", "origin/main"], repo)
+        for ln in (out + err).splitlines():
+            if ln.strip():
+                job.line(ln)
+        if rc != 0:
+            job.line(f"git reset exited {rc}")
+            job.rc = rc
+            return
+        try:
+            _selfupdate_marker().write_text(json.dumps({
+                "host": host.name, "old": old_sha, "new": new_sha,
+                "ts": time.time(),
+            }))
+        except Exception:  # noqa: BLE001
+            pass
+        job.line(f"restarting updata ({old_sha} -> {new_sha})…")
+        h = ssh.SSHHost(host)
+        try:
+            rc, out, err = h.run("systemctl restart updata", timeout=60)
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"restart failed: {type(exc).__name__}: {exc}")
+            job.rc = 1
+            return
+        if rc != 0:
+            job.line(f"restart failed (rc {rc}): {(err or out).strip()}")
+            job.line("restart manually: sudo systemctl restart updata")
+            job.rc = 1
+            return
+        job.line("restart issued — updata comes back on the new version")
+        job.verified = True
+
     # -- dashboard / host pages ----------------------------------------------------
 
     @app.route("/")
     def dashboard():
         active = {name: mgr.active_for_host(name) for name in store.hosts}
-        hosts = store.all()
+        active[self_host.name] = mgr.active_for_host(self_host.name)
+        # the fleet grid — the updata host gets its own panel, not a card
+        hosts = [h for h in store.all() if not getattr(h, "self", False)]
         # per-host effective alert thresholds drive the dashboard meter colours
         sa = notify.config().get("system_alerts", {})
         thresholds = {}
-        for h in hosts:
+        for h in hosts + [self_host]:
             th = alert_thresholds(h, sa)
             thresholds[h.name] = {
                 "cpu": th.get("cpu_pct") or 85,
                 "mem": th.get("mem_pct") or 90,
                 "disk": th.get("disk_pct") or 90,
             }
-        # fleet summary widgets
+        # fleet summary widgets (the updata host is its own panel)
         online = upgrades = reboot_flagged = 0
         for h in hosts:
             st = states[h.name]
@@ -434,6 +573,8 @@ def create_app() -> Flask:
             active=active,
             thresholds=thresholds,
             summary=summary,
+            self_host=self_host,
+            git_head=git_head,
             now=time.time(),
         )
 
@@ -453,6 +594,7 @@ def create_app() -> Flask:
             active=mgr.active_for_host(name),
             history=history,
             installed_events=installed_events,
+            git_head=git_head,
             now=time.time(),
         )
 
@@ -553,6 +695,17 @@ def create_app() -> Flask:
         job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
         return jsonify(job=job.to_dict())
 
+    @app.route("/h/<name>/selfupdate", methods=["POST"])
+    def host_selfupdate(name):
+        """Pull origin/main + reset + restart — the updata host only."""
+        h = get_host(name)
+        if h.name != self_host.name:
+            abort(400, "self-update applies to the updata host only")
+        if mgr.active_for_host(h.name):
+            abort(409, "a job is already running on this host")
+        job = mgr.submit(h.name, "selfupdate", job_selfupdate, host_obj=h)
+        return jsonify(job=job.to_dict())
+
     @app.route("/api/ping")
     def api_ping():
         """Open-page heartbeat (base.html) — an open tab means someone is
@@ -563,6 +716,8 @@ def create_app() -> Flask:
     def check_all():
         submitted = []
         for h in store.all():
+            if getattr(h, "self", False):
+                continue  # the updata host is checked from its own panel
             if not mgr.active_for_host(h.name):
                 job = mgr.submit(h.name, "check", job_check, host_obj=h)
                 submitted.append(job.to_dict())
@@ -575,6 +730,8 @@ def create_app() -> Flask:
         apps, ha supervisor."""
         submitted = []
         for h in store.all():
+            if getattr(h, "self", False):
+                continue
             if not mgr.active_for_host(h.name):
                 job = mgr.submit(h.name, "upgrade", job_upgrade,
                                  host_obj=h, packages=[])
@@ -587,6 +744,7 @@ def create_app() -> Flask:
         submitted = []
         for h in store.all():
             if (getattr(h, "type", "apt") == "apt"
+                    and not getattr(h, "self", False)
                     and not mgr.active_for_host(h.name)):
                 job = mgr.submit(h.name, "autoremove", job_autoremove,
                                  host_obj=h)
@@ -598,6 +756,8 @@ def create_app() -> Flask:
         """Reboot every idle host flagged reboot-required."""
         submitted = []
         for h in store.all():
+            if getattr(h, "self", False):
+                continue
             st = states[h.name]
             if (st.reboot_required and not st.error
                     and not mgr.active_for_host(h.name)):
@@ -952,6 +1112,8 @@ def create_app() -> Flask:
             if now >= next_run:
                 next_run = now + ih * 3600
                 for h in store.all():
+                    if getattr(h, "self", False):
+                        continue
                     if not mgr.active_for_host(h.name):
                         mgr.submit(h.name, "check", job_check, host_obj=h)
 
@@ -964,7 +1126,10 @@ def create_app() -> Flask:
         Runs always — headless alerts (storage full / CPU maxed) notify
         Discord even when nobody's connected.
         """
-        for h in store.all():
+        # the updata host is sampled too — it runs locally, no SSH needed
+        sampled = [self_host] + [x for x in store.all()
+                                 if not getattr(x, "self", False)]
+        for h in sampled:
             if getattr(h, "type", "apt") == "ha":
                 continue  # API-monitored — no SSH stats
             try:

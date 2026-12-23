@@ -21,7 +21,8 @@ HEADER = """\
 # updata host inventory — managed from the web UI (/hosts) or by hand.
 # Fields: name, host, port, user, key_file, password, sudo, sudo_password,
 #         labels, type (apt|qnap|ha), firmware_image (qnap only),
-#         token (ha only), alerts (per-host threshold overrides).
+#         token (ha only), alerts (per-host threshold overrides),
+#         self (the machine updata runs on — off the fleet list).
 # Saving from the UI rewrites this file (comments are not preserved).
 """
 
@@ -51,6 +52,8 @@ def host_to_dict(h: Host) -> dict:
         d["token"] = h.token
     if h.alerts:
         d["alerts"] = h.alerts
+    if h.self:
+        d["self"] = True
     return d
 
 

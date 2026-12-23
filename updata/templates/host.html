@@ -24,6 +24,16 @@
   </div>
 </div>
 
+{% if host.self %}
+<div class="selfupdate-panel">
+  <div>
+    <b>updata self-update</b>
+    <div class="dim small">running v{{ app_version }}{% if git_head %} · <span class="mono">{{ git_head }}</span>{% endif %} — pulls origin/main from the public repo, resets the checkout, and restarts the service. The UI goes down for a few seconds.</div>
+  </div>
+  <button class="btn" id="btn-selfupdate">Update updata</button>
+</div>
+{% endif %}
+
 {% if state.info %}
 <div class="infopanel">
   {% for k, v in state.info.items() %}
@@ -266,8 +276,13 @@ function renderShell(job) {
 }
 
 async function pollActive() {
-  const r = await fetch(`/api/host/${HOST}/active`);
-  const {job} = await r.json();
+  let job;
+  try {
+    const r = await fetch(`/api/host/${HOST}/active`);
+    ({job} = await r.json());
+  } catch (e) {
+    return;  // service restarting — keep polling
+  }
   if (job) {
     wasRunning = true;
     renderJob(job);
@@ -306,6 +321,15 @@ function doReboot() {
 $('#btn-reboot').addEventListener('click', doReboot);
 const brb = document.getElementById('btn-reboot-banner');
 if (brb) brb.addEventListener('click', doReboot);
+
+// -- self-update (the updata host only) ---------------------------------------
+const btnSelf = document.getElementById('btn-selfupdate');
+if (btnSelf) btnSelf.addEventListener('click', async () => {
+  if (!confirm('Update updata from origin/main and restart?\n\nThe UI goes down for a few seconds while it restarts.')) return;
+  btnSelf.disabled = true;
+  await post(`/h/${HOST}/selfupdate`);
+  openShell(); startPoll();
+});
 
 // resume polling if a job was already running when the page loaded —
 // the live shell does NOT auto-open here; the jobpanel's "live shell"

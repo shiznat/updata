@@ -92,6 +92,16 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .stat-chip.sec b { color: var(--amber); }
 .stat-chip.reboot { border-color: #443518; color: var(--amber); }
 .chip-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* updata host (runner) panel */
+.runner-title { margin: 28px 0 12px; }
+.runner-card { box-shadow: inset 3px 0 0 var(--accent); }
+.selfupdate-panel {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 13px 16px; margin: 16px 0; max-width: 760px;
+}
+.selfupdate-panel b { font-size: 14px; }
 .card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
 
 /* host page */

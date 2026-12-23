@@ -1,7 +1,12 @@
-"""Paramiko SSH wrapper: one-shot run + line-streamed run, with sudo support."""
+"""Paramiko SSH wrapper: one-shot run + line-streamed run, with sudo support.
+
+A host flagged `self` — the machine updata runs on — executes locally via
+subprocess instead of SSH, so the runner needs no loopback SSH setup.
+"""
 
 import os
 import shlex
+import subprocess
 import time
 
 import paramiko
@@ -14,6 +19,8 @@ def _expand(path: str | None) -> str | None:
 class SSHHost:
     def __init__(self, host):
         self.host = host
+        # the runner's own machine executes locally — no SSH loop
+        self.local = bool(getattr(host, "self", False))
 
     # -- connection ---------------------------------------------------------
 
@@ -49,10 +56,36 @@ class SSHHost:
             )
         return f"sudo -n sh -c {q(cmd)}"
 
+    # -- local execution (the self host) ---------------------------------------
+
+    def _run_local(self, cmd: str, timeout: int) -> tuple[int, str, str]:
+        wrapped = self.wrap(cmd)
+        try:
+            p = subprocess.run(wrapped, shell=True, capture_output=True,
+                               text=True, timeout=timeout)
+            return p.returncode, p.stdout, p.stderr
+        except subprocess.TimeoutExpired as exc:
+            def _s(x):
+                if x is None:
+                    return ""
+                return x.decode(errors="replace") if isinstance(x, bytes) else x
+            return 124, _s(exc.output), _s(exc.stderr) or f"timeout after {timeout}s"
+
+    def _stream_local(self, cmd: str, on_line) -> int:
+        wrapped = self.wrap(cmd)
+        p = subprocess.Popen(wrapped, shell=True, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, bufsize=1)
+        if p.stdout is not None:
+            for line in p.stdout:
+                on_line(line.rstrip("\n"))
+        return p.wait()
+
     # -- execution ------------------------------------------------------------
 
     def run(self, cmd: str, timeout: int = 300) -> tuple[int, str, str]:
         """Run a command to completion. Returns (rc, stdout, stderr)."""
+        if self.local:
+            return self._run_local(cmd, timeout)
         client = self._connect()
         try:
             _, stdout, stderr = client.exec_command(self.wrap(cmd), timeout=timeout)
@@ -69,6 +102,8 @@ class SSHHost:
         Returns the exit status. Used for apt-get update / upgrade so the
         UI can tail progress live.
         """
+        if self.local:
+            return self._stream_local(cmd, on_line)
         client = self._connect()
         try:
             _, stdout, stderr = client.exec_command(self.wrap(cmd))
@@ -107,6 +142,11 @@ class SSHHost:
 
         Returns True if the host came back within `timeout` seconds.
         """
+        if self.local:
+            # this process is alive, so the machine is up — a self-reboot is
+            # proven from the boot-id marker at startup instead
+            time.sleep(min(interval, 30))
+            return True
         deadline = time.time() + timeout
         # grace period — the host may still be finishing its reboot
         time.sleep(min(interval, 30))

@@ -60,6 +60,14 @@ def summarize(kind: str, d: dict) -> str:
         if d.get("rc") is not None:
             s += f" · rc={d['rc']}"
         return s
+    if kind == "selfupdate":
+        s = f"self-update {d.get('old', '?')} -> {d.get('new', '?')}"
+        v = d.get("verified")
+        if v is True:
+            s += " · verified"
+        elif v is False:
+            s += " · unverified"
+        return s
     return json.dumps(d)
 
 

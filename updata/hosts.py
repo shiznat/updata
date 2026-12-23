@@ -24,6 +24,7 @@ class Host:
     firmware_image: str | None = None  # qnap only: path to .img on the NAS
     token: str | None = None  # ha only: long-lived access token
     alerts: dict = field(default_factory=dict)  # per-host system-alert overrides
+    self: bool = False  # the machine updata runs on — local exec, off the fleet list
 
     @property
     def address(self) -> str:
@@ -77,6 +78,7 @@ def load_hosts(path: str | None = None) -> list[Host]:
                 firmware_image=h.get("firmware_image"),
                 token=h.get("token"),
                 alerts=h.get("alerts") or {},
+                self=bool(h.get("self", False)),
             )
         )
     if not hosts:

@@ -28,6 +28,8 @@ from updata import apt  # noqa: E402
 from updata.backends import UpdateItem, get_backend  # noqa: E402
 from updata.hosts import Host, load_hosts  # noqa: E402
 
+REAL_SSHHOST = ssh_mod.SSHHost  # captured before tests monkey-patch it
+
 # ---------------------------------------------------------------- fixtures ---
 
 SAMPLE_APT_LIST = """\
@@ -186,6 +188,8 @@ class FakeSSH:
     dist_done: set = set()  # host names that ran dist-upgrade
     qpkg_upgraded: set = set()  # qpkg internalNames upgraded so far
     qpkg_checksum: str = ""     # sha1sum output for the checksum-verify path
+    restart_rc: int = 0         # rc returned for `systemctl restart` (self-update)
+    restart_err: str = ""       # stderr for the restart branch
 
     def __init__(self, host):
         self.host = host
@@ -261,6 +265,8 @@ class FakeSSH:
                     continue
                 out += f"Unpacking {ln.split('/')[0]} (2:1.0) over (2:0.9) ...\n"
             return (0, out, "")
+        if "systemctl restart" in cmd:
+            return (FakeSSH.restart_rc, "", FakeSSH.restart_err)
         return (0, "", "")
 
     def run(self, cmd, timeout=300):
@@ -1892,6 +1898,212 @@ def test_selfreboot():
         Path(db.name).unlink(missing_ok=True)
 
 
+def test_selfupdate():
+    print("self-update (updata host):")
+    import json
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from updata.history import History
+    from updata.hosts import Host
+    from updata.store import host_to_dict
+    import updata.app as app_mod
+    import updata.ssh as ssh_mod
+
+    pw = "smoke-test-pass"
+
+    # -- unit: the self field -------------------------------------------------
+    check("host.self defaults false", Host(name="x", host="y").self is False)
+    check("host.self set", Host(name="x", host="y", self=True).self is True)
+    check("host_to_dict writes self",
+          host_to_dict(Host(name="x", host="y", self=True)).get("self") is True)
+    check("host_to_dict omits self when false",
+          "self" not in host_to_dict(Host(name="x", host="y")))
+
+    # -- unit: SSHHost local dispatch (sudo=False so no sudo wrap) ------------
+    real_ssh = REAL_SSHHOST
+    loc = real_ssh(Host(name="updata", host="localhost", self=True))
+    check("sshhost.local flag", loc.local is True)
+    rc, out, err = loc._run_local("echo hello-self", 30)
+    check("local run rc/stdout", rc == 0 and out.strip() == "hello-self",
+          f"rc={rc} out={out!r} err={err!r}")
+    lines = []
+    rc2 = loc._stream_local("echo a; echo b; echo c", lines.append)
+    check("local stream", rc2 == 0 and lines == ["a", "b", "c"], str(lines))
+    check("sshhost not local by default",
+          real_ssh(Host(name="x", host="y")).local is False)
+
+    # -- temp git repo: bare origin + work clone ------------------------------
+    base = tempfile.mkdtemp()
+    origin = os.path.join(base, "origin.git")
+    work = os.path.join(base, "work")
+
+    def g(*a):
+        return subprocess.run(["git", *a], check=True,
+                              capture_output=True, text=True)
+
+    g("init", "-q", "-b", "main", "--bare", origin)
+    g("init", "-q", "-b", "main", work)
+    g("-C", work, "config", "user.email", "t@t.local")
+    g("-C", work, "config", "user.name", "test")
+    (Path(work) / "f.txt").write_text("v1")
+    g("-C", work, "add", "f.txt")
+    g("-C", work, "commit", "-qm", "v1")
+    g("-C", work, "remote", "add", "origin", origin)
+    g("-C", work, "push", "-q", "-u", "origin", "main")
+    v1 = subprocess.run(["git", "-C", work, "rev-parse", "--short", "HEAD"],
+                        capture_output=True, text=True).stdout.strip()
+
+    # -- app: synthesized self host -------------------------------------------
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write("hosts:\n  - name: fleetbox\n    host: 10.9.9.9\n")
+    tmp.close()
+    tmp2 = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp2.write(
+        "hosts:\n"
+        "  - name: fleetbox\n    host: 10.9.9.9\n"
+        "  - name: updata\n    host: localhost\n"
+        "    user: runner\n    sudo: true\n    self: true\n")
+    tmp2.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    os.environ["UPDATA_PASSWORD"] = pw
+    os.environ["UPDATA_SELF_REPO"] = work
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.rebooted = set()
+    FakeSSH.upgraded = {}
+    FakeSSH.dist_done = set()
+    FakeSSH.qpkg_upgraded = set()
+    FakeSSH.restart_rc = 0
+    FakeSSH.restart_err = ""
+
+    marker = app_mod._selfupdate_marker()
+    orig_git_head = app_mod._git_head
+    try:
+        app = app_mod.create_app()
+        app.testing = True
+        client = app.test_client()
+        client.post("/login", data={"password": pw})
+
+        # -- dashboard: runner panel, self host off the grid --
+        body = client.get("/").get_data(as_text=True)
+        check("dashboard runner panel", "runner-card" in body
+              and "btn-selfupdate" in body, body[:120])
+        check("self host not a grid card",
+              body.count('data-host="updata"') == 1,
+              str(body.count('data-host="updata"')))
+        check("fleet card still present", 'data-host="fleetbox"' in body)
+
+        # -- case A: already up to date --
+        r = client.post("/h/updata/selfupdate")
+        rid = r.get_json()["job"]["id"]
+        job = {}
+        for _ in range(60):
+            job = client.get(f"/api/jobs/{rid}").get_json()["job"]
+            if job["status"] != "running":
+                break
+            time.sleep(0.1)
+        texts = [l["text"] for l in job.get("log", [])]
+        check("up-to-date path", any("already up to date" in t for t in texts),
+              str(texts[-3:]))
+        check("up-to-date verified, no marker",
+              job["verified"] is True and not marker.exists())
+
+        # -- advance origin, rewind work so origin is ahead --
+        (Path(work) / "f.txt").write_text("v2")
+        g("-C", work, "add", "f.txt")
+        g("-C", work, "commit", "-qm", "v2")
+        g("-C", work, "push", "-q", "origin", "main")
+        g("-C", work, "reset", "--hard", v1)
+
+        # -- case B: update + restart refused --
+        FakeSSH.restart_rc = 1
+        FakeSSH.restart_err = "sudo: a password is required"
+        r = client.post("/h/updata/selfupdate")
+        rid = r.get_json()["job"]["id"]
+        job = {}
+        for _ in range(60):
+            job = client.get(f"/api/jobs/{rid}").get_json()["job"]
+            if job["status"] != "running":
+                break
+            time.sleep(0.1)
+        texts = [l["text"] for l in job.get("log", [])]
+        check("reset path logged", any("resetting" in t for t in texts),
+              str(texts[-4:]))
+        check("restart refused logged",
+              any("restart failed" in t for t in texts), str(texts[-3:]))
+        check("marker written old->new", marker.exists())
+        rec = json.loads(marker.read_text()) if marker.exists() else {}
+        check("marker old/new differ",
+              rec.get("old") == v1 and rec.get("new") not in (None, v1),
+              str(rec))
+
+        # -- case C: startup verification across restart --
+        marker.write_text(json.dumps(
+            {"host": "updata", "old": "aaa111", "new": "bbb222", "ts": 0}))
+        app_mod._git_head = lambda repo=None: "bbb222"
+        app_mod.create_app()  # consumes the marker, records verified
+        check("selfupdate marker consumed", not marker.exists())
+        su = [r for r in History(db.name).recent("updata")
+              if r["kind"] == "selfupdate"]
+        check("verified across restart",
+              any(r["detail"].get("verified") is True for r in su),
+              str([r["summary"] for r in su]))
+
+        marker.write_text(json.dumps(
+            {"host": "updata", "old": "ccc333", "new": "ddd444", "ts": 0}))
+        app_mod._git_head = lambda repo=None: "ccc333"
+        app_mod.create_app()
+        su = [r for r in History(db.name).recent("updata")
+              if r["kind"] == "selfupdate"]
+        check("mismatch -> unverified",
+              any(r["detail"].get("verified") is False for r in su),
+              str([r["summary"] for r in su]))
+
+        # -- store-self: a self:true entry is skipped by check-all/fleet --
+        os.environ["UPDATA_HOSTS"] = tmp2.name
+        app2 = app_mod.create_app()
+        app2.testing = True
+        c2 = app2.test_client()
+        c2.post("/login", data={"password": pw})
+        jobs = c2.post("/api/check-all").get_json()["jobs"]
+        check("check-all skips self host",
+              all(j["host"] != "updata" for j in jobs),
+              str([j["host"] for j in jobs]))
+        for _ in range(60):  # let fleetbox's check finish (non-vacuous next)
+            if c2.get("/api/host/fleetbox/active").get_json()["job"] is None:
+                break
+            time.sleep(0.1)
+        jobs = c2.post("/api/fleet/upgrade").get_json()["jobs"]
+        check("fleet upgrade skips self host",
+              all(j["host"] != "updata" for j in jobs)
+              and any(j["host"] == "fleetbox" for j in jobs),
+              str([j["host"] for j in jobs]))
+        body2 = c2.get("/").get_data(as_text=True)
+        check("store-self off the grid",
+              body2.count('data-host="updata"') == 1
+              and "runner-card" in body2)
+    finally:
+        app_mod._git_head = orig_git_head
+        ssh_mod.SSHHost = real_ssh
+        FakeSSH.restart_rc = 0
+        FakeSSH.restart_err = ""
+        os.environ.pop("UPDATA_SELF_REPO", None)
+        Path(tmp.name).unlink(missing_ok=True)
+        Path(tmp2.name).unlink(missing_ok=True)
+        Path(db.name).unlink(missing_ok=True)
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def test_state():
     print("state persistence:")
     import json
@@ -2348,6 +2560,7 @@ test_mfa()
 test_app()
 test_hosts()
 test_selfreboot()
+test_selfupdate()
 test_state()
 test_ha()
 test_qpkg_feeds()
