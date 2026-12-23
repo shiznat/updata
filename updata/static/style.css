@@ -71,7 +71,6 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .pill-run { color: var(--amber); border-color: #5a4a26; }
 .pill-reboot { color: var(--amber); border-color: #5a4a26; }
 .pill-off { color: var(--red); border-color: #5a3030; }
-.pill-pend { color: var(--amber); border-color: #5a4a26; }
 .tag {
   display: inline-block; font-size: 11px; padding: 1px 7px; margin: 2px 4px 2px 0;
   border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--dim);
@@ -86,7 +85,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   padding: 16px; display: flex; flex-direction: column; gap: 6px;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; }
-/* connection-details row: address left, pending pill right (v0.48.1) —
+/* connection-details row: address left, reboot pill right (v0.51.0) —
    the address wraps to a second line on narrow cards */
 .card-conn { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-conn .dim { min-width: 0; }
@@ -168,6 +167,14 @@ table.pkgs { width: 100%; border-collapse: collapse; background: var(--panel); b
 .pkgs td { padding: 6px 12px; border-bottom: 1px solid #21262e; vertical-align: top; }
 .pkgs tbody tr:hover { background: #1a1f27; }
 .pkgs tbody tr:last-child td { border-bottom: none; }
+/* PVE version badge + proxmox-ve row highlight (v0.51.0) */
+.pve-badge {
+  display: inline-block; font-size: 12px; padding: 4px 12px; margin: 0 0 10px;
+  border-radius: 8px; background: var(--panel2); border: 1px solid var(--accent); color: var(--dim);
+}
+.pve-badge b { color: var(--accent); font-weight: 700; }
+.pkgs tbody tr.pve-row { background: #1c2230; }
+.pkgs tbody tr.pve-row:hover { background: #20283a; }
 .col-check { width: 34px; }
 input[type="checkbox"] { accent-color: var(--accent); }
 /* mobile: the 5-column monospace layout overflows a phone viewport and

@@ -128,13 +128,19 @@
   <label class="dim small"><input type="checkbox" id="sel-all"> select all</label>
 </div>
 
+{% set pve_item = state.items | selectattr('name', 'eq', 'proxmox-ve') | first %}
+{% if pve_item %}
+<div class="pve-badge" title="the proxmox-ve metapackage is the primary PVE version change">
+  PVE version <b>{{ pve_item.old_version }}</b>{% if pve_item.updatable %} → <b>{{ pve_item.new_version }}</b>{% endif %}
+</div>
+{% endif %}
 <table class="pkgs" id="pkg-table">
   <thead>
     <tr><th class="col-check"></th><th>Item</th><th>Current</th><th>Available</th><th class="col-origin">Origin</th></tr>
   </thead>
   <tbody>
     {% for p in state.items | rejectattr('kind', 'eq', 'qpkg') %}
-    <tr data-name="{{ p.name }}">
+    <tr data-name="{{ p.name }}"{% if pve_item and p.name == 'proxmox-ve' %} class="pve-row"{% endif %}>
       <td class="col-check">
         {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
       </td>

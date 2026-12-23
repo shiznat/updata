@@ -191,6 +191,7 @@ openssl/jammy-security 3.0.2-0ubuntu1.10 amd64 [upgradable from: 3.0.2-0ubuntu1.
 pve-kernel-6.8.12-11-pve/bookworm 6.8.12-11 amd64 [upgradable from: 6.8.8-9]
 pve-headers-6.8.12-11-pve/bookworm 6.8.12-11 amd64 [upgradable from: 6.8.8-9]
 pve-kernel-meta/bookworm 8.2.7 amd64 [upgradable from: 8.2.6]
+proxmox-ve/bookworm 8.3.0 amd64 [upgradable from: 8.2.6]
 """
 PVE_RESPONSES = [
     ("pveversion", (0, PVEVERSION_OUT, "")),
@@ -574,7 +575,7 @@ def test_pve():
     # the grouped kernel item lands in its sorted position, not dangling last
     check("items security-first, kernel group in position",
           [i.name for i in res.items]
-          == ["openssl", "bash", "pve-kernel"],
+          == ["openssl", "bash", "proxmox-ve", "pve-kernel"],
           str([i.name for i in res.items]))
 
     # upgrade: the group expands to its member packages
@@ -1735,6 +1736,9 @@ def test_app():
     check("pve info on host page", "8.2.7" in body
           and "6.8.12-11-pve" in body, body[:200])
     check("pve repos on host page", "enterprise + no-subscription" in body)
+    check("PVE version badge above the update list",
+          "pve-badge" in body and "8.3.0" in body, body[:200])
+    check("proxmox-ve row highlighted", "pve-row" in body)
     check("grouped kernel checkbox", 'value="pve-kernel"' in body)
     r = client.post("/h/pvebox/upgrade", json={"packages": ["pve-kernel"]})
     check("pvebox upgrade submitted", r.status_code == 200)
@@ -2146,15 +2150,15 @@ def test_app():
     check("card health pill: ok for a seen, idle host", "pill-ok" in two_body)
     check("card health pill: offline when the outage clock is set",
           "pill-off" in two_body and ">offline<" in two_body)
-    check("card pending pill: N updates for updatable items",
-          "pill-pend" in two_body and "2 updates" in two_body)
-    # v0.48.1: the pending pill lives on the connection row, not the head
+    check("card drops the updates pill (the upgradable chip carries the count)",
+          "pill-pend" not in two_body and "2 updates" not in two_body)
+    # v0.51.0: the updates pill is gone; the conn row carries only the address
     _fi = two_body.index('data-host="fake"')
     _cci = two_body.index('<div class="card-conn">', _fi)
     _cce = two_body.index('</div>', _cci)
     _conn = two_body[_cci:_cce]
-    check("card pending pill sits on the connection row",
-          "pill-pend" in _conn and "2 updates" in _conn, _conn[:100])
+    check("card conn row carries no updates pill",
+          "pill-pend" not in _conn and "2 updates" not in _conn, _conn[:100])
     _hci = two_body.rindex('<div class="card-head">', _fi, _cci)
     _hce = two_body.index('</div>', _hci)
     _head = two_body[_hci:_hce]

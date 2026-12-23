@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (660 checks), but it
+> progresses — the code is complete and smoke-tested (662 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -63,15 +63,13 @@ intervals and system-alert thresholds.*
   dist-upgrade, qnap firmware + apps, ha supervisor), *Autoremove all*
   (apt hosts) and *Reboot flagged* (every host flagged reboot-required);
   reboot-flagged hosts carry an amber card accent + badge
-- **Two-badge host cards** — each card carries a health pill in its header
-  and a pending pill on the connection-details row, right-aligned (the
-  address wraps to a second line when it's long). The health pill reads `ok`
-  (online, no errors), `offline` (the
-  sampler's outage clock is set), `error`, or `working…`; the pending pill
-  reads `⟳ reboot` when a reboot is required, else `⟳ N updates` while
-  packages are upgradable, and hides on a clean host. The dashboard's online
-  count uses the same outage signal, so the summary widgets and the cards
-  always agree.
+- **Single health badge per host card** — each card carries one health pill
+  in its header: `ok` (online, no errors), `offline` (the sampler's outage
+  clock is set), `error`, or `working…`. The old pending pill on the
+  connection-details row is gone — it only duplicated the upgradable stat
+  chip below — except `⟳ reboot`, which still shows when a reboot is
+  required. The dashboard's online count uses the same outage signal, so the
+  summary widgets and the cards always agree.
 - **PWA** — installable from the browser: a web app manifest (standalone
   display, dark `#0e1116` theme), PNG icons rendered from the logo mark
   (192 + 512, maskable-safe, plus an apple-touch-icon), and a service
@@ -569,7 +567,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (660 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (662 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
