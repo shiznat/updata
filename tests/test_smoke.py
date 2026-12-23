@@ -3034,6 +3034,91 @@ def test_auto_update():
 
 
 
+def test_container_card():
+    print("container-mode updata host card:")
+    import os
+    import tempfile
+
+    import updata.app as app_mod
+    import updata.ssh as ssh_mod
+
+    pw = "smoke-test-pass"
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write("hosts:\n  - name: fleetbox\n    host: 10.9.9.40\n")
+    tmp.close()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = tempfile.mkdtemp() + "/h.db"
+    os.environ["UPDATA_KEYS"] = tempfile.mkdtemp()
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_NOTIFY"] = tempfile.mkdtemp() + "/notify.json"
+    os.environ["UPDATA_PASSWORD"] = pw
+    ssh_mod.SSHHost = FakeSSH
+
+    # detection: the env override short-circuits; auto-detect reads the
+    # container markers (/.dockerenv, cgroup)
+    os.environ["UPDATA_CONTAINER"] = "1"
+    check("detection: UPDATA_CONTAINER=1 forces container mode",
+          app_mod._in_container() is True)
+    os.environ["UPDATA_CONTAINER"] = "0"
+    check("detection: UPDATA_CONTAINER=0 forces bare metal",
+          app_mod._in_container() is False)
+    os.environ.pop("UPDATA_CONTAINER")
+    cg = ""
+    try:
+        cg = Path("/proc/1/cgroup").read_text()
+    except OSError:
+        pass
+    expect = (Path("/.dockerenv").exists()
+              or any(m in cg for m in ("docker", "containerd", "kubepods",
+                                       "libpod")))
+    check("detection: auto-detect matches the markers",
+          app_mod._in_container() == expect)
+
+    def build(flag):
+        # UPDATA_CONTAINER drives the mode end to end
+        os.environ["UPDATA_CONTAINER"] = "1" if flag else "0"
+        app = app_mod.create_app()
+        app.testing = True
+        client = app.test_client()
+        client.post("/login", data={"password": pw})
+        return client
+
+    # bare metal: the card keeps Check + Update updata + the chips
+    c = build(False)
+    body = c.get("/").get_data(as_text=True)
+    runner = body.split("runner-card")[1]
+    check("bare metal: self card has Check + Update updata",
+          'data-check="updata"' in body and 'id="btn-selfupdate"' in body)
+    check("bare metal: no docker tag", "docker</span>" not in body)
+    check("bare metal: self card keeps the chips", "stat-chip" in runner)
+
+    # container mode: the affordances drop, the note + tag take over
+    c = build(True)
+    body = c.get("/").get_data(as_text=True)
+    runner = body.split("runner-card")[1]
+    check("container: docker tag on the runner title", "docker</span>" in body)
+    check("container: card drops Check + Update updata",
+          'data-check="updata"' not in body
+          and 'id="btn-selfupdate"' not in body)
+    check("container: card notes the image pull route",
+          "image pull/rebuild" in runner)
+    check("container: self card drops the chips", "stat-chip" not in runner)
+    hbody = c.get("/h/updata").get_data(as_text=True)
+    check("container: host page swaps the self-update panel",
+          "self-update is off" in hbody
+          and 'id="btn-selfupdate"' not in hbody)
+    seg_r = (hbody.split('id="btn-reboot"')[1][:80]
+             if 'id="btn-reboot"' in hbody else "")
+    check("container: Reboot host hidden for the self host",
+          "hidden" in seg_r, seg_r[:40])
+    r = c.post("/h/updata/selfupdate")
+    check("container: selfupdate route guards", r.status_code == 400,
+          str(r.status_code))
+
+    os.environ.pop("UPDATA_CONTAINER", None)
+    Path(tmp.name).unlink()
+
+
 def test_selfreboot():
     print("self-reboot verification:")
     import json
@@ -3210,6 +3295,7 @@ def test_selfupdate():
     os.environ["UPDATA_DATA"] = datadir
     os.environ["UPDATA_PASSWORD"] = pw
     os.environ["UPDATA_SELF_REPO"] = work
+    os.environ["UPDATA_CONTAINER"] = "0"  # pin bare metal for the git path
     ssh_mod.SSHHost = FakeSSH
     FakeSSH.rebooted = set()
     FakeSSH.upgraded = {}
@@ -3799,6 +3885,7 @@ test_mfa()
 test_app()
 test_hosts()
 test_auto_update()
+test_container_card()
 test_selfreboot()
 test_selfupdate()
 test_state()

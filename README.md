@@ -590,6 +590,13 @@ cd deploy && docker compose up -d  # build + start on :8099
   read-only so the container can use the runner user's existing keys —
   or drop that mount, generate a dedicated key from the UI (**Keys**
   page), and install it per host (it then lives in the data volume).
+- **The updata host card adapts** — `/.dockerenv` (or a cgroup marker;
+  `UPDATA_CONTAINER=1/0` forces it) flips the updata host panel into
+  container mode: the card drops *Check*
+  and *Update updata* for a note that updates arrive via image
+  pull/rebuild, the host page's self-update panel says the same, and the
+  self-update route refuses — the image has no checkout to pull and no
+  systemd to restart. Bare-metal installs keep everything.
 - First visit lands on the **first-run setup page** (admin password),
   exactly like the bare-metal path.
 
@@ -597,6 +604,10 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 **Landed** — recently shipped:
 
+- **Docker-aware updata host card** (v0.67) — container detection
+  (`/.dockerenv` + cgroup markers) flips the updata host card and panel to
+  container mode: no Check / Update updata (updates arrive via image
+  pull/rebuild), a note instead, and the self-update route guards
 - **Auto-update by source** (v0.66) — the auto-update picker is origin-based:
   tick sources (the Origin column's vocabulary) instead of item names, so
   the config no longer depends on check timing; QNAP firmware stays manual

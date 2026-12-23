@@ -92,6 +92,26 @@ def _git_head(repo: str | None = None) -> str | None:
     return out.strip() or None if rc == 0 else None
 
 
+def _in_container() -> bool:
+    """True when updata runs inside a container. Docker/podman/Container
+    Station write /.dockerenv; the cgroup markers catch the runtimes that
+    don't. UPDATA_CONTAINER=1/0 forces the mode either way. In container
+    mode the updata host card drops its check / self-update affordances —
+    updates arrive via image pull/rebuild."""
+    forced = os.environ.get("UPDATA_CONTAINER", "").strip().lower()
+    if forced in ("1", "true", "yes"):
+        return True
+    if forced in ("0", "false", "no"):
+        return False
+    if Path("/.dockerenv").exists():
+        return True
+    try:
+        cg = Path("/proc/1/cgroup").read_text()
+    except OSError:
+        return False
+    return any(m in cg for m in ("docker", "containerd", "kubepods", "libpod"))
+
+
 @dataclass
 class HostState:
     items: list = field(default_factory=list)  # list[UpdateItem]
@@ -257,6 +277,9 @@ def create_app() -> Flask:
                          type="apt", sudo=True, self=True)
     states.setdefault(self_host.name, HostState())
     git_head = _git_head()
+    # container mode: the card's check / self-update affordances don't
+    # apply — updates arrive via image pull/rebuild
+    in_container = _in_container()
     # restore the last known check state + reboot flags across restarts
     for name, d in statestore.load().items():
         st = states.get(name)
@@ -833,6 +856,9 @@ def create_app() -> Flask:
         h = get_host(name)
         if h.name != self_host.name:
             abort(400, "self-update applies to the updata host only")
+        if in_container:
+            abort(400, "updata runs in a container — updates arrive via "
+                       "image pull/rebuild, not the self-update job")
         if mgr.active_for_host(h.name):
             abort(409, "a job is already running on this host")
         job = mgr.submit(h.name, "selfupdate", job_selfupdate, host_obj=h)
@@ -1501,7 +1527,7 @@ def create_app() -> Flask:
     def inject_version():
         # cache-bust the stylesheet: every release gets a fresh style.css
         # URL, so a stale cached copy can't shadow a CSS fix
-        return {"app_version": __version__}
+        return {"app_version": __version__, "in_container": in_container}
 
     @app.template_filter("reltime")
     def reltime(ts):

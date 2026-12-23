@@ -98,7 +98,7 @@
   {% endfor %}
 </div>
 
-<h2 class="runner-title">updata host <span class="tag">this machine</span></h2>
+<h2 class="runner-title">updata host <span class="tag">this machine</span>{% if in_container %} <span class="tag" title="updata runs in a container — updates arrive via image pull/rebuild">docker</span>{% endif %}</h2>
 <div class="card runner-card" data-host="{{ self_host.name }}">
   {% set st = states[self_host.name] %}
   {% set job = active[self_host.name] %}
@@ -114,6 +114,7 @@
     <span class="dim mono">{{ self_host.address }} · v{{ app_version }}{% if git_head %} · {{ git_head }}{% endif %}</span>
     {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
   </div>
+  {% if not in_container %}
   <div class="card-stats">
     {% if job and job.kind == 'check' %}
       <span class="dim">checking…</span>
@@ -126,6 +127,7 @@
       {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
     {% endif %}
   </div>
+  {% endif %}
   {% if st.system %}
   {% set sy = st.system %}
   {% set th = thresholds[self_host.name] %}
@@ -150,14 +152,22 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% if in_container %}
+  <div class="dim small">runs in Docker — updates arrive via image pull/rebuild</div>
+  {% else %}
   <div class="dim small">checked {{ st.checked_at | reltime }}</div>
+  {% endif %}
   <div class="card-actions">
+    {% if not in_container %}
     <button class="btn btn-sm" data-check="{{ self_host.name }}">Check</button>
+    {% endif %}
     <a class="btn btn-sm" href="/h/{{ self_host.name }}">Open →</a>
+    {% if not in_container %}
     <span class="selfupdate-slot" title="updates the updata web ui from the repo and restarts the service — not the host's packages">
       <span class="slot-label">web ui</span>
       <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>
     </span>
+    {% endif %}
   </div>
 </div>
 
