@@ -138,7 +138,8 @@ Discord alerts on disk/mem/CPU-sustained thresholds with per-host overrides.
 See **System info & threshold alerts**
 
 **Interface** — dark theme with an orange accent; the stacked-arrow logo is
-the favicon; an installable **PWA** (manifest + icons + service worker); a
+the favicon; an installable **PWA** (manifest + icons + service worker —
+HTTPS required for the install prompt, see *HTTPS via Caddy*); a
 mobile layout that stacks the tables into cards under 640px; host names and
 the wordmark render in the accent orange
 
@@ -599,6 +600,38 @@ cd deploy && docker compose up -d  # build + start on :8099
   systemd to restart. Bare-metal installs keep everything.
 - First visit lands on the **first-run setup page** (admin password),
   exactly like the bare-metal path.
+
+## HTTPS via Caddy (PWA install)
+
+The PWA stack is complete — manifest, icons, service worker — but a
+service worker, and with it Chrome's install prompt, needs a **secure
+context**. On the plain-HTTP LAN address a phone can only ever offer
+"Add to Home screen" as a shortcut. Put Caddy in front and the install
+prompt appears (plus the offline shell cache):
+
+```sh
+sudo apt install -y caddy
+sudo caddy run --config deploy/Caddyfile   # or: caddy start ...
+```
+
+The Caddyfile proxies `updata.local` / a LAN IP to updata with
+`tls internal` — Caddy's own CA, no domain needed. The one-time step:
+**trust the root on each phone**. Copy it off the box:
+
+```sh
+sudo cat /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+```
+
+- **Android:** Settings → Security → Encryption & credentials → Install
+  a certificate → CA certificate.
+- **iOS:** mail the file to yourself, open it to install the profile,
+  then Settings → General → About → Certificate Trust Settings →
+  enable full trust.
+
+Then open `https://updata.local/` — no warning, the service worker
+registers, and Chrome's menu offers **Install app**. (iOS has no
+install prompt — Add to Home Screen is the mechanism, and the manifest
+makes it launch standalone.)
 
 ## Roadmap
 

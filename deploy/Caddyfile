@@ -1,0 +1,26 @@
+# updata behind Caddy — HTTPS so phones see a secure context.
+#
+# A service worker (and therefore Chrome's PWA install prompt) needs a
+# secure context: on the plain-HTTP LAN address the most a phone can do
+# is "Add to Home screen" as a shortcut. Caddy terminates TLS with its
+# internal CA (tls internal — no domain, no ACME) and proxies to updata.
+#
+# Addresses: the mDNS name (the box's hostname + .local — Android
+# resolves it) and/or a LAN IP; one cert covers both SANs. Swap the
+# example IP for the box's real address, or drop it and keep the name.
+# The proxy target is wherever updata runs — localhost when Caddy
+# shares the box.
+#
+# The phone must trust Caddy's root once — copy it off the box and
+# install it as a CA certificate (see the README's "HTTPS via Caddy"
+# section):
+#
+#   sudo cat /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+#
+# Run:  sudo caddy run --config deploy/Caddyfile     (foreground)
+#       sudo caddy start --config deploy/Caddyfile   (daemonized)
+
+updata.local, 10.0.0.94 {
+    tls internal
+    reverse_proxy localhost:8099
+}
