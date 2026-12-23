@@ -3,6 +3,7 @@
    firmware image for qnap, access token for ha. `cur` sets the server-side
    hidden state; the script at the bottom re-toggles live on type change. #}
 {% set cur = host.type if host else (form.get('type', 'apt') if form else 'apt') %}
+{% set cur_sort = host.sort if host else (form.get('sort', 'security') if form else 'security') %}
 <form class="hostform" method="post"
       action="{{ '/hosts/' ~ host.name if host else '/hosts' }}">
   {% if errors %}
@@ -31,6 +32,12 @@
         <option value="apt" {% if cur == 'apt' %}selected{% endif %}>apt — Debian/Ubuntu/Proxmox VE</option>
         <option value="qnap" {% if cur == 'qnap' %}selected{% endif %}>qnap — QTS/QuTS hero firmware</option>
         <option value="ha" {% if cur == 'ha' %}selected{% endif %}>ha — Home Assistant</option>
+      </select>
+    </label>
+    <label>Update order
+      <select name="sort">
+        <option value="security" {% if cur_sort == 'security' %}selected{% endif %}>security first — priority updates on top</option>
+        <option value="alpha" {% if cur_sort == 'alpha' %}selected{% endif %}>alphabetical — by name</option>
       </select>
     </label>
     <label>Labels

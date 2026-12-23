@@ -123,6 +123,10 @@ def parse_host_form(f, existing: Host | None = None):
         errors["type"] = "must be 'apt', 'qnap' or 'ha'"
         htype = "apt"
 
+    sort = (f.get("sort") or "security").strip().lower()
+    if sort not in ("security", "alpha"):
+        sort = "security"
+
     user = (f.get("user") or "root").strip() or "root"
     sudo = f.get("sudo") == "on"
     # self isn't toggled from the form — the machine updata runs on is
@@ -179,6 +183,7 @@ def parse_host_form(f, existing: Host | None = None):
         auto_update=f.get("auto_update") == "on",
         auto_reboot=f.get("auto_reboot") == "on",
         auto_items=auto_items,
+        sort=sort,
     )
     return (None if errors else host), errors
 
@@ -251,6 +256,7 @@ def create_app() -> Flask:
         st.reboot_required = bool(d.get("reboot_required"))
         st.reboot_pkgs = d.get("reboot_pkgs") or []
     app.extensions["states"] = states
+    app.extensions["store"] = store
     mgr = jobs_mod.JobManager()
 
     # self-reboot verification across restart: if a reboot of THIS host was
@@ -632,10 +638,18 @@ def create_app() -> Flask:
             "mem": th.get("mem_pct") or 90,
             "disk": th.get("disk_pct") or 90,
         }
+        # updates-table order is a per-host preference applied at render
+        # time — changing it takes effect without a re-check, and a stale
+        # stored order gets corrected on view
+        st = states[name]
+        if getattr(h, "sort", "security") == "alpha":
+            st.items.sort(key=lambda i: i.name.lower())
+        else:
+            st.items.sort(key=lambda i: (not i.security, i.name.lower()))
         return render_template(
             "host.html",
             host=h,
-            state=states[name],
+            state=st,
             active=mgr.active_for_host(name),
             history=history,
             installed_events=installed_events,

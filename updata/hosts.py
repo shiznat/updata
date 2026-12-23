@@ -28,6 +28,7 @@ class Host:
     auto_update: bool = False  # chain an upgrade when a check finds targets
     auto_reboot: bool = False  # reboot after an auto-update applies
     auto_items: list[str] = field(default_factory=list)  # item names; empty = all updatable
+    sort: str = "security"  # updates-table order: security (priority) | alpha (alphabetical)
 
     @property
     def address(self) -> str:
@@ -86,6 +87,7 @@ def load_hosts(path: str | None = None) -> list[Host]:
                 auto_reboot=bool(h.get("auto_reboot", False)),
                 auto_items=[str(x).strip() for x in (h.get("auto_items") or [])
                             if str(x).strip()],
+                sort=h.get("sort", "security"),
             )
         )
     if not hosts:

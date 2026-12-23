@@ -1810,6 +1810,30 @@ def test_app():
     check("cycle: outage clock cleared", "fake" not in off_since,
           str(list(off_since)))
 
+    # -- updates-table order: a per-host preference applied at render time --
+    from updata.backends import UpdateItem
+    st["fake"].items = [
+        UpdateItem("zlib1g", "1.2", "1.3", "noble", security=False, kind="package"),
+        UpdateItem("openssl", "3.0", "3.1", "noble-security", security=True, kind="package"),
+        UpdateItem("acl", "2.3", "2.4", "noble", security=False, kind="package"),
+    ]
+    fake = app.extensions["store"].get("fake")
+    import re as _re
+    def pkg_rows(html):
+        m = _re.search(r'id="pkg-table".*?</table>', html, _re.S)
+        return _re.findall(r'data-name="([^"]+)"', m.group(0)) if m else []
+    check("render sort: default is security first",
+          pkg_rows(client.get("/h/fake").get_data(as_text=True))
+          == ["openssl", "acl", "zlib1g"])
+    fake.sort = "alpha"
+    check("render sort: alphabetical",
+          pkg_rows(client.get("/h/fake").get_data(as_text=True))
+          == ["acl", "openssl", "zlib1g"])
+    fake.sort = "security"
+    check("render sort: back to security first",
+          pkg_rows(client.get("/h/fake").get_data(as_text=True))
+          == ["openssl", "acl", "zlib1g"])
+
     # notifications live in the settings page now — /notifications redirects
     # there, and the save round-trip still posts to /notifications
     r = client.get("/notifications", follow_redirects=False)
@@ -2044,6 +2068,22 @@ def test_hosts():
     check("dict keeps extras", d2.get("port") == 2222 and d2.get("type") == "qnap"
           and d2.get("password") == "sec" and d2.get("sudo") is True, str(d2))
 
+    # sort preference: omitted at the default, serialized when set
+    check("sort omitted when default",
+          host_to_dict(Host(name="s", host="10.0.0.4")).get("sort") is None)
+    check("sort serialized when set",
+          host_to_dict(Host(name="z", host="10.0.0.3", sort="alpha")).get("sort")
+          == "alpha")
+    from updata.app import parse_host_form
+    hh, herrs = parse_host_form({"name": "t", "host": "10.0.0.9", "sort": "alpha"})
+    check("form parses sort=alpha", hh is not None and hh.sort == "alpha", str(herrs))
+    hh2, _ = parse_host_form({"name": "t2", "host": "10.0.0.10"})
+    check("form sort defaults to security",
+          hh2 is not None and hh2.sort == "security", hh2.sort if hh2 else "?")
+    hh3, _ = parse_host_form({"name": "t3", "host": "10.0.0.11", "sort": "bogus"})
+    check("form sort normalizes invalid",
+          hh3 is not None and hh3.sort == "security", hh3.sort if hh3 else "?")
+
     store = HostStore(tmp.name)
     check("store loads", set(store.hosts) == {"alpha", "slowy"})
     store.add(Host(name="beta", host="10.9.9.9"))
@@ -2052,6 +2092,13 @@ def test_hosts():
     store.remove("beta")
     reloaded = {h.name for h in load_hosts(tmp.name)}
     check("remove persisted", reloaded == {"alpha", "slowy"}, str(reloaded))
+
+    # sort round-trips through hosts.yaml
+    store.add(Host(name="sorted", host="10.9.9.8", sort="alpha"))
+    rl = {h.name: h for h in load_hosts(tmp.name)}
+    check("sort round-trips through yaml", rl["sorted"].sort == "alpha",
+          rl["sorted"].sort)
+    store.remove("sorted")
     import stat as _stat
     ymode = _stat.S_IMODE(Path(tmp.name).stat().st_mode)
     check("hosts.yaml 0600", ymode == 0o600, oct(ymode))
@@ -2073,6 +2120,11 @@ def test_hosts():
     client = app.test_client()
     # auth: password bootstrapped from UPDATA_PASSWORD
     client.post("/login", data={"password": "smoke-test-pass"})
+
+    r = client.get("/hosts/new")
+    check("host form has the update-order select",
+          'name="sort"' in r.get_data(as_text=True)
+          and "security first" in r.get_data(as_text=True))
 
     r = client.get("/hosts")
     check("hosts page 200", r.status_code == 200)

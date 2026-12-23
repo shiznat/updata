@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (604 checks), but it
+> progresses — the code is complete and smoke-tested (614 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -187,6 +187,11 @@ intervals and system-alert thresholds.*
   `offline_alerts.after_minutes` (default 5) raises one offline alert per
   outage plus a recovery note when it answers again; a legacy top-level
   `webhook_url` migrates to a discord service on load
+|- **Update order per host** — the host view's updates table is sorted at
+  render time by a per-host preference (edit form → "Update order"):
+  **security first** (the default — priority updates on top, alphabetical
+  within each group) or **alphabetical**. Render-time sorting means a change
+  takes effect without a re-check and corrects a stale stored order on view
 |- **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -510,7 +515,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (604 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (614 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
