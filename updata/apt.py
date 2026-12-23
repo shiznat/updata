@@ -22,6 +22,8 @@ BOOT_ID_CMD = (
     "cat /proc/sys/kernel/random/boot_id 2>/dev/null "
     "|| awk '/^btime/ {print $2}' /proc/stat"
 )
+# orphan cleanup, best-effort after every apt upgrade (v0.68.5)
+AUTOREMOVE_CMD = "DEBIAN_FRONTEND=noninteractive apt-get -y autoremove"
 
 # Proxmox VE — auto-detected on apt hosts via pveversion
 PVEVERSION_CMD = "pveversion 2>/dev/null || true"

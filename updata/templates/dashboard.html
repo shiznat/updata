@@ -18,7 +18,6 @@
 <div class="fleet-toolbar">
   <button class="btn" id="btn-check-all">Check all</button>
   <button class="btn" id="btn-upgrade-all">Upgrade all</button>
-  <button class="btn" id="btn-autoremove-all">Autoremove all</button>
   <button class="btn btn-danger" id="btn-reboot-flagged"{% if not summary.reboot_flagged %} disabled{% endif %}>Reboot flagged{% if summary.reboot_flagged %} ({{ summary.reboot_flagged }}){% endif %}</button>
   <label class="sort-ctl">
     <span class="dim small">Sort</span>
@@ -185,13 +184,8 @@ document.getElementById('btn-check-all').addEventListener('click', async () => {
   location.reload();
 });
 document.getElementById('btn-upgrade-all').addEventListener('click', async () => {
-  if (!confirm('Upgrade ALL pending updates on every idle host?\n\napt hosts: dist-upgrade\nqnap: firmware + apps\nha: supervisor updates')) return;
+  if (!confirm('Upgrade ALL pending updates on every idle host?\n\napt hosts: dist-upgrade + autoremove\nqnap: firmware + apps\nha: supervisor updates')) return;
   await post('/api/fleet/upgrade');
-  location.reload();
-});
-document.getElementById('btn-autoremove-all').addEventListener('click', async () => {
-  if (!confirm('apt-get autoremove on every idle apt host?')) return;
-  await post('/api/fleet/autoremove');
   location.reload();
 });
 document.getElementById('btn-reboot-flagged').addEventListener('click', async () => {

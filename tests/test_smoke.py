@@ -2553,23 +2553,21 @@ def test_app():
           m is not None and int(m.group(1)) == exp_sec,
           f"rendered={m.group(1) if m else '?'} expected={exp_sec}")
     check("fleet toolbar", 'id="btn-upgrade-all"' in fbody
-          and 'id="btn-autoremove-all"' in fbody
-          and 'id="btn-reboot-flagged"' in fbody)
+          and 'id="btn-reboot-flagged"' in fbody
+          and 'btn-autoremove-all' not in fbody)
     check("reboot-flagged card accent", "reboot-flagged" in fbody)
     r = client.post("/api/fleet/upgrade")
     check("fleet upgrade route", r.status_code == 200
           and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
-    # the fleet-upgrade jobs hold the per-host locks — let them settle so
-    # autoremove isn't skipped as "busy" on every host
+    # the fleet-upgrade jobs hold the per-host locks — let them settle
     for _ in range(100):
         act = client.get("/api/host/fake/active").get_json() or {}
         if act.get("job") is None:
             break
         time.sleep(0.1)
-    r = client.post("/api/fleet/autoremove")
-    check("fleet autoremove route", r.status_code == 200
-          and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
-    # v0.34 tagging: autoremove runs sudo-wrapped (wait for the async job)
+    # v0.68.5: the fleet autoremove button is gone — autoremove rides the
+    # upgrade job now (apt hosts, best-effort), so it shows up in the same
+    # FakeSSH stream, sudo-wrapped
     for _ in range(50):
         ar = [c for c in FakeSSH.calls if "autoremove" in c[0]]
         if ar:

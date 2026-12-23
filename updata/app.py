@@ -428,6 +428,21 @@ def create_app() -> Flask:
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
         backend.upgrade(job, job.packages)
+        # cleanup pass (v0.68.5): orphaned dependencies are a byproduct of
+        # the upgrade — the classic case is an old pve-kernel package after
+        # a kernel upgrade — so apt hosts get an autoremove here, best-
+        # effort: it never fails the upgrade and never blocks the verify.
+        if (job.rc == 0
+                and getattr(job.host_obj, "type", "apt") == "apt"):
+            h = ssh.SSHHost(job.host_obj)
+            job.line("apt-get autoremove (orphan cleanup)")
+            try:
+                arc = h.stream(apt.AUTOREMOVE_CMD, job.line, sudo=True)
+                job.line(f"autoremove exited {arc}")
+                hist.record(job.host, "autoremove", rc=arc)
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"autoremove failed: {type(exc).__name__}: {exc}")
+                hist.record(job.host, "autoremove", rc=1)
         # refresh listing + verify the updates actually applied
         result = None
         try:
@@ -543,23 +558,6 @@ def create_app() -> Flask:
             job.line(f"post-reboot refresh failed: {exc}")
         job.verified = verified
         hist.record(host.name, "reboot", reason="manual", verified=verified)
-
-    def job_autoremove(job) -> None:
-        """apt-get autoremove — removes packages that were installed as
-        dependencies and nothing needs any more. apt hosts only."""
-        host = job.host_obj
-        h = ssh.SSHHost(host)
-        job.line(f"[{host.name}] apt-get autoremove")
-        cmd = "DEBIAN_FRONTEND=noninteractive apt-get -y autoremove"
-        try:
-            rc = h.stream(cmd, job.line, sudo=True)
-        except Exception as exc:  # noqa: BLE001
-            job.line(f"autoremove failed: {type(exc).__name__}: {exc}")
-            hist.record(host.name, "autoremove", rc=1)
-            return
-        job.rc = rc
-        job.line(f"apt-get autoremove exited {rc}")
-        hist.record(host.name, "autoremove", rc=rc)
 
     def job_selfupdate(job) -> None:
         """Update updata itself from the public repo, then restart.
@@ -905,19 +903,6 @@ def create_app() -> Flask:
             if not mgr.active_for_host(h.name):
                 job = mgr.submit(h.name, "upgrade", job_upgrade,
                                  host_obj=h, packages=[])
-                submitted.append(job.to_dict())
-        return jsonify(jobs=submitted)
-
-    @app.route("/api/fleet/autoremove", methods=["POST"])
-    def fleet_autoremove():
-        """apt-get autoremove on every idle apt host."""
-        submitted = []
-        for h in store.all():
-            if (getattr(h, "type", "apt") == "apt"
-                    and not getattr(h, "self", False)
-                    and not mgr.active_for_host(h.name)):
-                job = mgr.submit(h.name, "autoremove", job_autoremove,
-                                 host_obj=h)
                 submitted.append(job.to_dict())
         return jsonify(jobs=submitted)
 
