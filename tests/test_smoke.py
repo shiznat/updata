@@ -2002,6 +2002,7 @@ def test_selfupdate():
               body.count('data-host="updata"') == 1,
               str(body.count('data-host="updata"')))
         check("fleet card still present", 'data-host="fleetbox"' in body)
+        check("selfupdate button in its own slot", "selfupdate-slot" in body)
 
         # -- case A: already up to date --
         r = client.post("/h/updata/selfupdate")

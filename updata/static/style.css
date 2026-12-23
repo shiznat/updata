@@ -95,7 +95,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 
 /* updata host (runner) panel */
 .runner-title { margin: 28px 0 12px; }
-.runner-card { box-shadow: inset 3px 0 0 var(--accent); }
+.runner-card { box-shadow: inset 3px 0 0 var(--accent); max-width: 760px; }
 .selfupdate-panel {
   display: flex; align-items: center; justify-content: space-between; gap: 18px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
@@ -103,6 +103,14 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 }
 .selfupdate-panel b { font-size: 14px; }
 .card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
+.card-actions .selfupdate-slot {
+  margin-left: auto; padding-left: 14px; border-left: 1px solid var(--border);
+  display: flex; align-items: center;
+}
+.card-actions .selfupdate-slot .slot-label {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px;
+  color: var(--dim); margin-right: 10px;
+}
 
 /* host page */
 .host-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; }

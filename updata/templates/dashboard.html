@@ -133,8 +133,11 @@
   <div class="dim small">checked {{ st.checked_at | reltime }}</div>
   <div class="card-actions">
     <button class="btn btn-sm" data-check="{{ self_host.name }}">Check</button>
-    <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>
     <a class="btn btn-sm" href="/h/{{ self_host.name }}">Open →</a>
+    <span class="selfupdate-slot" title="updates the updata web ui from the repo and restarts the service — not the host's packages">
+      <span class="slot-label">web ui</span>
+      <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>
+    </span>
   </div>
 </div>
 
