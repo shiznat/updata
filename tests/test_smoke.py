@@ -1522,6 +1522,9 @@ def test_app():
     check("reboot banner", "Reboot required" in body and "btn-reboot-banner" in body)
     check("reboot pkgs listed", "linux-image-generic" in body)
     check("host system section", "System" in body and "CPU" in body)
+    check("host page topbar: hosts button gone (redundant inside a host page)",
+          'href="/hosts">hosts<' not in body
+          and 'href="/">← dashboard' in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
     check("syspanel groups: cpu/memory vs storage",
           'class="sysgroup"' in body and "sysgroup-storage" in body
