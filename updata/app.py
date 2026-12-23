@@ -146,8 +146,8 @@ def parse_host_form(f, existing: Host | None = None):
         port = 22
 
     htype = (f.get("type") or "apt").strip().lower()
-    if htype not in ("apt", "qnap", "ha"):
-        errors["type"] = "must be 'apt', 'qnap' or 'ha'"
+    if htype not in ("apt", "qnap", "ha", "agh"):
+        errors["type"] = "must be 'apt', 'qnap', 'ha' or 'agh'"
         htype = "apt"
 
     sort = (f.get("sort") or "security").strip().lower()
@@ -843,6 +843,9 @@ def create_app() -> Flask:
     @app.route("/h/<name>/reboot", methods=["POST"])
     def host_reboot(name):
         h = get_host(name)
+        if h.type == "agh":
+            abort(400, "AGH host — the update restarts AGH itself; there is "
+                       "no SSH reboot path")
         if h.ha_token_only:
             abort(400, "token-only HA host — the reboot job issues reboot over "
                        "SSH; add an SSH key or password, or reboot from the HAOS UI")
@@ -1430,8 +1433,11 @@ def create_app() -> Flask:
         sampled = [self_host] + [x for x in store.all()
                                  if not getattr(x, "self", False)]
         for h in sampled:
-            if getattr(h, "type", "apt") == "ha" and not ha_wants_stats(h):
+            if (getattr(h, "type", "apt") == "ha"
+                    and not ha_wants_stats(h)):
                 continue  # API-monitored; stats need SSH credentials
+            if getattr(h, "type", "apt") == "agh":
+                continue  # API-monitored over HTTP; no SSH at all
             try:
                 snap = sampler.sample(h)
             except Exception:  # noqa: BLE001

@@ -76,4 +76,8 @@ def get_backend(host) -> Backend:
         from .ha import HaBackend
 
         return HaBackend(host)
+    if t == "agh":
+        from .agh import AghBackend
+
+        return AghBackend(host)
     raise ValueError(f"unknown host type: {t!r} (host {host.name})")

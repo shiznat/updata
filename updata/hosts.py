@@ -15,6 +15,12 @@ def ha_port(host) -> int:
     return p if p and p != 22 else 8123
 
 
+def agh_port(host) -> int:
+    """AGH web/API port: the host's port unless it's the SSH default (22)."""
+    p = getattr(host, "port", None)
+    return p if p and p != 22 else 80
+
+
 @dataclass
 class Host:
     name: str
@@ -26,7 +32,7 @@ class Host:
     sudo: bool = False
     sudo_password: str | None = None
     labels: list[str] = field(default_factory=list)
-    type: str = "apt"  # apt | qnap | ha
+    type: str = "apt"  # apt | qnap | ha | agh
     firmware_image: str | None = None  # qnap only: path to .img on the NAS
     token: str | None = None  # ha only: long-lived access token
     alerts: dict = field(default_factory=dict)  # per-host system-alert overrides
@@ -43,7 +49,10 @@ class Host:
         token-monitored ha host shows its Core API port + token (the
         root@host:22 defaults meant nothing there); an ha host that
         also carries SSH credentials (stats) shows the user beside
-        the token."""
+        the token; an agh host shows its web/API port (basic-auth web
+        user, no SSH)."""
+        if self.type == "agh":
+            return f"{self.host}:{agh_port(self)} · API"
         if self.type == "ha" and self.token:
             if ((self.user and self.user != "root") or self.key_file
                     or self.password):

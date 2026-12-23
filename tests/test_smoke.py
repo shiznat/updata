@@ -3990,6 +3990,186 @@ def test_host_alerts():
           not any(x.startswith("disk") for x in v_host), str(v_host))
 
 
+def test_agh():
+    print("agh backend:")
+    import json as _json
+    import os
+    import tempfile
+
+    import updata.app as app_mod
+    import updata.backends.agh as agh_mod
+    from updata.backends.agh import ITEM_NAME, AghBackend, _vkey
+    from updata.hosts import agh_port
+
+    # port + address + version key
+    check("agh_port: default 80",
+          agh_port(Host(name="x", host="10.9.8.7")) == 80)
+    check("agh_port: explicit",
+          agh_port(Host(name="x", host="10.9.8.7", port=8080)) == 8080)
+    ah = Host(name="agh-box", host="10.9.8.7", port=80, type="agh",
+              user="updata", password="agh-pw")
+    check("agh address", ah.address == "10.9.8.7:80 · API", ah.address)
+    check("vkey", _vkey("v1.0.3") > _vkey("v1.0.2")
+          and _vkey("v1.0.2") == _vkey("1.0.2"))
+
+    # registry + form
+    check("registry picks agh", get_backend(ah).type_name == "agh")
+    host, errs = app_mod.parse_host_form(
+        {"name": "agh-box", "host": "10.9.8.7", "port": "80",
+         "type": "agh", "user": "updata", "password": "agh-pw"})
+    check("parse agh type", host is not None and host.type == "agh",
+          str(errs))
+
+    class J:
+        def __init__(self):
+            self.lines = []
+            self.rc = None
+
+        def line(self, t):
+            self.lines.append(t)
+
+    STATE = {"version": "v1.0.2"}
+    posted = []
+
+    def fake_get(url, auth=None, timeout=12):
+        assert "/status" in url, url
+        assert auth == ("updata", "agh-pw"), auth
+        return _json.dumps(STATE)
+
+    def fake_post(url, auth=None, timeout=12, body=None):
+        posted.append((url, body))
+        if url.endswith("/version.json"):
+            return _json.dumps({"new_version": "v1.0.3",
+                                "can_autoupdate": True,
+                                "announcement_url": "https://example.test/n"})
+        if url.endswith("/update"):
+            STATE["version"] = "v1.0.3"  # the upgrade lands
+            return "{}"
+        return "{}"
+
+    orig_get, orig_post = agh_mod._http_get, agh_mod._http_post
+    b = AghBackend(ah)
+    try:
+        agh_mod._http_get = fake_get
+        agh_mod._http_post = fake_post
+        # check: v1.0.2 installed, v1.0.3 available
+        j = J()
+        res = b.check(j)
+        check("agh check: no error", res.error is None, str(res.error))
+        check("agh check: 1 item", len(res.items) == 1, str(len(res.items)))
+        it = res.items[0]
+        check("agh check: item shape",
+              it.name == ITEM_NAME and it.old_version == "v1.0.2"
+              and it.new_version == "v1.0.3" and it.kind == "agh", str(it))
+        check("agh check: version info",
+              res.info.get("AGH version") == "v1.0.2", str(res.info))
+        # upgrade: POST /update, poll until the version moves
+        STATE["version"] = "v1.0.2"
+        posted.clear()
+        j2 = J()
+        b.upgrade(j2, [ITEM_NAME])
+        check("agh upgrade: rc 0", j2.rc == 0, str(j2.rc))
+        check("agh upgrade: update posted",
+              any(u.endswith("/update") for u, _ in posted), str(posted))
+        check("agh upgrade: version landed", STATE["version"] == "v1.0.3")
+        # verify: item gone from the refreshed listing
+        ok, detail = b.verify(J(), [ITEM_NAME], [])
+        check("agh verify: ok", ok and "v1.0.3" in detail, detail)
+        ok2, detail2 = b.verify(
+            J(), [ITEM_NAME],
+            [UpdateItem(name=ITEM_NAME, old_version="v1.0.2",
+                        new_version="v1.0.3", origin="AdGuard Home")])
+        check("agh verify: straggler", not ok2 and "pending" in detail2,
+              detail2)
+        # up to date
+        j3 = J()
+        res3 = b.check(j3)
+        check("agh check: up to date", len(res3.items) == 0,
+              str([i.name for i in res3.items]))
+        # all-mode upgrade with nothing pending -> no POST /update
+        posted.clear()
+        j4 = J()
+        b.upgrade(j4, [])
+        check("agh all-mode: skipped when current",
+              j4.rc == 0
+              and not any(u.endswith("/update") for u, _ in posted),
+              str(posted))
+        # selection without the item -> nothing to apply
+        j5 = J()
+        b.upgrade(j5, ["something-else"])
+        check("agh upgrade: foreign selection", j5.rc == 0
+              and any("no matching" in l for l in j5.lines), str(j5.lines))
+        # disabled version check
+        agh_mod._http_post = lambda url, auth=None, timeout=12, body=None: (
+            _json.dumps({"disabled": True})
+            if url.endswith("/version.json") else "{}")
+        j6 = J()
+        res6 = b.check(j6)
+        check("agh check: disabled", len(res6.items) == 0
+              and res6.error is None, str(res6.info))
+
+        # unreachable
+        def down(url, auth=None, timeout=12):
+            raise OSError("connection refused")
+
+        agh_mod._http_get = down
+        j7 = J()
+        res7 = b.check(j7)
+        check("agh check: unreachable -> error", res7.error is not None,
+              str(res7))
+    finally:
+        agh_mod._http_get, agh_mod._http_post = orig_get, orig_post
+
+    # -- app level: card renders, reboot route refuses, stats skip --------
+    hosts_tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    hosts_tmp.write(
+        "hosts:\n"
+        "  - name: agh-box\n"
+        "    host: 10.9.8.7\n"
+        "    port: 80\n"
+        "    type: agh\n"
+        "    user: updata\n"
+        "    password: agh-pw\n")
+    hosts_tmp.close()
+    os.environ["UPDATA_HOSTS"] = hosts_tmp.name
+    os.environ["UPDATA_DB"] = tempfile.mkdtemp() + "/h.db"
+    os.environ["UPDATA_KEYS"] = tempfile.mkdtemp()
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_PASSWORD"] = "agh-smoke-pass"
+    app3 = app_mod.create_app()
+    app3.testing = True
+    c = app3.test_client()
+    c.post("/login", data={"password": "agh-smoke-pass"})
+    r = c.get("/")
+    body = r.get_data(as_text=True)
+    check("agh card renders", r.status_code == 200 and "agh-box" in body
+          and "10.9.8.7:80 · API" in body, body[:200])
+    hbox = c.get("/h/agh-box").get_data(as_text=True)
+    check("agh host page: reboot disabled with its reason",
+          'id="btn-reboot" disabled' in hbox
+          and "the update restarts AGH itself" in hbox)
+    r = c.post("/h/agh-box/reboot")
+    check("agh reboot route refuses", r.status_code == 400, str(r.status_code))
+    check("host form offers agh",
+          'value="agh"' in c.get("/hosts/new").get_data(as_text=True))
+    # stats cycle: API-monitored — no SSH sampling at all
+    ssh_calls = []
+
+    class NoSSH:
+        def __init__(self, h):
+            ssh_calls.append(h.name)
+
+    orig_sshhost = ssh_mod.SSHHost
+    ssh_mod.SSHHost = NoSSH
+    try:
+        app3.extensions["stats_cycle"]()
+    finally:
+        ssh_mod.SSHHost = orig_sshhost
+    check("agh stats cycle skips SSH", "agh-box" not in ssh_calls,
+          str(ssh_calls))
+    Path(hosts_tmp.name).unlink()
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -4016,6 +4196,7 @@ test_state()
 test_ha()
 test_qpkg_feeds()
 test_host_alerts()
+test_agh()
 
 print()
 if failures:

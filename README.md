@@ -87,6 +87,8 @@ intervals and system-alert thresholds.*
 - `ha` — Home Assistant: the whole stack (Core, HAOS, Supervisor, add-ons,
   Marketplace repos, device firmware) over the REST API's `update.*`
   entities behind a Bearer long-lived token — no SSH. See **Home Assistant**
+- `agh` — AdGuard Home: version check + in-place auto-upgrade over the
+  AGH REST API (basic-auth web user) — no SSH. See **AdGuard Home**
 
 **Updates, jobs & verification**
 
@@ -230,14 +232,26 @@ reboot
   flash cleans both up. The NAS reboots after flashing — the job flags
   `reboot required`.
 
+### AdGuard Home (type: agh)
+
+- **Check** reads the installed version from `/status` and the latest
+  release from `/version.json` (the server caches that check for a few
+  hours; updata forces a refresh with `recheck_now`).
+- **Update** fires `POST /update` — AGH's own in-place auto-upgrade:
+  binary swap + restart, with the old executable and config kept in a
+  backup directory for rollback. The job polls `/status` until the
+  version changes. DNS blips briefly while AGH restarts.
+
 ## Endpoint access
 
-updata reaches each host one of three ways, chosen by endpoint type:
+updata reaches each host one of four ways, chosen by endpoint type:
 
 - **Linux / Proxmox VE / Ubuntu / Debian** — an **SSH key** (the runner's
   ed25519 key), or a password.
 - **QNAP** — an **SSH password** (admin), or the key.
 - **Home Assistant** — an **API token** (SSH only for optional host stats).
+- **AdGuard Home** — an **AGH web user** (basic auth; the same
+  username/password as the web UI login).
 
 The web UI's **Endpoint access** tab (settings; `/access` deep-links into
 it) generates the runner key, shows per-host install commands, and carries
@@ -324,6 +338,21 @@ long-lived token. Add the host with `type: ha`:
 
 What the check finds and how installs are applied is covered under
 **Home Assistant** below.
+
+### AdGuard Home
+
+An **AGH web user**, not SSH: AGH serves its REST API on the same HTTP
+port as the web UI, basic-auth protected by the users in
+`AdGuardHome.yml`'s `users:` list. Add the host with `type: agh`:
+
+- **Address** — the AGH instance (e.g. `10.0.0.60`). **Port** left at 22
+  means the web port 80; set it explicitly to override.
+- **User / AGH password** — a web user's login + password (the same
+  credentials as the web UI login). AGH has no API tokens and no user
+  management in the UI — users live in `AdGuardHome.yml` (`users:` list,
+  bcrypt hashes): add one by editing the file inside the container/LXC
+  and restarting AGH, or reuse your admin user.
+- No host stats — the API is update-only and there is no SSH path.
 
 ## Auth
 
