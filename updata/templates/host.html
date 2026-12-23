@@ -130,7 +130,7 @@
   <button class="btn" id="btn-check">Check for updates</button>
   <button class="btn" id="btn-update-sel" disabled>Update selected</button>
   <button class="btn btn-danger" id="btn-update-all">Update all</button>
-  <button class="btn" id="btn-reboot"{% if in_container and host.self %} hidden title="a container reboot isn't something updata can prove — use your container runtime"{% elif host.ha_token_only %} disabled title="token-only host — rebooting runs reboot over SSH; add an SSH user, or reboot from the HAOS UI"{% endif %}>Reboot host</button>
+  <button class="btn" id="btn-reboot"{% if in_container and host.self %} hidden title="a container reboot isn't something updata can prove — use your container runtime"{% elif host.ha_token_only %} disabled title="token-only host — rebooting runs reboot over SSH; add an SSH key or password, or reboot from the HAOS UI"{% endif %}>Reboot host</button>
   <button class="btn" id="btn-shell" title="open the live shell">Live shell</button>
   <span class="spacer"></span>
   <input class="filter" id="filter" type="search" placeholder="filter…">

@@ -847,7 +847,7 @@ def create_app() -> Flask:
         h = get_host(name)
         if h.ha_token_only:
             abort(400, "token-only HA host — the reboot job issues reboot over "
-                       "SSH; add an SSH user, or reboot from the HAOS UI")
+                       "SSH; add an SSH key or password, or reboot from the HAOS UI")
         if mgr.active_for_host(h.name):
             abort(409, "a job is already running on this host")
         job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)

@@ -3649,10 +3649,17 @@ def test_ha():
     check("address: ha no token keeps the ssh form",
           Host(name="h", host="10.0.0.7", type="ha").address
           == "root@10.0.0.7:22")
+    check("address: ha token + key shows the ssh user",
+          Host(name="h", host="10.0.0.7", type="ha", token="tok",
+               key_file="/k").address == "root@10.0.0.7 · token")
     check("ha_token_only: token alone has no reboot path",
           Host(name="h", host="1.2.3.4", type="ha", token="t").ha_token_only
+          and Host(name="h", host="1.2.3.4", type="ha", token="t",
+                   user="ops").ha_token_only
           and not Host(name="h", host="1.2.3.4", type="ha", token="t",
-                       user="ops").ha_token_only
+                       key_file="/k").ha_token_only
+          and not Host(name="h", host="1.2.3.4", type="ha", token="t",
+                       password="p").ha_token_only
           and not Host(name="h", host="1.2.3.4", type="ha").ha_token_only
           and not Host(name="h", host="1.2.3.4", type="apt", token="t").ha_token_only)
 

@@ -42,22 +42,25 @@ class Host:
         access line renders this. SSH user@host:port for apt/qnap; a
         token-monitored ha host shows its Core API port + token (the
         root@host:22 defaults meant nothing there); an ha host that
-        also carries an SSH user (stats) shows the user beside the
-        token."""
+        also carries SSH credentials (stats) shows the user beside
+        the token."""
         if self.type == "ha" and self.token:
-            if self.user and self.user != "root":
+            if ((self.user and self.user != "root") or self.key_file
+                    or self.password):
                 return f"{self.user}@{self.host} · token"
             return f"{self.host}:{ha_port(self)} · token"
         return f"{self.user}@{self.host}:{self.port}"
 
     @property
     def ha_token_only(self) -> bool:
-        """An ha host monitored by token alone — no SSH user beyond the
-        root default (the address property's convention). It has no
-        reboot path: the reboot job issues `reboot` over SSH, and the
-        Core API can restart Core but not the host."""
+        """An ha host monitored by token alone — no SSH credentials, the
+        same key-or-password convention ha_wants_stats uses (a bare user
+        name proves nothing: paramiko would fall back to the runner's
+        default keys). It has no reboot path: the reboot job issues
+        `reboot` over SSH, and the Core API can restart Core but not
+        the host."""
         return (self.type == "ha" and bool(self.token)
-                and (not self.user or self.user == "root"))
+                and not self.key_file and not self.password)
 
 
 def load_hosts(path: str | None = None) -> list[Host]:
