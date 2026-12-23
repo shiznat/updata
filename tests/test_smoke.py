@@ -2849,18 +2849,21 @@ def test_auto_update():
           'name="auto_update" checked' in body
           and 'name="auto_reboot" checked' in body
           and 'name="auto_items"' in body)
-    # the items field is a tick-box list from the host's last check
-    # (v0.61); and the checkboxes live in one Options block with the
-    # threshold fields gone (the Notifications tab owns them)
-    app.extensions["states"].setdefault(
-        "autohost", app_mod.HostState()).items = [
+    # the items field: a text field (the saved value) plus a tick-box
+    # picker over items + seen memory (v0.62) — the picker never shrinks
+    st_ah = app.extensions["states"].setdefault(
+        "autohost", app_mod.HostState())
+    st_ah.items = [
         UpdateItem("bash", "1", "2", "x"),
         UpdateItem("acl", "1", "2", "x"),
     ]
+    # a name from an EARLIER check (in seen, not in items) still shows
+    st_ah.seen = [["coreutils", "package"]]
     body_dl = client.get("/hosts/autohost/edit").get_data(as_text=True)
-    check("edit form: auto-items checkbox list from last check",
-          'type="checkbox" name="auto_items" value="bash"' in body_dl
-          and 'type="checkbox" name="auto_items" value="acl"' in body_dl,
+    check("edit form: auto-items picker (items + seen memory)",
+          'data-item="bash"' in body_dl
+          and 'data-item="acl"' in body_dl
+          and 'data-item="coreutils"' in body_dl,
           "—")
     body_new = client.get("/hosts/new").get_data(as_text=True)
     check("add form: options block, threshold fields gone, items text field",
@@ -2889,6 +2892,12 @@ def test_auto_update():
     check("auto: reboot chained after upgrade",
           "autohost" in FakeSSH.rebooted, str(FakeSSH.rebooted))
 
+    # the picker's memory: the chain's check names are in state.seen
+    st_ah2 = app.extensions["states"]["autohost"]
+    check("seen memory accumulates across checks",
+          {i.name for i in st_ah2.items}
+          <= {p[0] for p in st_ah2.seen}, str(st_ah2.seen)[:120])
+
     # the ⟳ auto-update tag marks the host on its page
     hbody = client.get("/h/autohost").get_data(as_text=True)
     check("auto: host page shows the auto-update tag",
@@ -2905,6 +2914,17 @@ def test_auto_update():
     ah = next(h for h in load_hosts(tmp.name) if h.name == "autohost")
     check("items multi-select round-trip", r.status_code == 200
           and ah.auto_items == ["bash", "acl"], str(ah.auto_items))
+
+    # a validation-error re-render keeps the ticked items: the text
+    # field submits one comma string, so the form path must split it
+    r_err = client.post("/hosts", data={
+        "host": "10.9.9.30", "type": "apt", "port": "22",
+        "auto_items": "bash, acl"})
+    body_err = r_err.get_data(as_text=True)
+    seg_b = (body_err.split('data-item="bash"')[1][:60]
+             if 'data-item="bash"' in body_err else "")
+    check("items survive an add-form error re-render",
+          r_err.status_code == 400 and "checked" in seg_b, seg_b[:40])
 
     Path(tmp.name).unlink()
 
@@ -3234,18 +3254,21 @@ def test_state():
             self.error = kw.get("error")
             self.reboot_required = kw.get("reboot_required", False)
             self.reboot_pkgs = kw.get("reboot_pkgs", [])
+            self.seen = kw.get("seen", [])
             self.system = {"cpu_pct": 99}  # must NOT be persisted
 
     ss.save({"h1": ST(
         items=[UpdateItem(name="bash", old_version="1", new_version="2",
                           origin="jammy")],
         info={"kernel": "6.8"}, checked_at=123.0,
-        reboot_required=True, reboot_pkgs=["linux-image"])})
+        reboot_required=True, reboot_pkgs=["linux-image"],
+        seen=[["bash", "package"]])})
     raw = json.loads(Path(d + "/state.json").read_text())
     check("items serialized", raw["h1"]["items"][0]["name"] == "bash")
     check("checked_at persisted", raw["h1"]["checked_at"] == 123.0)
     check("reboot flag persisted", raw["h1"]["reboot_required"] is True)
     check("reboot pkgs persisted", raw["h1"]["reboot_pkgs"] == ["linux-image"])
+    check("seen memory persisted", raw["h1"]["seen"] == [["bash", "package"]])
     check("system snapshot not persisted", "system" not in raw["h1"])
     ss2 = StateStore(d + "/state.json")
     loaded = ss2.load()

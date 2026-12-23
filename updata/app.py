@@ -100,6 +100,7 @@ class HostState:
     error: str | None = None
     reboot_required: bool = False
     reboot_pkgs: list = field(default_factory=list)
+    seen: list = field(default_factory=list)  # [name, kind] pairs ever seen
     system: dict | None = None  # latest stats snapshot (sampler thread)
 
 
@@ -254,6 +255,8 @@ def create_app() -> Flask:
         st.error = d.get("error")
         st.reboot_required = bool(d.get("reboot_required"))
         st.reboot_pkgs = d.get("reboot_pkgs") or []
+        st.seen = [list(p) for p in d.get("seen") or []
+                   if isinstance(p, list) and len(p) == 2]
     app.extensions["states"] = states
     app.extensions["store"] = store
     mgr = jobs_mod.JobManager()
@@ -333,6 +336,12 @@ def create_app() -> Flask:
         st.error = result.error
         st.reboot_required = result.reboot_required
         st.reboot_pkgs = result.reboot_pkgs
+        # item memory: the auto-update picker must never shrink, so
+        # every item name a check ever found accumulates here
+        seen = {tuple(p) for p in st.seen
+                if isinstance(p, (list, tuple)) and len(p) == 2}
+        seen |= {(i.name, i.kind) for i in result.items if i.name}
+        st.seen = sorted(seen)
         st.checked_at = time.time()
         persist_states()
 
@@ -709,14 +718,17 @@ def create_app() -> Flask:
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
 
     def _host_item_names(h) -> list:
-        """Updatable item names from the host's last check — the edit
-        form's auto-items suggestions (qnap: App Center apps only, since
-        that is what auto-update applies)."""
+        """Item names the auto-update picker offers: everything a check
+        ever found (state.seen, so the list never shrinks) plus the
+        current items. QNAP: App Center apps only, since that is what
+        auto-update applies."""
         st = states.get(h.name)
-        items = (st.items if st else []) or []
+        pairs = [list(p) for p in ((st.seen if st else None) or [])
+                 if isinstance(p, (list, tuple)) and len(p) == 2]
+        pairs += [[i.name, i.kind] for i in ((st.items if st else None) or [])]
         if (getattr(h, "type", None) or "apt") == "qnap":
-            items = [i for i in items if i.kind == "qpkg"]
-        return sorted({i.name for i in items if i.updatable})
+            pairs = [p for p in pairs if p[1] == "qpkg"]
+        return sorted({p[0] for p in pairs if p[0]})
 
     @app.route("/hosts/<name>/edit")
     def hosts_edit(name):

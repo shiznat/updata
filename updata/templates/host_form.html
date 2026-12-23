@@ -7,7 +7,7 @@
 {% if host %}
 {% set cur_items = host.auto_items %}
 {% elif form and form.getlist is defined %}
-{% set cur_items = form.getlist("auto_items") %}
+{% set cur_items = (form.getlist("auto_items") | join(",")).split(",") %}
 {% else %}
 {% set cur_items = (form.get("auto_items", "") if form else "").split(",") %}
 {% endif %}
@@ -88,25 +88,25 @@
       auto-update — apply updates automatically when a check finds them
     </label>
     <div class="autoitems-wrap">
-      <span>Auto-update items <span class="dim">(nothing ticked = all updatable)</span></span>
+      <span>Auto-update items <span class="dim">(nothing = all updatable)</span></span>
+      <input name="auto_items" placeholder="comma-separated item names"
+             value="{{ cur_items | join(', ') }}">
       {% if all_items %}
       <div class="autoitems">
         {% for n in all_items %}
         <label class="checkline">
-          <input type="checkbox" name="auto_items" value="{{ n }}"
+          <input type="checkbox" data-item="{{ n }}"
                  {% if n in cur_items %}checked{% endif %}> {{ n }}
         </label>
         {% endfor %}
       </div>
-      <span class="dim small">Tick the items to apply automatically —
-        the list comes from the host's last check (QNAP: App Center apps
-        only; a firmware flash stays manual).</span>
+      <span class="dim small">Tick items or type names — the list grows
+        with every check (QNAP: App Center apps only; a firmware flash
+        stays manual).</span>
       {% else %}
-      <input name="auto_items" placeholder="comma-separated item names"
-             value="{{ cur_items | join(', ') }}">
-      <span class="dim small">Item names to apply automatically — no
-        suggestions yet: they appear after the host's first check, or
-        type comma-separated names.</span>
+      <span class="dim small">Item names to apply automatically — type
+        them now, or tick suggestions that appear after the host's
+        first check.</span>
       {% endif %}
     </div>
     <label class="checkline">
@@ -135,5 +135,20 @@
   }
   sel.addEventListener('change', apply);
   apply();
+})();
+(function () {
+  // auto-update items: the text field is the saved value; the tick-box
+  // picker (items the host has ever been seen to have) syncs into it
+  var aiText = document.querySelector('.autoitems-wrap input[name="auto_items"]');
+  if (!aiText) return;
+  document.querySelectorAll('.autoitems input[type="checkbox"]').forEach(function (cb) {
+    cb.addEventListener('change', function () {
+      var names = aiText.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      var i = names.indexOf(cb.getAttribute('data-item'));
+      if (cb.checked) { if (i < 0) names.push(cb.getAttribute('data-item')); }
+      else if (i >= 0) { names.splice(i, 1); }
+      aiText.value = names.join(', ');
+    });
+  });
 })();
 </script>

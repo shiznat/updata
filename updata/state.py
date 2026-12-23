@@ -53,6 +53,7 @@ class StateStore:
                 "error": st.error,
                 "reboot_required": st.reboot_required,
                 "reboot_pkgs": st.reboot_pkgs,
+                "seen": st.seen,
             }
         tmp = self.path.with_name(self.path.name + ".tmp")
         with self._lock:

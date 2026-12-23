@@ -101,8 +101,8 @@ intervals and system-alert thresholds.*
   until the host answers, then re-checks the flag)
 - **Auto-update** — opt-in per host: a check that finds items queues an
   upgrade automatically; optionally auto-reboot once it applies. The
-  add/edit host form picks the items to apply from the host's last
-  check (a tick-box list; nothing ticked = all updatable)
+  add/edit host form picks items by typed names or a tick-box picker
+  that grows with every check (nothing selected = all updatable)
 - Check state persists across restarts (`data/state.json`); one job per host
   at a time (duplicates rejected with 409)
 
