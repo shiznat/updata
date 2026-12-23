@@ -59,6 +59,24 @@ def version_key(v: str):
     return tuple(int(x) for x in re.split(r"[.\-]", v) if x.isdigit())
 
 
+def version_gt(src: str, cur: str) -> bool:
+    """True when src is a strictly newer release than cur.
+
+    The qpkg registry can record a coarser version than a vendor feed —
+    Plex's qpkg.conf says 1.43.6 while the Plex feed reports
+    1.43.6.11212-fa660d0cd for the very build already installed. When the
+    leading components match, the longer version only carries extra build
+    metadata — the same release — so it is not "newer"; only a differing
+    leading component makes it an update.
+    """
+    sk = version_key(src)
+    ck = version_key(cur)
+    n = min(len(sk), len(ck))
+    if n and sk[:n] == ck[:n]:
+        return False
+    return sk > ck
+
+
 def _fetch(url: str, timeout: int = 15) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "updata/0.2"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -119,7 +137,7 @@ class QnapBackend(Backend):
 
         items: list[UpdateItem] = []
         if cur:
-            updatable = bool(latest and version_key(latest) > version_key(cur))
+            updatable = bool(latest and version_gt(latest, cur))
             items.append(
                 UpdateItem(
                     name="QTS firmware",
@@ -154,7 +172,7 @@ class QnapBackend(Backend):
                 continue
             updatable = bool(
                 src["version"] and qcur
-                and version_key(src["version"]) > version_key(qcur)
+                and version_gt(src["version"], qcur)
             )
             # only apps with a pending update are listed — the table is an
             # update list, and installed-and-current apps are just noise
@@ -246,7 +264,7 @@ class QnapBackend(Backend):
             if not src or not src.get("url"):
                 continue
             if all_mode:
-                if qcur and version_key(src["version"]) > version_key(qcur):
+                if qcur and version_gt(src["version"], qcur):
                     targets.append(internal)
             elif internal in selected or disp in selected:
                 targets.append(internal)

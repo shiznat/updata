@@ -78,7 +78,7 @@ QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <item>
     <name><![CDATA[Container Station]]></name>
     <internalName>ContainerStation</internalName>
-    <version>3.1.4</version>
+    <version>3.1.4.2954</version>
     <platform>
       <platformID>TS-NASX86</platformID>
       <location>https://download.qnap.com/QPKG/ContainerStation_3.1.4_x86_64.qpkg</location>
@@ -428,11 +428,22 @@ def test_qnap_backend():
     check("no-image instructions", any("firmware_image" in l for l in job.lines))
 
     # version comparison
-    from updata.backends.qnap import latest_in_series, version_key
+    from updata.backends.qnap import latest_in_series, version_key, version_gt
     check("version_key", version_key("5.2.12") > version_key("5.2.10"))
     check("series filter", latest_in_series(QNAP_XML, "5.2.10") == "5.2.12")
     check("up to date", latest_in_series(
         '<f version="5.2.10"/>', "5.2.10") == "5.2.10")
+    # version_gt: a source version that only extends the installed version
+    # with build metadata is the same release, not an update (the Plex
+    # qpkg.conf / feed granularity mismatch)
+    check("version_gt: build suffix is same release",
+          version_gt("1.43.6.11212-fa660d0cd", "1.43.6") is False)
+    check("version_gt: real update",
+          version_gt("1.43.7.11300-abc", "1.43.6") is True)
+    check("version_gt: plain newer",
+          version_gt("1.42.0", "1.41.0") is True)
+    check("version_gt: equal is not newer",
+          version_gt("1.42.0", "1.42.0") is False)
 
     # qpkg support
     FakeSSH.qpkg_upgraded.clear()
@@ -465,6 +476,8 @@ def test_qnap_backend():
     from updata.qpkg import QPKG_LIST_CMD
     check("qpkg list reads Version from qpkg.conf",
           'getcfg "$s" Version' in QPKG_LIST_CMD, QPKG_LIST_CMD[:160])
+    check("qpkg list reads Display_Name from qpkg.conf",
+          'getcfg "$s" Display_Name' in QPKG_LIST_CMD, QPKG_LIST_CMD[:160])
 
     job = FakeJob()
     backend.upgrade(job, ["Plex Media Server"])

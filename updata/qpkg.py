@@ -33,7 +33,8 @@ QPKG_LIST_CMD = (
     'v=$(/sbin/getcfg "$s" Version -d "" -f /etc/config/qpkg.conf 2>/dev/null); '
     '[ -n "$v" ] || v=$(sed -n "s/^Version=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d \'"\'); '
     """[ -n "$v" ] || v=$(sed -n "s/^QPKG_VER=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d '"'); """
-    """n=$(sed -n "s/^QPKG_DISPLAY_NAME=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d '"'); """
+    'n=$(/sbin/getcfg "$s" Display_Name -d "" -f /etc/config/qpkg.conf 2>/dev/null); '
+    """[ -n "$n" ] || n=$(sed -n "s/^QPKG_DISPLAY_NAME=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d '"'); """
     '[ -n "$n" ] || n="$s"; '
     'echo "$s|$p|$v|$n"; '
     "done"
