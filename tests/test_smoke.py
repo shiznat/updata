@@ -2221,6 +2221,26 @@ def test_app():
           and "card-id" in body_dash)
     client.post("/api/dashboard/sort", json={"sort": "custom"})
 
+    # v0.67.4: label/auto-update tags render inside the card head beside
+    # the name (the row wraps so they drop below only when they don't
+    # fit) — not on their own row under the conn line
+    client.application.extensions["store"].get("fake").labels = ["vm"]
+    _tb = client.get("/").get_data(as_text=True)
+    _fi2 = _tb.index('data-host="fake"')
+    _fh = _tb.index('<div class="card-head">', _fi2)
+    _fhe = _tb.index('</div>', _fh)
+    _fconn = _tb.index('<div class="card-conn">', _fi2)
+    _fstats = _tb.index('<div class="card-stats">', _fi2)
+    check("label tag sits in the card head beside the name",
+          '<span class="tag">vm</span>' in _tb[_fh:_fhe],
+          _tb[_fh:_fhe][:120])
+    check("no bare tag row between conn and stats",
+          'class="tag"' not in _tb[_fconn:_fstats],
+          _tb[_fconn:_fstats][:120])
+    _css = (ROOT / "updata" / "static" / "style.css").read_text()
+    check("card-head wraps; health pill pinned right",
+          "flex-wrap: wrap" in _css and ".card-head > .pill" in _css)
+
     # notifications live in the settings page now — /notifications redirects
     # there, and the save round-trip still posts to /notifications
     r = client.get("/notifications", follow_redirects=False)

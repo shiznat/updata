@@ -91,7 +91,13 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   padding: 16px; display: flex; flex-direction: column; gap: 6px;
 }
-.card-head { display: flex; align-items: center; justify-content: space-between; }
+/* v0.67.4: label/auto-update tags sit beside the name; the row wraps so
+   they drop below only when they don't fit. The health pill keeps the
+   right edge via margin-left:auto — replaces space-between (the auto
+   margin absorbs the free space, same result with tags in between). */
+.card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; }
+.card-head > .pill { margin-left: auto; white-space: nowrap; flex: none; }
+.card-head .tag { margin-right: 0; }
 /* connection-details row: address left, reboot pill right (v0.51.0) —
    the address wraps to a second line on narrow cards */
 .card-conn { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

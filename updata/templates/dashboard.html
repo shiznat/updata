@@ -43,6 +43,8 @@
         <span class="drag-grip" draggable="true" title="drag to reorder">⠿</span>
         <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
       </span>
+      {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
+      {% if host.auto_update %}<span class="tag" title="{% if host.auto_sources %}auto-update: {{ host.auto_sources | join(', ') }}{% else %}auto-update: all updatable{% endif %}{% if host.auto_reboot %}; reboots after applying{% endif %}">⟳ auto-update{% if host.auto_reboot %} + reboot{% endif %}</span>{% endif %}
       {% if job %}<span class="pill pill-run" data-active="{{ host.name }}">working…</span>
       {% elif st.error %}<span class="pill pill-err" title="{{ st.error }}">error</span>
       {% elif is_offline %}<span class="pill pill-off" title="not responding to checks">offline</span>
@@ -52,8 +54,6 @@
       <span class="dim mono">{{ host.address }}</span>
       {% if flagged %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
     </div>
-    {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
-    {% if host.auto_update %}<span class="tag" title="{% if host.auto_sources %}auto-update: {{ host.auto_sources | join(', ') }}{% else %}auto-update: all updatable{% endif %}{% if host.auto_reboot %}; reboots after applying{% endif %}">⟳ auto-update{% if host.auto_reboot %} + reboot{% endif %}</span>{% endif %}
     <div class="card-stats">
       {% if job and job.kind == 'check' %}
         <span class="dim">checking…</span>
