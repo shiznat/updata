@@ -44,9 +44,9 @@
         <span class="err-text">{{ st.error }}</span>
       {% else %}
         {% set updatable = st.items | selectattr('updatable') | list %}
-        <span class="stat"><b>{{ updatable | length }}</b> upgradable</span>
         {% set sec = st.items | selectattr('security') | list | length %}
-        {% if sec %}<span class="stat sec">{{ sec }} security</span>{% endif %}
+        <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
+        {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
       {% endif %}
     </div>
     {% if st.system %}

@@ -1225,6 +1225,7 @@ def test_app():
     check("dashboard lists hosts", all(h in body for h in ("fake", "slow", "qnap1")))
     check("dashboard meters", 'meter-label">CPU' in body and "21.2%" in body, body[:200])
     check("dashboard meter tiers", "meter-fill ok" in body and "meter-fill hot" in body, body[:200])
+    check("card stat chips", "stat-chip" in body and "stat-chip zero" in body, body[:200])
 
     # ssh keys page + generation + ssh-test
     r = client.get("/keys")
@@ -1287,6 +1288,8 @@ def test_app():
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell open button", 'id="btn-shell"' in body)
     check("css cache-bust", "style.css?v=" in body)
+    check("host summary chips", "stat-chip" in body and "stat-chip sec" in body
+          and "stat-chip reboot" in body, body[:200])
 
     # dashboard reboot badge
     r = client.get("/")

@@ -76,10 +76,22 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; }
 .card-title { font-size: 17px; font-weight: 600; color: var(--text); text-decoration: none; }
 .card-title:hover { color: var(--accent); }
-.card-stats { display: flex; gap: 14px; margin-top: 4px; }
+.card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .stat { font-size: 14px; }
 .stat b { font-size: 18px; }
 .stat.sec { color: var(--amber); }
+/* stat chips — dashboard cards + host summary */
+.stat-chip {
+  display: inline-flex; align-items: center; gap: 7px; line-height: 1;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+  padding: 5px 11px; font-size: 12px; color: var(--dim);
+}
+.stat-chip b { font-size: 15px; font-weight: 700; color: var(--text); }
+.stat-chip.zero b { color: var(--green); }
+.stat-chip.sec { border-color: #443518; }
+.stat-chip.sec b { color: var(--amber); }
+.stat-chip.reboot { border-color: #443518; color: var(--amber); }
+.chip-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
 
 /* host page */
