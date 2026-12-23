@@ -35,6 +35,8 @@
   {% set st = states[host.name] %}
   {% set job = active[host.name] %}
   {% set flagged = st.reboot_required and not st.error %}
+  {% set updatable = st.items | selectattr('updatable') | list %}
+  {% set is_offline = host.name in offline %}
   <div class="card{% if flagged %} reboot-flagged{% endif %}" data-host="{{ host.name }}">
     <div class="card-head">
       <span class="card-id">
@@ -42,9 +44,11 @@
         <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
       </span>
       {% if job %}<span class="pill pill-run" data-active="{{ host.name }}">working…</span>
-      {% elif st.error %}<span class="pill pill-err">error</span>
-      {% else %}<span class="pill pill-ok">ok</span>{% endif %}
-      {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
+      {% elif st.error %}<span class="pill pill-err" title="{{ st.error }}">error</span>
+      {% elif is_offline %}<span class="pill pill-off" title="not responding to checks">offline</span>
+      {% else %}<span class="pill pill-ok" title="online, no errors">ok</span>{% endif %}
+      {% if flagged %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>
+      {% elif updatable %}<span class="pill pill-pend" title="updates pending">⟳ {{ updatable | length }} update{{ 's' if updatable | length != 1 }}</span>{% endif %}
     </div>
     <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
     {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
@@ -55,7 +59,6 @@
       {% elif st.error %}
         <span class="err-text">{{ st.error }}</span>
       {% else %}
-        {% set updatable = st.items | selectattr('updatable') | list %}
         {% set sec = st.items | selectattr('security') | list | length %}
         <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
@@ -98,12 +101,15 @@
 <div class="card runner-card" data-host="{{ self_host.name }}">
   {% set st = states[self_host.name] %}
   {% set job = active[self_host.name] %}
+  {% set self_updatable = st.items | selectattr('updatable') | list %}
   <div class="card-head">
     <a class="card-title" href="/h/{{ self_host.name }}">{{ self_host.name }}</a>
     {% if job %}<span class="pill pill-run" data-active="{{ self_host.name }}">working…</span>
-    {% elif st.error %}<span class="pill pill-err">error</span>
-    {% else %}<span class="pill pill-ok">ok</span>{% endif %}
-    {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
+    {% elif st.error %}<span class="pill pill-err" title="{{ st.error }}">error</span>
+    {% elif self_host.name in offline %}<span class="pill pill-off" title="not responding to checks">offline</span>
+    {% else %}<span class="pill pill-ok" title="online, no errors">ok</span>{% endif %}
+    {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>
+    {% elif self_updatable %}<span class="pill pill-pend" title="updates pending">⟳ {{ self_updatable | length }} update{{ 's' if self_updatable | length != 1 }}</span>{% endif %}
   </div>
   <div class="dim mono">{{ self_host.address }}{% if self_host.sudo %} · sudo{% endif %} · v{{ app_version }}{% if git_head %} · {{ git_head }}{% endif %}</div>
   <div class="card-stats">

@@ -70,6 +70,8 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .pill-err { color: var(--red); border-color: #5a3030; }
 .pill-run { color: var(--amber); border-color: #5a4a26; }
 .pill-reboot { color: var(--amber); border-color: #5a4a26; }
+.pill-off { color: var(--red); border-color: #5a3030; }
+.pill-pend { color: var(--amber); border-color: #5a4a26; }
 .tag {
   display: inline-block; font-size: 11px; padding: 1px 7px; margin: 2px 4px 2px 0;
   border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--dim);

@@ -2106,6 +2106,37 @@ def test_app():
     check("fleet reboot route", r.status_code == 200
           and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
 
+    # -- two-badge card split: health pill (ok/offline/error/working) +
+    # pending pill (reboot or N updates) --
+    from updata.backends import UpdateItem
+    _states = client.application.extensions["states"]
+    _off = client.application.extensions["offline_since"]
+    # settle any in-flight jobs on the two hosts we control
+    for _hn in ("fake", "qnap1"):
+        for _ in range(100):
+            act = client.get("/api/host/%s/active" % _hn).get_json() or {}
+            if act.get("job") is None:
+                break
+            time.sleep(0.1)
+    # fake: seen, no error, 2 updatable -> ok + a "2 updates" pending pill
+    _states["fake"].items = [
+        UpdateItem("bash", "1", "2", "jammy-security", security=True),
+        UpdateItem("acl", "1", "2", "jammy", security=False),
+    ]
+    _states["fake"].checked_at = time.time()
+    _states["fake"].error = None
+    # qnap1: outage clock set -> offline pill
+    _off["qnap1"] = time.time()
+    _states["qnap1"].error = None
+    r = client.get("/")
+    two_body = r.get_data(as_text=True)
+    check("card health pill: ok for a seen, idle host", "pill-ok" in two_body)
+    check("card health pill: offline when the outage clock is set",
+          "pill-off" in two_body and ">offline<" in two_body)
+    check("card pending pill: N updates for updatable items",
+          "pill-pend" in two_body and "2 updates" in two_body)
+    _off.pop("qnap1", None)
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
     import shutil as _shutil
