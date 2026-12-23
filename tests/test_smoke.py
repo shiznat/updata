@@ -1004,6 +1004,35 @@ def test_notify():
           and nmo.state()["downhost"].get("off_fp") is None)
     check("recovery re-arms a new outage",
           nmo.notify_offline("downhost", 320) is not None)
+    check("reboot_grace defaults to 15",
+          nmo.config()["offline_alerts"].get("reboot_grace") == 15,
+          str(nmo.config()["offline_alerts"]))
+    # reboot context (v0.57): past the grace window the alert escalates
+    nrb = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nrb.close()
+    nmr = NotifyManager(nrb.name)
+    nmr.save({"enabled": True, "interval_hours": 0, "categories": cats,
+              "services": [{"type": "discord",
+                            "webhook_url": "https://example.test/hook",
+                            "enabled": True}],
+              "offline_alerts": {"enabled": True, "after_minutes": 5,
+                                 "reboot_grace": 15}})
+    sent_r = []
+    nmr.send = lambda url, embeds: (sent_r.append(embeds), (True, "HTTP 204"))[1]
+    line_r = nmr.notify_offline("rbhost", 320, rebooted=True,
+                                since_reboot_s=1000, grace_s=900)
+    check("reboot-aware offline alert", line_r is not None
+          and "after reboot" in line_r, str(line_r))
+    check("reboot-aware offline title",
+          sent_r and sent_r[0][0]["title"] == "updata — rbhost ⚠ offline after reboot",
+          sent_r[0][0]["title"] if sent_r else "—")
+    check("reboot-aware offline body",
+          sent_r and "after a reboot" in sent_r[0][0]["description"],
+          sent_r[0][0]["description"][:80] if sent_r else "—")
+    line_b = nmr.notify_online("rbhost", 320, rebooted=True)
+    check("reboot-aware recovery note", line_b is not None
+          and any("after a reboot" in e[0]["description"] for e in sent_r[1:]),
+          str([e[0]["description"][:60] for e in sent_r[1:]]))
     cfgd2 = nmo.config()
     cfgd2["offline_alerts"] = {"enabled": False, "after_minutes": 5}
     nmo.save(cfgd2)
@@ -1756,6 +1785,21 @@ def test_app():
     check("reboot submitted", r.status_code == 200)
     rid = r.get_json()["job"]["id"]
     check("reboot kind", r.get_json()["job"]["kind"] == "reboot")
+    # the reboot records a marker for the reboot-aware offline alerts
+    # (v0.57) — caught while the job runs, before any stats cycle could
+    # pop it on recovery
+    marks_file = Path(authdir) / "reboot_expected.json"
+    marks_rb = {}
+    for _ in range(60):
+        try:
+            marks_rb = _json.loads(marks_file.read_text())
+        except Exception:
+            marks_rb = {}
+        if "fake" in marks_rb:
+            break
+        time.sleep(0.05)
+    check("reboot job records the reboot marker", "fake" in marks_rb,
+          str(marks_rb))
     for _ in range(50):
         r = client.get(f"/api/jobs/{rid}")
         job = r.get_json()["job"]
@@ -1952,6 +1996,36 @@ def test_app():
     check("cycle: outage clock cleared", "fake" not in off_since,
           str(list(off_since)))
 
+    # reboot-aware offline alerts (v0.57): a host updata rebooted stays
+    # quiet inside the grace window; past it, one "still offline after
+    # reboot" alert fires instead, and the recovery note says so
+    marks = app.extensions["reboot_marks"]
+    sampler.sample = lambda h: None  # unreachable again
+    off_since["fake"] = time.time() - 400  # past the 5-minute threshold
+    marks["fake"] = {"started_at": time.time() - 400}  # rebooted 400s ago
+    act["ts"] = time.time()
+    n_before = len(sent_embeds)
+    cycle()
+    check("cycle: offline deferred inside reboot grace",
+          not any("offline" in (e.get("title") or "")
+                  for e in sent_embeds[n_before:]),
+          str([e.get("title") for e in sent_embeds[n_before:]]))
+    marks["fake"]["started_at"] = time.time() - 1000  # grace (15m) elapsed
+    cycle()
+    check("cycle: offline escalates past reboot grace",
+          any("offline after reboot" in (e.get("title") or "")
+              for e in sent_embeds[n_before:]),
+          str([e.get("title") for e in sent_embeds[n_before:]]))
+    sampler.sample = real_sample  # back online
+    cycle()
+    check("cycle: recovery note mentions the reboot",
+          any("back online" in (e.get("title") or "")
+              and "after a reboot" in (e.get("description") or "")
+              for e in sent_embeds[n_before:]),
+          str([e.get("title") for e in sent_embeds[n_before:]]))
+    check("cycle: reboot marker cleared on recovery", "fake" not in marks,
+          str(list(marks)))
+
     # -- ha hosts ride the same cycle, but only when they also carry SSH
     # credentials: a token-only ha host is skipped (and stays out of the
     # offline clock), an ha host with a key or password is sampled like
@@ -2088,6 +2162,24 @@ def test_app():
     check("offline alerts round-trip",
           'value="7' in body
           and 'name="offline_enabled" checked' in body)
+
+    # reboot grace (v0.57): renders with the fleet default, round-trips
+    check("reboot grace field renders",
+          '<input name="offline_grace" type="number" min="1" max="1440" value="15">' in body,
+          "—")
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "offline_enabled": "on", "offline_after": "7",
+        "offline_grace": "20",
+    }, follow_redirects=True)
+    check("reboot grace saved", "saved" in r.get_data(as_text=True))
+    body = client.get("/settings").get_data(as_text=True)
+    check("reboot grace round-trip",
+          '<input name="offline_grace" type="number" min="1" max="1440" value="20">' in body,
+          "—")
 
     # -- per-host notification tabs: every host gets a tab after the enabled
     #    checkbox, overriding the fleet defaults for that host alone --

@@ -59,7 +59,8 @@ DEFAULTS = {
     "categories": {c: True for c in CATEGORIES},
     "system_alerts": {"enabled": True, "disk_pct": 90, "cpu_pct": 85,
                       "cpu_minutes": 5, "mem_pct": 90},
-    "offline_alerts": {"enabled": True, "after_minutes": 5},
+    "offline_alerts": {"enabled": True, "after_minutes": 5,
+                       "reboot_grace": 15},
     "services": [],
     # per-host notification overrides: {name: {categories, system_alerts,
     # offline_alerts}} — a host with no entry inherits the fleet defaults
@@ -343,7 +344,22 @@ class NotifyManager:
         )
 
     @staticmethod
-    def offline_message(host: str, down_s: float) -> Message:
+    def offline_message(host: str, down_s: float, rebooted: bool = False,
+                        since_reboot_s: float | None = None,
+                        grace_s: float | None = None) -> Message:
+        if rebooted and since_reboot_s is not None:
+            window = (f" — past the {_fmt_duration(grace_s)} grace window"
+                      if grace_s else "")
+            return Message(
+                title=f"updata — {host} ⚠ offline after reboot",
+                lines=[f"**{host}** has been down "
+                       f"**{_fmt_duration(since_reboot_s)}** after a "
+                       f"reboot{window}.",
+                       "",
+                       "The stats sampler got no response — no SSH or stats "
+                       "from the host."],
+                color=RED,
+            )
         return Message(
             title=f"updata — {host} ⚠ offline",
             lines=[f"**{host}** has been unreachable for "
@@ -355,11 +371,13 @@ class NotifyManager:
         )
 
     @staticmethod
-    def online_message(host: str, down_s: float) -> Message:
+    def online_message(host: str, down_s: float,
+                       rebooted: bool = False) -> Message:
         return Message(
             title=f"updata — {host} ✓ back online",
             lines=[f"**{host}** is answering again "
-                   f"(was unreachable for {_fmt_duration(down_s)})."],
+                   f"(was unreachable for {_fmt_duration(down_s)})"
+                   + (" — back after a reboot." if rebooted else ".")],
             color=GREEN,
         )
 
@@ -430,10 +448,14 @@ class NotifyManager:
         return self._result_line(
             results, f"notified ({summary})", "SEND FAILED")
 
-    def notify_offline(self, host: str, down_s: float) -> str | None:
+    def notify_offline(self, host: str, down_s: float, rebooted: bool = False,
+                       since_reboot_s: float | None = None,
+                       grace_s: float | None = None) -> str | None:
         """A host has been unreachable for at least offline_alerts.
         after_minutes. Deduped per outage: off_fp is set on send and cleared
-        by notify_online, so one long outage alerts exactly once."""
+        by notify_online, so one long outage alerts exactly once. With
+        `rebooted` (updata rebooted this host and it is still down past the
+        grace window) the message escalates to "still offline after reboot"."""
         cfg = self.config()
         oa = self.effective_offline(host)
         if not cfg.get("enabled", True):
@@ -446,19 +468,26 @@ class NotifyManager:
         if st.get("off_fp"):
             return None  # already alerted for this outage
         fp = self.fingerprint("off:" + host, {"state": "down"})
-        results = self.dispatch(self.offline_message(host, down_s), cfg)
+        results = self.dispatch(
+            self.offline_message(host, down_s, rebooted=rebooted,
+                                 since_reboot_s=since_reboot_s,
+                                 grace_s=grace_s), cfg)
         ok = any(r[1] for r in results)
         self._patch_state(host, off_fp=fp, off_ts=time.time(), off_ok=ok,
                           off_down_s=down_s, ok=ok)
-        return self._result_line(
-            results,
-            f"offline: {host} unreachable {_fmt_duration(down_s)}",
-            "offline alert FAILED")
+        if rebooted and since_reboot_s is not None:
+            ok_line = (f"still offline: {host} "
+                       f"{_fmt_duration(since_reboot_s)} after reboot")
+        else:
+            ok_line = f"offline: {host} unreachable {_fmt_duration(down_s)}"
+        return self._result_line(results, ok_line, "offline alert FAILED")
 
-    def notify_online(self, host: str, down_s: float) -> str | None:
+    def notify_online(self, host: str, down_s: float,
+                      rebooted: bool = False) -> str | None:
         """A host answers again. Sends a recovery note only if an offline
         alert was actually sent for this outage; always clears the offline
-        state so a future outage re-alerts."""
+        state so a future outage re-alerts. `rebooted` notes the return
+        came after a reboot updata issued."""
         cfg = self.config()
         oa = self.effective_offline(host)
         st = self.state().get(host) or {}
@@ -473,7 +502,8 @@ class NotifyManager:
             return None
         if not self.services_configured(cfg):
             return None
-        results = self.dispatch(self.online_message(host, down_s), cfg)
+        results = self.dispatch(
+            self.online_message(host, down_s, rebooted=rebooted), cfg)
         return self._result_line(
             results,
             f"back online ({_fmt_duration(down_s)} down)",

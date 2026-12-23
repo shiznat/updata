@@ -179,11 +179,17 @@
       <label>Alert after unreachable for (minutes)
         <input name="{{ prefix }}offline_after" type="number" min="1" max="1440" value="{{ oa.after_minutes }}">
       </label>
+      <label>Reboot grace (minutes)
+        <input name="{{ prefix }}offline_grace" type="number" min="1" max="1440" value="{{ oa.reboot_grace | int }}">
+      </label>
     </div>
     {% if show_intervals %}
     <p class="dim small" style="margin:6px 0 0">
       A host is flagged offline once it has missed samples for this long —
       one alert per outage, plus a recovery note when it answers again.
+      A host updata rebooted is expected to be down briefly: inside the
+      reboot-grace window the alert is deferred, and past it one
+      <b>still offline after reboot</b> alert fires instead.
       API-monitored (HA) hosts are reached over their API, not SSH, so
       they aren't covered here.
     </p>

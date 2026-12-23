@@ -67,6 +67,11 @@ def _selfreboot_marker() -> Path:
     return Path(base) / "pending_reboot.json"
 
 
+def _reboot_marks_path() -> Path:
+    base = os.environ.get("UPDATA_DATA") or str(BASE_DIR / "data")
+    return Path(base) / "reboot_expected.json"
+
+
 def _selfupdate_marker() -> Path:
     base = os.environ.get("UPDATA_DATA") or str(BASE_DIR / "data")
     return Path(base) / "pending_selfupdate.json"
@@ -434,6 +439,12 @@ def create_app() -> Flask:
                 }))
             except Exception:  # noqa: BLE001
                 pass
+        # reboot-aware offline alerts: record the reboot so the outage
+        # clock defers the offline alert inside the grace window (and
+        # escalates past it). File-backed — a self-reboot kills the
+        # process mid-flight, same as the verification marker above.
+        _reboot_marks[host.name] = {"started_at": time.time()}
+        _persist_reboot_marks()
         job.line(f"issuing reboot on {host.name}")
         try:
             rc = h.stream("reboot", job.line, sudo=True)
@@ -1212,6 +1223,7 @@ def create_app() -> Flask:
             sub_off = {
                 "enabled": f.get(pre + "offline_enabled") == "on",
                 "after_minutes": _num(pre + "offline_after", eff_off.get("after_minutes", 5), 1, 1440),
+                "reboot_grace": _num(pre + "offline_grace", eff_off.get("reboot_grace", 15), 1, 1440),
             }
             if sub_off != eff_off:
                 entry["offline_alerts"] = sub_off
@@ -1252,6 +1264,7 @@ def create_app() -> Flask:
             "offline_alerts": {
                 "enabled": f.get("offline_enabled") == "on",
                 "after_minutes": _num("offline_after", 5, 1, 1440),
+                "reboot_grace": _num("offline_grace", 15, 1, 1440),
             },
             "hosts": hosts_cfg,
         }
@@ -1301,6 +1314,29 @@ def create_app() -> Flask:
     # offline_alerts.after_minutes; a successful sample clears the clock.
     _offline_since: dict[str, float] = {}
 
+    # reboot-aware offline alerts: job_reboot records each host it reboots
+    # (file-backed — a self-reboot kills the process mid-flight); the
+    # outage clock defers the offline alert inside the reboot-grace window
+    # and escalates past it. Entries older than 24h are pruned on load.
+    def _load_reboot_marks() -> dict:
+        try:
+            rec = json.loads(_reboot_marks_path().read_text())
+        except Exception:  # noqa: BLE001
+            return {}
+        now = time.time()
+        return {k: v for k, v in (rec or {}).items()
+                if isinstance(v, dict)
+                and now - float(v.get("started_at") or 0) < 86400}
+
+    def _persist_reboot_marks() -> None:
+        try:
+            _reboot_marks_path().write_text(json.dumps(_reboot_marks))
+        except Exception:  # noqa: BLE001
+            pass
+
+    _reboot_marks = _load_reboot_marks()
+    app.extensions["reboot_marks"] = _reboot_marks
+
     def _offline_threshold_s(host_name: str | None = None) -> float:
         """Offline-alert threshold in seconds — the fleet default, or a
         host's own override when host_name is given."""
@@ -1330,20 +1366,43 @@ def create_app() -> Flask:
             now = time.time()
             if snap is None:
                 # unreachable: start (or continue) the outage clock and
-                # alert once it has been down for at least the threshold
+                # alert once it has been down for at least the threshold —
+                # unless updata rebooted this host recently and the reboot
+                # grace window hasn't elapsed (a reboot is expected
+                # downtime; past the grace, one "still offline after
+                # reboot" alert fires instead)
                 since = _offline_since.setdefault(h.name, now)
                 if now - since >= _offline_threshold_s(h.name):
+                    rb = _reboot_marks.get(h.name)
                     try:
-                        notify.notify_offline(h.name, now - since)
-                    except Exception:  # noqa: BLE001
-                        pass
+                        grace_s = float(notify.effective_offline(h.name)
+                                        .get("reboot_grace", 15)) * 60
+                    except (TypeError, ValueError):
+                        grace_s = 900.0
+                    if rb and now - float(rb.get("started_at") or 0) < grace_s:
+                        pass  # inside the expected reboot window — deferred
+                    else:
+                        try:
+                            notify.notify_offline(
+                                h.name, now - since, rebooted=bool(rb),
+                                since_reboot_s=(now
+                                                - float(rb.get("started_at") or 0))
+                                if rb else None,
+                                grace_s=grace_s)
+                        except Exception:  # noqa: BLE001
+                            pass
                 continue
-            # reachable: clear the outage clock + a recovery note if this
-            # outage had actually alerted
+            # reachable: clear the reboot marker (the window is over) and
+            # the outage clock + a recovery note if this outage had
+            # actually alerted
+            rb = _reboot_marks.pop(h.name, None)
+            if rb is not None:
+                _persist_reboot_marks()
             if h.name in _offline_since:
                 down_for = now - _offline_since.pop(h.name)
                 try:
-                    notify.notify_online(h.name, down_for)
+                    notify.notify_online(h.name, down_for,
+                                         rebooted=rb is not None)
                 except Exception:  # noqa: BLE001
                     pass
             try:

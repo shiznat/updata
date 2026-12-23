@@ -350,6 +350,12 @@ High-priority findings go to a Discord webhook — noise-controlled:
   is active, every `idle_stats_interval` (default 300s) while idle — the
   idle rate is guarded so the sustained-CPU alert keeps firing. Both
   fields carry inline hints explaining the two-tier behavior
+- **Reboot-aware offline alerts**: a host updata reboots is expected to be
+  down briefly — inside the **reboot grace** window (default 15 min,
+  Settings → Notifications) the offline alert is deferred; past it, one
+  "still offline after reboot" alert fires instead, and the recovery note
+  says the host came back after a reboot. The grace field is per-host
+  overridable like the rest of the offline-alerts group
 - Config + last-notified state in `data/notify.json` (0600); the "Send
   test message" button verifies the webhook end to end
 - Create the webhook: Discord channel → Settings → Integrations →
