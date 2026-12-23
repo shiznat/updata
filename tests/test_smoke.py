@@ -2496,7 +2496,7 @@ def test_hosts():
     r = client.get("/hosts/new")
     check("new form 200", r.status_code == 200)
     check("new form styled (base layout)",
-          "fleet updates" in r.get_data(as_text=True)
+          "up to data" in r.get_data(as_text=True)
           and "← hosts" in r.get_data(as_text=True))
 
     # create
@@ -2516,7 +2516,7 @@ def test_hosts():
     r = client.post("/hosts", data={"name": "beta", "host": "10.9.9.9"})
     check("duplicate 400", r.status_code == 400, str(r.status_code))
     check("duplicate error shown", "already exists" in r.get_data(as_text=True))
-    check("duplicate error styled", "fleet updates" in r.get_data(as_text=True))
+    check("duplicate error styled", "up to data" in r.get_data(as_text=True))
 
     # invalid port
     r = client.post("/hosts", data={"name": "gamma", "port": "99999"})
@@ -2534,7 +2534,7 @@ def test_hosts():
     body = r.get_data(as_text=True)
     check("rename error shown", "immutable" in body)
     check("rename error styled (edit layout)",
-          "Edit host" in body and "fleet updates" in body)
+          "Edit host" in body and "up to data" in body)
 
     # edit: change user/port, blank password = keep
     r = client.post("/hosts/beta", data={
