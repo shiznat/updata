@@ -1700,11 +1700,15 @@ def test_app():
           st["fake"].system is not None,
           str(st["fake"].system))
 
-    # notifications settings page + save round-trip
-    r = client.get("/notifications")
-    check("notifications page 200", r.status_code == 200)
+    # notifications live in the settings page now — /notifications redirects
+    # there, and the save round-trip still posts to /notifications
+    r = client.get("/notifications", follow_redirects=False)
+    check("notifications redirects to settings", r.status_code == 302
+          and "/settings" in r.headers.get("Location", ""), str(r.status_code))
+    r = client.get("/settings")
+    check("settings page 200", r.status_code == 200)
     body = r.get_data(as_text=True)
-    check("notifications form", "Webhook URL" in body
+    check("notifications form in settings", "Webhook URL" in body
           and "Send test message" in body)
     check("last-notified listed", "fake" in body and "qnap1" in body)
     r = client.post("/notifications", data={
@@ -1714,7 +1718,7 @@ def test_app():
         "cat_firmware": "on", "cat_qpkg": "on",
     }, follow_redirects=True)
     check("notifications saved", "saved" in r.get_data(as_text=True))
-    r = client.get("/notifications")
+    r = client.get("/settings")
     check("config round-trip via UI",
           "hook2" in r.get_data(as_text=True)
           and 'value="12' in r.get_data(as_text=True))
@@ -1728,7 +1732,7 @@ def test_app():
         "cat_firmware": "on", "cat_qpkg": "on",
     }, follow_redirects=True)
     check("stats interval clamp save", "saved" in r.get_data(as_text=True))
-    r = client.get("/notifications")
+    r = client.get("/settings")
     check("stats interval clamped to 15", 'value="15' in r.get_data(as_text=True))
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)

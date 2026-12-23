@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (582 checks), but it
+> progresses — the code is complete and smoke-tested (583 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -149,10 +149,12 @@ intervals and system-alert thresholds.*
 - **Discord notifications** — high-priority findings (security/kernel/
   reboot/firmware/qpkg/ha, each toggleable) pushed to a webhook with per-host
   fingerprint dedupe; findings are logged on every check regardless
-- **Scheduled checks** — optional interval (hours) from the 🔔 page; every
+- **Scheduled checks** — optional interval (hours) from the Notifications
+  section in Settings; every
   idle host is checked automatically, findings deduped per host
-- **Settings hub** — username, password and server port from `/settings`;
-  no config-file digging for the UI's own knobs
+- **Settings hub** — username, password, server port and the Discord
+  notifications config from `/settings`; no config-file digging for the UI's
+  own knobs
 - **System info + threshold alerts** — configurable sampler (default 60s;
   CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages
   tiered in the same green/amber/red palette as the dashboard's
@@ -303,7 +305,7 @@ hashlib, so the Pi needs no bcrypt/passlib:
 
 High-priority findings go to a Discord webhook — noise-controlled:
 
-- **Categories** (each toggleable at `/notifications`, 🔔 in the topbar):
+- **Categories** (each toggleable in the Notifications section of Settings):
   security updates, kernel updates (`linux-image*`, `pve-kernel*`, …),
   pending reboot, QNAP firmware, QNAP qpkg updates, Home Assistant releases
 - **Deduplicated per host**: findings are fingerprinted; you're notified
@@ -311,11 +313,12 @@ High-priority findings go to a Discord webhook — noise-controlled:
   every check — Proxmox's pile of point releases stays quiet
 - Every check job logs its findings (`high priority: 2 security, 1 reboot`)
   regardless of webhook config
-- **Scheduled checks**: set an interval (hours) on the 🔔 Notifications
-  page (0 = manual only) and the app checks every idle host on its own
+- **Scheduled checks**: set an interval (hours) in the Notifications
+  section of Settings (0 = manual only) and the app checks every idle host
+  on its own
   (daemon thread, 30s tick)
 - **Stats sampling interval**: the system-alert sampler runs on its own
-  interval (default 60s, 15–3600 — 🔔 page), independent of the
+  interval (default 60s, 15–3600 — Settings), independent of the
   scheduled-check interval. Two-tier: every `stats_interval` while the UI
   is active, every `idle_stats_interval` (default 300s) while idle — the
   idle rate is guarded so the sustained-CPU alert keeps firing
@@ -334,12 +337,13 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Server** — web UI port (restart required; priority: `--port` flag →
   settings.json → `UPDATA_PORT` env → 8099) + a read-only panel showing
   exactly where every state file lives
-- Hosts, SSH keys and notifications keep their own pages; everything
-  else is either in those pages or in `data/settings.json`
+- Hosts and SSH keys keep their own pages; notifications live in the
+  Notifications section of this page; everything else is either in those
+  pages or in `data/settings.json`
 
 ## System info & threshold alerts
 
-- **Sampler** — on the configured interval (default 60s — 🔔 page) each
+- **Sampler** — on the configured interval (default 60s — Settings) each
   host is sampled over one SSH round-trip
   (POSIX `/proc` + `df -P` — works on PVE, Ubuntu and QNAP alike): CPU
   busy % (two `/proc/stat` samples 1s apart), load average, memory,
@@ -354,7 +358,8 @@ High-priority findings go to a Discord webhook — noise-controlled:
   idle rate never gets sparser than the sustained-CPU window can tolerate,
   so alerts stay useful headless. Idle means no requests for 2 minutes;
   open pages heartbeat every 30s, the dashboard reloads every 15s.
-- **Threshold alerts** (🔔 page → System alerts): disk ≥ X%, memory
+- **Threshold alerts** (Settings → Notifications → System alerts): disk
+  ≥ X%, memory
   ≥ Y%, CPU ≥ Z% **sustained** for N minutes — the CPU check uses a
   ring buffer of samples, so a momentary spike doesn't page you.
   Thresholds are global, but any host can override them — the add/edit
@@ -487,9 +492,9 @@ updata/
       ha.py             # Home Assistant backend (supervisor API + GitHub fallback)
     templates/          # dashboard, host, job, hosts, host form/edit,
                         # keys, login, account, mfa, recovery,
-                        # notifications, settings
+                        # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (582 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (583 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

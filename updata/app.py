@@ -980,6 +980,14 @@ def create_app() -> Flask:
         ]
         paths = [(label, str(p), Path(str(p)).exists())
                  for label, p in paths]
+        # the Notifications section lives here now — pass the same data the
+        # old /notifications page used
+        cfg = notify.config()
+        state = notify.state()
+        for st in state.values():
+            st["counts_s"] = (
+                ", ".join(f"{n} {k}" for k, n in st.get("counts", {}).items()) or "—"
+            )
         return render_template(
             "settings.html",
             username=settings.username(),
@@ -987,6 +995,8 @@ def create_app() -> Flask:
             paths=paths,
             totp=auth.totp_enabled(),
             recovery_count=len(auth.recovery_codes()),
+            cfg=cfg, state=state, categories=CATEGORIES,
+            sa=cfg["system_alerts"],
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
@@ -1076,17 +1086,9 @@ def create_app() -> Flask:
 
     @app.route("/notifications")
     def notifications_page():
-        cfg = notify.config()
-        state = notify.state()
-        for st in state.values():
-            st["counts_s"] = (
-                ", ".join(f"{n} {k}" for k, n in st.get("counts", {}).items()) or "—"
-            )
-        return render_template(
-            "notify.html", cfg=cfg, state=state, categories=CATEGORIES,
-            sa=cfg["system_alerts"],
-            msg=request.args.get("msg"), err=request.args.get("err"),
-        )
+        # notifications moved into the settings page as their own section —
+        # keep the route so old links/bookmarks land there
+        return redirect(url_for("settings_page") + "#notifications")
 
     @app.route("/notifications", methods=["POST"])
     def notifications_save():
@@ -1129,16 +1131,18 @@ def create_app() -> Flask:
         notify.save(cfg)
         if f.get("action") == "test":
             if not cfg["webhook_url"]:
-                return redirect(url_for("notifications_page", err="no webhook URL"))
+                return redirect(url_for("settings_page", err="no webhook URL")
+                                + "#notifications")
             ok, detail = notify.send(cfg["webhook_url"], [{
                 "title": "updata — test",
                 "description": "Test notification from updata — the webhook works.",
                 "color": ORANGE,
             }])
             return redirect(url_for(
-                "notifications_page",
-                msg="test sent ✓" if ok else f"test failed: {detail}"))
-        return redirect(url_for("notifications_page", msg="saved"))
+                "settings_page",
+                msg="test sent ✓" if ok else f"test failed: {detail}")
+                + "#notifications")
+        return redirect(url_for("settings_page", msg="saved") + "#notifications")
 
     # -- scheduled checks (interval_hours > 0) -------------------------------------------
 
