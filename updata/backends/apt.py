@@ -82,6 +82,9 @@ class AptBackend(Backend):
                 kind="package",
             ))
             job.line(f"pve-kernel: grouped {len(kernel_members)} kernel packages")
+        # security updates first, then alphabetical — the priority order the
+        # host view lists them in; the grouped kernel item lands in position
+        items.sort(key=lambda i: (not i.security, i.name.lower()))
         error = None if rc == 0 or items else (err.strip()[:400] or None)
 
         # reboot-required flag (persists until reboot after kernel updates)

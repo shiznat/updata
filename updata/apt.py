@@ -80,7 +80,9 @@ def parse_upgradable(text: str) -> list[Package]:
                     old_version=m["old"],
                 )
             )
-    pkgs.sort(key=lambda p: p.name.lower())
+    # security updates first, then alphabetical — the priority order the
+    # host view lists them in (deterministic within each group)
+    pkgs.sort(key=lambda p: (not p.security, p.name.lower()))
     return pkgs
 
 

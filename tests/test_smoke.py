@@ -341,7 +341,11 @@ def test_parser():
     print("parser:")
     pkgs = apt.parse_upgradable(SAMPLE_APT_LIST)
     check("count", len(pkgs) == 5, f"got {len(pkgs)}")
-    check("sorted", [p.name for p in pkgs] == sorted(p.name for p in pkgs))
+    # security updates first, then alphabetical (the listing's priority order)
+    check("security first, then alpha",
+          [p.name for p in pkgs]
+          == ["bash", "openssl", "acl", "libssl3", "pve-manager"],
+          str([p.name for p in pkgs]))
     bash = next(p for p in pkgs if p.name == "bash")
     check("bash version", bash.version == "5.1-6ubuntu1.1")
     check("bash old", bash.old_version == "5.1-6ubuntu1")
@@ -566,6 +570,12 @@ def test_pve():
           not any(apt_mod.is_kernel_pkg(i.name) for i in res.items),
           str([i.name for i in res.items]))
     check("non-kernel kept", any(i.name == "bash" for i in res.items))
+    # the listing order: security first (openssl), then alphabetical — and
+    # the grouped kernel item lands in its sorted position, not dangling last
+    check("items security-first, kernel group in position",
+          [i.name for i in res.items]
+          == ["openssl", "bash", "pve-kernel"],
+          str([i.name for i in res.items]))
 
     # upgrade: the group expands to its member packages
     job = FakeJob()

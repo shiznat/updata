@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (583 checks), but it
+> progresses — the code is complete and smoke-tested (584 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -171,7 +171,11 @@ intervals and system-alert thresholds.*
   cards, the hosts table, the host page title, the SSH-key headers) render in
   the accent orange; the fleet **upgrades** badge moves off orange to a cool
   blue so host identity owns the accent
-- **Self-hosting** — the runner can be its own host; a self-reboot is
+|- **Security-first update ordering** — the host view lists security updates
+  first (then alphabetical within each group), so the urgent ones sit at the
+  top of the table instead of scattered by package name; the grouped PVE
+  kernel item lands in its sorted position
+|- **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
@@ -494,7 +498,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (583 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (584 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
