@@ -75,6 +75,15 @@ QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
       <location>https://download.qnap.com/QPKG/HBS3_5.2.3_arm-x31.qpkg</location>
     </platform>
   </item>
+  <item>
+    <name><![CDATA[Container Station]]></name>
+    <internalName>ContainerStation</internalName>
+    <version>3.1.4</version>
+    <platform>
+      <platformID>TS-NASX86</platformID>
+      <location>https://download.qnap.com/QPKG/ContainerStation_3.1.4_x86_64.qpkg</location>
+    </platform>
+  </item>
 </plugins>
 """
 
@@ -246,7 +255,9 @@ class FakeSSH:
         return ("PlexMediaServer|/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer|"
                 + ver + "|Plex Media Server\n"
                 "HBS3|/share/CACHEDEV1_DATA/.qpkg/HBS3|"
-                + hbs + "|HBS 3\n")
+                + hbs + "|HBS 3\n"
+                "ContainerStation|/share/CACHEDEV1_DATA/.qpkg/container-station|"
+                "3.1.4|Container Station\n")
 
     def _match(self, cmd):
         name = self.host.name
@@ -446,6 +457,14 @@ def test_qnap_backend():
           hb and f"{hb.old_version}->{hb.new_version}")
     check("catalog app updatable", hb and hb.updatable is True)
     check("catalog app origin", hb and hb.origin == "app center", hb and hb.origin)
+    # a qpkg with a source but no pending update is not listed (v0.52.0)
+    cs = next((i for i in result2.items
+               if i.kind == "qpkg" and i.name == "Container Station"), None)
+    check("non-updatable qpkg not listed", cs is None,
+          str([i.name for i in result2.items]))
+    from updata.qpkg import QPKG_LIST_CMD
+    check("qpkg list reads Version from qpkg.conf",
+          'getcfg "$s" Version' in QPKG_LIST_CMD, QPKG_LIST_CMD[:160])
 
     job = FakeJob()
     backend.upgrade(job, ["Plex Media Server"])
@@ -458,9 +477,8 @@ def test_qnap_backend():
     result3 = backend.check(FakeJob())
     pq3 = next((i for i in result3.items
                 if i.kind == "qpkg" and i.name == "Plex Media Server"), None)
-    check("qpkg version bumped",
-          pq3 and pq3.old_version == "1.42.0" and pq3.updatable is False,
-          pq3 and f"{pq3.old_version}->{pq3.new_version} up={pq3.updatable}")
+    check("upgraded qpkg drops off the list", pq3 is None,
+          str([i.name for i in result3.items]))
 
     # a non-Plex App Center app upgrades through the catalog path
     job = FakeJob()
@@ -499,7 +517,8 @@ def test_qnap_backend():
     # catalog parsing + platform mapping units
     from updata.qpkg import detect_arch, parse_catalog, pick_location
     cat = parse_catalog(QPKG_CATALOG_XML)
-    check("catalog parsed", set(cat) == {"PlexMediaServer", "HBS3"}, str(set(cat)))
+    check("catalog parsed",
+          set(cat) == {"PlexMediaServer", "HBS3", "ContainerStation"}, str(set(cat)))
     check("catalog version", cat["PlexMediaServer"]["version"] == "1.42.0")
     check("catalog locations", len(cat["PlexMediaServer"]["locations"]) == 2)
     check("pick a31",

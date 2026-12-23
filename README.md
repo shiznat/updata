@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (662 checks), but it
+> progresses — the code is complete and smoke-tested (664 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -146,15 +146,17 @@ intervals and system-alert thresholds.*
   the reboot-required flag must clear; job pages carry a ✓/⚠ verified badge
   and history records the result
 - **QNAP qpkg updates** — App Center apps (Plex, etc.) are enumerated from
-  `/etc/config/qpkg.conf` + each package's `qpkg.cfg` and compared against a
-  version source: an **external feed** where the vendor ships ahead of App
+  `/etc/config/qpkg.conf` — the registry carries each app's `Version` (most
+  `qpkg.cfg` files carry none) — and compared against a version source: an
+  **external feed** where the vendor ships ahead of App
   Center (Plex's `plex.tv/api/downloads/5.json` — the App Center catalog lags
   by days), otherwise the local `qpkgcenter_eng.xml` catalog cache App Center
   maintains. Updated headlessly: download the `.qpkg` (SHA-1 verified when the
   feed ships a checksum), install with `qpkg_cli -m` (QTS 6.x). On older QTS
   without `qpkg_cli`, the file is left on the NAS for App Center → Install
   Manually. The QNAP host page groups these into an **App Center Updates**
-  section; Plex is subtly flagged *direct from Plex* (feed, not catalog)
+  section listing only apps with a **pending update** — installed-and-current
+  apps are noise; Plex is subtly flagged *direct from Plex* (feed, not catalog)
 - **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
   session cookie; `/api/*` returns 401 JSON when unauthenticated
 - **Two-factor authentication** — TOTP (2FAS / Authy / Google
@@ -567,7 +569,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (662 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (664 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

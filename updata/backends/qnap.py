@@ -156,10 +156,14 @@ class QnapBackend(Backend):
                 src["version"] and qcur
                 and version_key(src["version"]) > version_key(qcur)
             )
+            # only apps with a pending update are listed — the table is an
+            # update list, and installed-and-current apps are just noise
+            if not updatable:
+                continue
             items.append(
                 UpdateItem(
                     name=disp or internal,
-                    old_version=qcur or "?",
+                    old_version=qcur,
                     new_version=src["version"],
                     origin=src["origin"],
                     kind="qpkg",

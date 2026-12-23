@@ -1,7 +1,8 @@
 """QNAP qpkg support: catalog parsing, platform detection, enumeration.
 
 App Center apps (qpkgs) are registered in /etc/config/qpkg.conf with an
-Install_Path; each package dir carries qpkg.cfg (Version / QPKG_VER).
+Install_Path and a Version key — the registry is the reliable source for
+installed versions (most qpkg.cfg files carry no version at all).
 App Center keeps a local catalog cache at /etc/config/rssdoc/
 qpkgcenter_eng.xml — the same feed it checks for updates — with per-app
 <version> and per-platform download <location> URLs.
@@ -23,12 +24,14 @@ PLATFORM_CMD = "/sbin/getcfg '' Platform -d undefined -f /etc/platform.conf 2>/d
 ARCH_CMD = "uname -m"
 
 # One shell command: for each section in qpkg.conf, resolve Install_Path,
-# read the version + display name from qpkg.cfg, emit name|path|version|display.
+# read the version from qpkg.conf (qpkg.cfg Version/QPKG_VER as fallback)
+# and the display name from qpkg.cfg, emit name|path|version|display.
 QPKG_LIST_CMD = (
     "for s in $(sed -n 's/^\\[\\(.*\\)\\]$/\\1/p' /etc/config/qpkg.conf 2>/dev/null); do "
     'p=$(/sbin/getcfg "$s" Install_Path -d "" -f /etc/config/qpkg.conf 2>/dev/null); '
     '[ -n "$p" ] || continue; '
-    'v=$(sed -n "s/^Version=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d \'"\'); '
+    'v=$(/sbin/getcfg "$s" Version -d "" -f /etc/config/qpkg.conf 2>/dev/null); '
+    '[ -n "$v" ] || v=$(sed -n "s/^Version=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d \'"\'); '
     """[ -n "$v" ] || v=$(sed -n "s/^QPKG_VER=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d '"'); """
     """n=$(sed -n "s/^QPKG_DISPLAY_NAME=//p" "$p/qpkg.cfg" 2>/dev/null | head -1 | tr -d '"'); """
     '[ -n "$n" ] || n="$s"; '
