@@ -9,7 +9,7 @@
   updata reaches each host one of three ways, chosen by endpoint type: an
   <b>SSH key</b> (the runner's ed25519 key — Linux, Proxmox VE, Ubuntu,
   Debian), an <b>SSH password</b> (handy where the key is awkward, e.g. a
-  QNAP), or an <b>API token</b> (Home Assistant — no SSH at all). Each type
+  QNAP), or an <b>API token</b> (Home Assistant — SSH only if you want host stats). Each type
   below lists a recommended path and the optional alternatives.
 </p>
 
@@ -124,13 +124,25 @@ chmod 600 /share/HDA_DATA/.ssh/authorized_keys</pre>
 
 <h2 class="form-title">Home Assistant</h2>
 <div class="guide">
-  <p><b>The only path — a long-lived access token.</b> HA hosts are
-     API-monitored, no SSH: the check authenticates with a long-lived access
+  <p><b>Updates — a long-lived access token.</b> HA hosts are
+     API-monitored: the check authenticates with a long-lived access
      token. HA → profile (bottom-left) → Security → Long-lived access tokens →
      create, then paste it into the host's Edit form (Access token field). The
      token grants full HA API access and can't be scoped, so treat it
      <b>like a password</b> — create it from your own profile.</p>
   <pre class="joblog">curl -s -H "Authorization: Bearer $TOKEN" http://HOST:8123/api/</pre>
+  <p class="dim small"><b>Optional — host stats (CPU / memory / disk).</b>
+     The token covers updates, not the box's own stats: the Supervisor's
+     stats endpoint lives on HAOS's internal Docker network, and its
+     <span class="mono">/api/hassio/*</span> proxy 401s external callers.
+     To see stats, give the host SSH access too — install the runner key in
+     the <b>Advanced SSH &amp; Web Terminal</b> add-on (or set the
+     <b>SSH password</b>), then fill in <b>User</b> + the key or password in
+     the edit form. updata samples it with the same POSIX collector as every
+     other host. <b>The tradeoff:</b> stats in exchange for a privileged SSH
+     path into the box — the token stays update-only, but SSH is root-level.
+     CPU and memory are host-wide; the disk list reflects whatever the SSH
+     session sees.</p>
 </div>
 
 <h2 class="form-title">Per-host</h2>

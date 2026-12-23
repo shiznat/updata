@@ -24,7 +24,7 @@
     <label><span data-port-label>SSH port</span>
       <input name="port" value="{{ host.port if host else (form.get('port', '22') if form else '22') }}">
     </label>
-    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>User
+    <label data-types="apt qnap ha">User
       <input name="user" value="{{ host.user if host else (form.get('user', 'root') if form else 'root') }}">
     </label>
     <label>Type
@@ -44,11 +44,11 @@
       <input name="labels" placeholder="comma, separated"
              value="{{ host.labels | join(', ') if host else (form.get('labels', '') if form else '') }}">
     </label>
-    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>Key file
+    <label data-types="apt qnap ha">Key file
       <input name="key_file" placeholder="~/.ssh/id_ed25519"
              value="{{ host.key_file or '' if host else (form.get('key_file', '') if form else '') }}">
     </label>
-    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>SSH password
+    <label data-types="apt qnap ha">SSH password
       <input type="password" name="password"
              placeholder="{{ 'blank = keep current' if host else 'optional (prefer key)' }}"
              value="{{ host.password or '' if host else '' }}">
@@ -116,7 +116,7 @@
       el.hidden = el.getAttribute('data-types').split(' ').indexOf(t) < 0;
     });
     if (portLabel) {
-      portLabel.textContent = (t === 'ha') ? 'API port' : 'SSH port';
+      portLabel.textContent = (t === 'ha') ? 'SSH / API port' : 'SSH port';
     }
   }
   sel.addEventListener('change', apply);

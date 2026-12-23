@@ -196,6 +196,21 @@ def alert_thresholds(host, global_sa: dict) -> dict:
     return sa
 
 
+def ha_wants_stats(host) -> bool:
+    """An ha host is sampled for stats only when it also carries SSH
+    credentials.
+
+    The long-lived token covers updates, not the box's own CPU / memory /
+    disk — the Supervisor's stats endpoint lives on HAOS's internal Docker
+    network and its /api/hassio/* proxy 401s external callers — so stats
+    need an SSH path. A token-only ha host is skipped by the sampler (which
+    also keeps it out of the offline clock); an ha host with a key or
+    password is sampled like any other.
+    """
+    return bool(getattr(host, "key_file", None)
+                or getattr(host, "password", None))
+
+
 class StatsSampler:
     """Samples hosts on an interval; keeps CPU history for sustained checks."""
 

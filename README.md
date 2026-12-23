@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (672 checks), but it
+> progresses — the code is complete and smoke-tested (676 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -314,7 +314,7 @@ updata reaches each host one of three ways, chosen by endpoint type:
 - **Linux / Proxmox VE / Ubuntu / Debian** — an **SSH key** (the runner's
   ed25519 key), or a password.
 - **QNAP** — an **SSH password** (admin), or the key.
-- **Home Assistant** — an **API token** (no SSH at all).
+- **Home Assistant** — an **API token** (SSH only for optional host stats).
 
 The web UI's **Endpoint access** page (`/access`) generates the runner key,
 shows per-host install commands, and carries the least-privilege setup for
@@ -377,7 +377,7 @@ yet still answered `ED25519 key is not allowed` — an invisible path mismatch
 
 ### Home Assistant
 
-A long-lived access token (no SSH) — see the **Home Assistant** section.
+A long-lived access token — see the **Home Assistant** section.
 
 ## Auth
 
@@ -533,12 +533,23 @@ Bearer long-lived token.
 Add it as a host with `type: ha`:
 
 - **Address** — the HA instance (e.g. `10.0.0.50`). **Port** left at 22
-  means the HA API port 8123; set it explicitly to override.
+  means the HA API port 8123; set it explicitly to override. (It is also
+  the SSH port when host stats are enabled — 22 by default.)
 - **Access token** — a Home Assistant *long-lived access token*
   (Profile → Security → Long-lived access tokens). The HA API is
   Bearer-authenticated, so the check needs one. The edit form masks it
   like the SSH password fields — leave it blank on a re-save to keep
   the stored token.
+- **Host stats (optional)** — the token covers updates, not the box's own
+  CPU / memory / disk: the Supervisor's stats endpoint lives on HAOS's
+  internal Docker network and its `/api/hassio/*` proxy 401s external
+  callers. To see stats, give the host SSH access too — install the runner
+  key in the **Advanced SSH & Web Terminal** add-on (or set the SSH
+  password), then fill in **User** + the key or password. updata samples it
+  with the same POSIX collector as the other hosts; CPU and memory are
+  host-wide, the disk list reflects what the SSH session sees. The
+  tradeoff is a privileged SSH path into the box in exchange for stats —
+  the token stays update-only.
 
 The check reads `GET /api/states`, filters the `update.*` entities and lists
 the ones carrying an update, categorised as **Core/Supervisor/OS**,
@@ -591,7 +602,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (672 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (676 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

@@ -33,7 +33,7 @@ from .notify import CATEGORIES, ORANGE, NotifyManager
 from .sessions import SessionManager
 from .settings import SettingsManager
 from .state import StateStore
-from .stats import StatsSampler, alert_thresholds, idle_interval
+from .stats import StatsSampler, alert_thresholds, ha_wants_stats, idle_interval
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -1271,8 +1271,8 @@ def create_app() -> Flask:
                                  if not getattr(x, "self", False)]
         threshold = _offline_threshold_s()
         for h in sampled:
-            if getattr(h, "type", "apt") == "ha":
-                continue  # API-monitored — no SSH stats
+            if getattr(h, "type", "apt") == "ha" and not ha_wants_stats(h):
+                continue  # API-monitored; stats need SSH credentials
             try:
                 snap = sampler.sample(h)
             except Exception:  # noqa: BLE001

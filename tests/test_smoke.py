@@ -1137,7 +1137,7 @@ def test_stats():
 
     from updata.hosts import Host
     from updata.notify import NotifyManager
-    from updata.stats import StatsSampler, cpu_pct, parse_stats
+    from updata.stats import StatsSampler, cpu_pct, ha_wants_stats, parse_stats
 
     snap = parse_stats(STATS_OUTPUT)
     check("parse cpu", snap["cpu_pct"] == 21.2, str(snap["cpu_pct"]))
@@ -1154,6 +1154,15 @@ def test_stats():
     check("parse uptime", snap["uptime_s"] == 123456.78)
     check("garbage -> None", parse_stats("hello") is None)
     check("cpu single sample", cpu_pct([[1, 1, 1, 1, 0, 0, 0, 0]]) is None)
+
+    # ha hosts: stats are gated on SSH credentials — the token covers
+    # updates, not the box's own CPU / memory / disk
+    check("ha_wants_stats: key or password enables ha stats",
+          ha_wants_stats(Host(name="h", host="h", type="ha", key_file="/k"))
+          and ha_wants_stats(Host(name="h", host="h", type="ha",
+                                  password="ha-stats-pw"))
+          and not ha_wants_stats(Host(name="h", host="h", type="ha",
+                                      token="t")))
 
     # sampler + violations
     class StubSSH:
@@ -1889,6 +1898,25 @@ def test_app():
     check("cycle: outage clock cleared", "fake" not in off_since,
           str(list(off_since)))
 
+    # -- ha hosts ride the same cycle, but only when they also carry SSH
+    # credentials: a token-only ha host is skipped (and stays out of the
+    # offline clock), an ha host with a key or password is sampled like
+    # any other --
+    ha_box = app.extensions["store"].get("ha-box")
+    act["ts"] = time.time()
+    cycle()
+    check("ha host without SSH: stats skipped",
+          st["ha-box"].system is None, str(st["ha-box"].system))
+    ha_box.key_file = "/fake/updata_ed25519"
+    cycle()
+    check("ha host with SSH: stats sampled",
+          st["ha-box"].system is not None, str(st["ha-box"].system))
+    ha_box.key_file = None
+    st["ha-box"].system = None  # the skip leaves the last snapshot in place
+    cycle()
+    check("ha host SSH removed: stats skipped again",
+          st["ha-box"].system is None, str(st["ha-box"].system))
+
     # -- updates-table order: a per-host preference applied at render time --
     from updata.backends import UpdateItem
     st["fake"].items = [
@@ -2450,7 +2478,8 @@ def test_hosts():
     check("dashboard drops beta", 'data-host="beta"' not in r.get_data(as_text=True))
 
     # type-conditional fields: qnap shows firmware (not the ha token);
-    # ha shows the token (not firmware/SSH) — the port relabels client-side
+    # ha shows the token + optional SSH (user/key/password) for stats,
+    # not firmware/sudo — the port relabels client-side
     client.post("/hosts", data={"name": "qn", "host": "10.9.9.7",
                                 "type": "qnap"})
     hah_tok = "ha-…"
@@ -2461,8 +2490,10 @@ def test_hosts():
           'data-types="qnap">' in qb and 'data-types="apt qnap">' in qb
           and 'data-types="ha" hidden' in qb)
     hb = client.get("/hosts/hah/edit").get_data(as_text=True)
-    check("ha form: token shown, firmware + ssh hidden",
+    check("ha form: token + optional ssh (user/key/password) shown, "
+          "firmware + sudo hidden",
           'data-types="ha">' in hb and 'data-types="qnap" hidden' in hb
+          and 'data-types="apt qnap ha">' in hb
           and 'data-types="apt qnap" hidden' in hb)
     check("ha token field is masked", 'type="password" name="token"' in hb)
     # a saved token survives a re-save with the field left blank

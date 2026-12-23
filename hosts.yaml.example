@@ -16,7 +16,7 @@
 #   labels         — freeform tags shown on the dashboard
 #   type           — "apt" (default: Debian/Ubuntu/Proxmox VE),
 #                    "qnap" (QTS/QuTS hero firmware), or
-#                    "ha" (Home Assistant — REST API, no SSH)
+#                    "ha" (Home Assistant — REST API; optional SSH for host stats)
 #
 # qnap-only:
 #   firmware_image — path to the firmware .img ON THE NAS, e.g.
@@ -25,6 +25,9 @@
 # ha-only:
 #   token          — Home Assistant long-lived access token
 #                    (Profile → Security → Long-lived access tokens)
+#                    Optional host stats (CPU/mem/disk) need SSH too:
+#                    set user + key_file/password and the sampler picks
+#                    the box up like any other host.
 #
 # any host:
 #   alerts         — per-host system-alert threshold overrides
