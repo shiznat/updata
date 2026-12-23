@@ -274,12 +274,19 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .fleet-toolbar { display: flex; gap: 10px; margin: 0 0 18px; flex-wrap: wrap; }
 .card.reboot-flagged { box-shadow: inset 3px 0 0 var(--amber); }
 .syspanel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; display: grid; grid-template-columns: 1fr; gap: 0 28px; }
-.syspanel:has(.syscol-storage) { grid-template-columns: 1fr 1fr; }
 .syscol { min-width: 0; }
-.syscol-storage { border-left: 1px solid var(--border); padding-left: 28px; }
+.sysgroup-storage { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
 .sysrow { display: grid; grid-template-columns: 120px 1fr 56px 110px; gap: 10px; align-items: center; margin: 7px 0; }
 .sysgroup { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); font-weight: 600; margin: 2px 0 6px; }
 .sysfoot { grid-column: 1 / -1; margin-top: 12px; }
+/* two columns only when there's room — below this the panel stacks
+   (CPU/memory above storage) with the horizontal divider, so the fixed
+   sysrow columns never overflow a half-width column on narrow screens */
+@media (min-width: 900px) {
+  .syspanel:has(.syscol-storage) { grid-template-columns: 1fr 1fr; }
+  .syscol-storage { border-left: 1px solid var(--border); padding-left: 28px; }
+  .sysgroup-storage { border-top: none; margin-top: 0; padding-top: 0; }
+}
 .sylabel { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statbar { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; height: 12px; overflow: hidden; }
 .statbar-fill { background: var(--accent); height: 100%; border-radius: 3px; }

@@ -1439,6 +1439,10 @@ def test_app():
     check("syspanel columns: cpu/mem left, storage right",
           'class="syscol"' in body and "syscol-storage" in body
           and "sysfoot" in body)
+    css = client.get("/static/style.css").get_data(as_text=True)
+    check("syspanel responsive: stacks below 900px",
+          "@media (min-width: 900px)" in css
+          and ".syscol-storage" in css)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body
