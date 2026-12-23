@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (477 checks), but it
+> progresses — the code is complete and smoke-tested (479 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -79,8 +79,9 @@ intervals and system-alert thresholds.*
     the Supervisor API, with a GitHub latest-release fallback for Core-only
     installs; anything pending fires the **ha** notification category
 - Live job logs (background thread per job, polled every 2s) — plus a
-  **live shell**: a terminal-style overlay opens when an upgrade starts
-  (any backend) and streams the job output as it runs; closing it just
+  **live shell**: a terminal-style overlay streams the job output as it
+  runs; it opens when an upgrade starts (any backend) and via the job
+  panel's **live shell** button for any running job — closing it just
   minimizes (the job keeps running)
 - **Reboot control** — reboot-required detection on every check (with the
   kernel packages that triggered it), amber badges on the dashboard, a
@@ -449,7 +450,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (477 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (479 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

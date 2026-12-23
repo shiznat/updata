@@ -1265,6 +1265,8 @@ def test_app():
     check("host system section", "System" in body and "CPU" in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
+    check("shell open button", 'id="btn-shell"' in body)
+    check("css cache-bust", "style.css?v=" in body)
 
     # dashboard reboot badge
     r = client.get("/")

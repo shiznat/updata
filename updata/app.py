@@ -18,7 +18,7 @@ from flask import (
     url_for,
 )
 
-from . import apt, ssh
+from . import __version__, apt, ssh
 from .auth import (AuthManager, generate_recovery_codes,
                    generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
@@ -970,6 +970,12 @@ def create_app() -> Flask:
                      name="updata-stats").start()
 
     # -- template helpers -------------------------------------------------------------
+
+    @app.context_processor
+    def inject_version():
+        # cache-bust the stylesheet: every release gets a fresh style.css
+        # URL, so a stale cached copy can't shadow a CSS fix
+        return {"app_version": __version__}
 
     @app.template_filter("reltime")
     def reltime(ts):

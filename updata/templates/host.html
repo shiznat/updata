@@ -161,6 +161,7 @@
     <span id="jobkind" class="mono"></span>
     <span id="jobstatus" class="pill"></span>
     <span class="spacer"></span>
+    <button class="btn btn-sm" id="btn-shell" title="open the live shell">live shell</button>
     <span class="dim small mono" id="jobid"></span>
   </div>
   <pre id="joblog" class="joblog"></pre>
@@ -236,9 +237,13 @@ function renderJob(job) {
 }
 
 // -- live shell (upgrade modal) ---------------------------------------------
-function openShell() { $('#shelloverlay').hidden = false; }
+function openShell() {
+  $('#shelloverlay').hidden = false;
+  pollActive();  // render the current job immediately instead of waiting for the next poll
+}
 function closeShell() { $('#shelloverlay').hidden = true; }
 $('#shellclose').addEventListener('click', closeShell);
+$('#btn-shell').addEventListener('click', openShell);
 $('#shelloverlay').addEventListener('click', (e) => {
   if (e.target === $('#shelloverlay')) closeShell();
 });
@@ -300,9 +305,11 @@ $('#btn-reboot').addEventListener('click', doReboot);
 const brb = document.getElementById('btn-reboot-banner');
 if (brb) brb.addEventListener('click', doReboot);
 
-// resume polling if a job was already running when the page loaded
+// resume polling if a job was already running when the page loaded —
+// the live shell does NOT auto-open here; the jobpanel's "live shell"
+// button opens it (and the Update buttons open it when an upgrade is
+// started from this page)
 {% if active %}startPoll();
-{% if active.kind == 'upgrade' %}openShell();{% endif %}
 {% endif %}
 
 </script>
