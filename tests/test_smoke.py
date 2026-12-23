@@ -989,8 +989,19 @@ def test_settings():
     check("username round-trip", sm.username() == "youruser")
     sm.set_port(9000)
     check("port round-trip", sm.port() == 9000)
+    # dashboard layout (v0.45): sort mode + custom order
+    check("dashboard_sort default custom", sm.dashboard_sort() == "custom")
+    check("dashboard_order default empty", sm.dashboard_order() == [])
+    sm.set_dashboard_sort("name")
+    check("dashboard_sort round-trip", sm.dashboard_sort() == "name")
+    sm.set_dashboard_order(["b", "a"])
+    check("dashboard_order round-trip", sm.dashboard_order() == ["b", "a"])
+    sm.set_dashboard_sort("bogus")
+    check("dashboard_sort invalid -> custom", sm.dashboard_sort() == "custom")
     sm2 = SettingsManager(d)
     check("persists", sm2.username() == "youruser" and sm2.port() == 9000)
+    check("dashboard layout persists",
+          sm2.dashboard_sort() == "custom" and sm2.dashboard_order() == ["b", "a"])
     # auth.json fallback when settings.json has no username
     d2 = tempfile.mkdtemp()
     sm3 = SettingsManager(d2)
@@ -1841,6 +1852,44 @@ def test_app():
     check("render sort: back to security first",
           pkg_rows(client.get("/h/fake").get_data(as_text=True))
           == ["openssl", "acl", "zlib1g"])
+
+    # -- dashboard card ordering: custom drag order + name/type auto-sort --
+    def card_order(html):
+        m = _re.search(r'<div class="cards">(.*?)<div class="card runner-card"',
+                       html, _re.S)
+        return _re.findall(r'data-host="([^"]+)"', m.group(1)) if m else []
+    check("dashboard default order: yaml",
+          card_order(client.get("/").get_data(as_text=True))
+          == ["fake", "slow", "qnap1", "ha-box", "pvebox"])
+    client.post("/api/dashboard/sort", json={"sort": "name"})
+    check("dashboard sort: name",
+          card_order(client.get("/").get_data(as_text=True))
+          == ["fake", "ha-box", "pvebox", "qnap1", "slow"])
+    client.post("/api/dashboard/sort", json={"sort": "type"})
+    check("dashboard sort: type",
+          card_order(client.get("/").get_data(as_text=True))
+          == ["fake", "pvebox", "slow", "ha-box", "qnap1"])
+    r = client.post("/api/dashboard/sort", json={"sort": "bogus"})
+    check("dashboard sort: invalid rejected", r.status_code == 400,
+          str(r.status_code))
+    client.post("/api/dashboard/order",
+                json={"order": ["slow", "fake", "qnap1", "ha-box", "pvebox"]})
+    check("dashboard order: custom applied",
+          card_order(client.get("/").get_data(as_text=True))
+          == ["slow", "fake", "qnap1", "ha-box", "pvebox"])
+    check("dashboard order: switches to custom mode",
+          _json.loads((Path(authdir) / "settings.json").read_text())
+          .get("dashboard_sort") == "custom")
+    client.post("/api/dashboard/order",
+                json={"order": ["gone", "qnap1", "ha-box"]})
+    check("dashboard order: unknown dropped, new appended",
+          card_order(client.get("/").get_data(as_text=True))
+          == ["qnap1", "ha-box", "fake", "slow", "pvebox"])
+    body_dash = client.get("/").get_data(as_text=True)
+    check("dashboard: sort control + drag grips",
+          'id="dash-sort"' in body_dash and "drag-grip" in body_dash
+          and "card-id" in body_dash)
+    client.post("/api/dashboard/sort", json={"sort": "custom"})
 
     # notifications live in the settings page now — /notifications redirects
     # there, and the save round-trip still posts to /notifications

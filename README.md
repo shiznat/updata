@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (617 checks), but it
+> progresses — the code is complete and smoke-tested (631 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -119,7 +119,7 @@ intervals and system-alert thresholds.*
   code loaded. Mark a host `self: true` to make it the runner
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
-|- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
+- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
   per-host install guide (incl. the QNAP authorized_keys location), copy
   button, a per-host *Test SSH* connection check, and a **least-privilege
   update-user** guide — dedicated user + tight sudoers drop-in, with the
@@ -173,26 +173,31 @@ intervals and system-alert thresholds.*
   cards, the hosts table, the host page title, the SSH-key headers) render in
   the accent orange; the fleet **upgrades** badge moves off orange to a cool
   blue so host identity owns the accent
-|- **Security-first update ordering** — the host view lists security updates
+- **Security-first update ordering** — the host view lists security updates
   first (then alphabetical within each group), so the urgent ones sit at the
   top of the table instead of scattered by package name; the grouped PVE
   kernel item lands in its sorted position
-|- **Logo + favicon** — the stacked-arrow mark (an up-arrow over three data
+- **Logo + favicon** — the stacked-arrow mark (an up-arrow over three data
   rows — "Updater + Data") sits in the topbar beside the wordmark, and the
   same icon is the favicon (`static/logo.svg`)
-|- **Notification services + offline alerts** — every alert is built as a
+- **Notification services + offline alerts** — every alert is built as a
   service-agnostic message and dispatched to each configured service: the
   Discord webhook today, with the service list as the extension point for
   more (Telegram, …). A host that stops answering the stats sampler for
   `offline_alerts.after_minutes` (default 5) raises one offline alert per
   outage plus a recovery note when it answers again; a legacy top-level
   `webhook_url` migrates to a discord service on load
-|- **Update order per host** — the host view's updates table is sorted at
+- **Update order per host** — the host view's updates table is sorted at
   render time by a per-host preference (edit form → "Update order"):
   **security first** (the default — priority updates on top, alphabetical
   within each group) or **alphabetical**. Render-time sorting means a change
   takes effect without a re-check and corrects a stale stored order on view
-|- **Self-hosting** — the runner can be its own host; a self-reboot is
+- **Dashboard card ordering** — drag a host card by its grip (⠿) to arrange
+  the fleet grid in any order, or pick **Name A–Z** / **Type** from the Sort
+  control in the fleet toolbar. The custom order and sort mode persist in
+  `settings.json`; dragging always switches back to Custom order, and hosts
+  added later append in inventory order.
+- **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
 - `apt-get update` before listing; reboot-required detection after upgrades
@@ -517,7 +522,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (617 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (631 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

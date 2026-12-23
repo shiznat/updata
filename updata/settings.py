@@ -71,3 +71,23 @@ class SettingsManager:
         cfg = self._load()
         cfg["port"] = port
         self._save(cfg)
+
+    # -- dashboard layout --------------------------------------------------------
+
+    def dashboard_sort(self) -> str:
+        s = self._load().get("dashboard_sort", "custom")
+        return s if s in ("custom", "name", "type") else "custom"
+
+    def set_dashboard_sort(self, mode: str) -> None:
+        cfg = self._load()
+        cfg["dashboard_sort"] = mode
+        self._save(cfg)
+
+    def dashboard_order(self) -> list[str]:
+        o = self._load().get("dashboard_order")
+        return [str(n) for n in o] if isinstance(o, list) else []
+
+    def set_dashboard_order(self, order) -> None:
+        cfg = self._load()
+        cfg["dashboard_order"] = [str(n) for n in order]
+        self._save(cfg)

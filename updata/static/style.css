@@ -86,6 +86,20 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; }
 .card-title { font-size: 17px; font-weight: 600; color: var(--accent); text-decoration: none; }
 .card-title:hover { color: var(--accent); }
+/* dashboard card ordering: drag grip + sort control (v0.45) */
+.card-id { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.drag-grip {
+ cursor: grab; color: var(--dim); font-size: 15px; line-height: 1;
+ user-select: none; flex: none;
+}
+.drag-grip:active { cursor: grabbing; }
+.card.dragging { opacity: 0.45; }
+.sort-ctl { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.sort-ctl select {
+ background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+ border-radius: 6px; padding: 6px 9px; font-size: 13px; font-family: inherit;
+}
+.sort-ctl select:focus { outline: none; border-color: var(--accent); }
 /* host names render in the accent orange wherever they're listed — dashboard
    cards (.card-title), the /hosts table (plain links), the host page title,
    and the per-host SSH-key headers */

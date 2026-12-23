@@ -582,6 +582,16 @@ def create_app() -> Flask:
         active[self_host.name] = mgr.active_for_host(self_host.name)
         # the fleet grid — the updata host gets its own panel, not a card
         hosts = [h for h in store.all() if not getattr(h, "self", False)]
+        # dashboard ordering: custom (drag order), name, or type
+        dash_sort = settings.dashboard_sort()
+        if dash_sort == "name":
+            hosts.sort(key=lambda h: h.name.lower())
+        elif dash_sort == "type":
+            hosts.sort(key=lambda h: (h.type, h.name.lower()))
+        else:
+            order = settings.dashboard_order()
+            idx = {n: i for i, n in enumerate(order)}
+            hosts.sort(key=lambda h: idx.get(h.name, len(idx)))
         # per-host effective alert thresholds drive the dashboard meter colours
         sa = notify.config().get("system_alerts", {})
         thresholds = {}
@@ -611,6 +621,7 @@ def create_app() -> Flask:
         return render_template(
             "dashboard.html",
             hosts=hosts,
+            dash_sort=dash_sort,
             states=states,
             active=active,
             thresholds=thresholds,
@@ -824,6 +835,26 @@ def create_app() -> Flask:
                 job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
                 submitted.append(job.to_dict())
         return jsonify(jobs=submitted)
+
+    @app.route("/api/dashboard/sort", methods=["POST"])
+    def api_dashboard_sort():
+        mode = (request.get_json(silent=True) or {}).get("sort")
+        if mode not in ("custom", "name", "type"):
+            return jsonify(error="sort must be custom, name or type"), 400
+        settings.set_dashboard_sort(mode)
+        return jsonify(ok=True, sort=mode)
+
+    @app.route("/api/dashboard/order", methods=["POST"])
+    def api_dashboard_order():
+        order = (request.get_json(silent=True) or {}).get("order")
+        if not isinstance(order, list):
+            return jsonify(error="order must be a list of host names"), 400
+        known = [h.name for h in store.all() if not getattr(h, "self", False)]
+        cleaned = [n for n in order if n in known]
+        cleaned += [n for n in known if n not in cleaned]
+        settings.set_dashboard_order(cleaned)
+        settings.set_dashboard_sort("custom")
+        return jsonify(ok=True, order=cleaned)
 
     @app.route("/api/host/<name>/active")
     def host_active(name):

@@ -19,6 +19,14 @@
   <button class="btn" id="btn-upgrade-all">Upgrade all</button>
   <button class="btn" id="btn-autoremove-all">Autoremove all</button>
   <button class="btn btn-danger" id="btn-reboot-flagged"{% if not summary.reboot_flagged %} disabled{% endif %}>Reboot flagged{% if summary.reboot_flagged %} ({{ summary.reboot_flagged }}){% endif %}</button>
+  <label class="sort-ctl">
+    <span class="dim small">Sort</span>
+    <select id="dash-sort">
+      <option value="custom"{% if dash_sort == "custom" %} selected{% endif %}>Custom order</option>
+      <option value="name"{% if dash_sort == "name" %} selected{% endif %}>Name A–Z</option>
+      <option value="type"{% if dash_sort == "type" %} selected{% endif %}>Type</option>
+    </select>
+  </label>
 </div>
 
 <div class="cards">
@@ -28,7 +36,10 @@
   {% set flagged = st.reboot_required and not st.error %}
   <div class="card{% if flagged %} reboot-flagged{% endif %}" data-host="{{ host.name }}">
     <div class="card-head">
-      <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
+      <span class="card-id">
+        <span class="drag-grip" draggable="true" title="drag to reorder">⠿</span>
+        <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
+      </span>
       {% if job %}<span class="pill pill-run" data-active="{{ host.name }}">working…</span>
       {% elif st.error %}<span class="pill pill-err">error</span>
       {% else %}<span class="pill pill-ok">ok</span>{% endif %}
@@ -193,6 +204,53 @@ document.querySelectorAll('[data-check]').forEach(btn => {
     await post(`/h/${btn.dataset.check}/check`);
     location.reload();
   });
+});
+// -- dashboard card ordering: drag a card by its grip to reorder -------------
+const cardsEl = document.querySelector('.cards');
+let dragName = null, startOrder = [];
+function cardOrder() {
+  return [...cardsEl.querySelectorAll('.card')].map(c => c.dataset.host);
+}
+document.querySelectorAll('.card .drag-grip').forEach(grip => {
+  grip.addEventListener('dragstart', (e) => {
+    const card = grip.closest('.card');
+    dragName = card.dataset.host;
+    startOrder = cardOrder();
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', dragName); } catch (err) {}
+    card.classList.add('dragging');
+  });
+  grip.addEventListener('dragend', async () => {
+    grip.closest('.card').classList.remove('dragging');
+    const order = cardOrder();
+    dragName = null;
+    if (order.join(',') !== startOrder.join(',')) {
+      await post('/api/dashboard/order', {order});
+      location.reload();
+    }
+  });
+});
+if (cardsEl) {
+  cardsEl.addEventListener('dragover', (e) => {
+    if (!dragName) return;
+    const card = e.target.closest('.card');
+    if (!card || card.dataset.host === dragName) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const dragged = cardsEl.querySelector(`.card[data-host="${dragName}"]`);
+    if (!dragged) return;
+    const r = card.getBoundingClientRect();
+    const ox = e.clientX - r.left - r.width / 2;
+    const oy = e.clientY - r.top - r.height / 2;
+    const after = Math.abs(ox) > Math.abs(oy) ? ox > 0 : oy > 0;
+    cardsEl.insertBefore(dragged, after ? card.nextSibling : card);
+  });
+}
+// sort dropdown — custom / name / type
+const sortSel = document.getElementById('dash-sort');
+if (sortSel) sortSel.addEventListener('change', async () => {
+  await post('/api/dashboard/sort', {sort: sortSel.value});
+  location.reload();
 });
 // refresh dashboard every 15s while any job is running
 {% if active.values() | selectattr('status', 'equalto', 'running') | list %}
