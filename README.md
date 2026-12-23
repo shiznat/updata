@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (658 checks), but it
+> progresses — the code is complete and smoke-tested (660 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -302,12 +302,34 @@ reboot
   the job tells you instead of guessing. The NAS reboots after flashing —
   the job flags `reboot required`.
 
-## SSH access
+## Endpoint access
 
-The app connects as the configured user. For sudo hosts, prefer a NOPASSWD
-sudoers entry scoped to the four root operations updata runs (apt-get update,
-dist-upgrade/--only-upgrade, autoremove, reboot) — reads run as the login
-user:
+updata reaches each host one of three ways, chosen by endpoint type:
+
+- **Linux / Proxmox VE / Ubuntu / Debian** — an **SSH key** (the runner's
+  ed25519 key), or a password.
+- **QNAP** — an **SSH password** (admin), or the key.
+- **Home Assistant** — an **API token** (no SSH at all).
+
+The web UI's **Endpoint access** page (`/keys`) generates the runner key,
+shows per-host install commands, and carries the least-privilege setup for
+each type.
+
+### The runner key
+
+`/keys` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
+gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows the
+public key with a copy button + fingerprint, a per-host install guide, and a
+**Test SSH** button per host. Set the host's `key_file:` to the generated
+private key path. Regenerating invalidates every host until the new public key
+is reinstalled — the UI warns you.
+
+### Linux / Proxmox VE / Ubuntu / Debian
+
+Recommended: a least-privilege `updata` user + the key. updata runs the
+read-only work as that user and only sudo-wraps the four root operations
+(`apt-get update`, `dist-upgrade`/`--only-upgrade`, `autoremove`, `reboot`).
+Restrict sudo with a NOPASSWD entry scoped to those:
 
 ```
 # /etc/sudoers.d/90-updata  (on the target)
@@ -321,26 +343,19 @@ three paths — `sh` isn't required. The `env_keep` line preserves
 `DEBIAN_FRONTEND`, which updata hoists in front of `sudo` for the upgrade
 command. Validate with `visudo -cf` and confirm with `sudo -n -l`.
 
-QNAP: enable SSH (Console Management → telnet/ssh → allow); the admin user
-works.
+Alternative: root/admin + the key, or a password (the edit form's SSH password
+field).
 
-### Generating keys from the UI
+### QNAP
 
-`/keys` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
-gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows:
+Enable SSH (**Console Management → telnet/ssh → allow**), then set
+`user: admin` with the SSH password in the edit form. Key auth is finicky on
+some QTS builds, so password is the reliable path. No sudoers file — the
+qpkg/firmware tools run on the administrators group's privilege.
 
-- the public key with a copy button, plus the fingerprint
-- a per-host install guide: `ssh-copy-id` one-liner or manual
-  `authorized_keys` steps, with the QNAP quirk noted (its admin keys live in
-  `/share/HDA_DATA/.ssh/authorized_keys`, not `/root/.ssh`) — per-host
-  snippets are port-aware (non-default SSH ports get `-p PORT`), the QNAP
-  card carries the full share-directory steps, and `ha` hosts get a token
-  note instead of SSH steps
-- a **Test SSH** button per host that verifies the connection end to end
+### Home Assistant
 
-Set the host's `key_file:` to the generated private key path (shown on the
-page). Regenerating invalidates every host until the new public key is
-reinstalled — the UI warns you.
+A long-lived access token (no SSH) — see the **Home Assistant** section.
 
 ## Auth
 
@@ -554,7 +569,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (658 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (660 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

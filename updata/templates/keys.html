@@ -1,10 +1,19 @@
 {% extends "base.html" %}
-{% block title %}updata — SSH keys{% endblock %}
+{% block title %}updata — Endpoint access{% endblock %}
 {% block topbar %}<a class="btn btn-sm" href="/settings">← settings</a>{% endblock %}
 {% block content %}
-<h1>SSH keys</h1>
+<h1>Endpoint access</h1>
 {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
 
+<p class="dim small" style="max-width:760px">
+  updata reaches each host one of three ways, chosen by endpoint type: an
+  <b>SSH key</b> (the runner's ed25519 key — Linux, Proxmox VE, Ubuntu,
+  Debian), an <b>SSH password</b> (handy where the key is awkward, e.g. a
+  QNAP), or an <b>API token</b> (Home Assistant — no SSH at all). Each type
+  below lists a recommended path and the optional alternatives.
+</p>
+
+<h2 class="form-title">The runner key</h2>
 <div class="hostform">
   {% if keyinfo.public_key %}
     <div class="keyrow"><span class="dim">private key</span><span class="mono">{{ keyinfo.private }}</span></div>
@@ -27,24 +36,74 @@
   {% endif %}
 </div>
 
-<h2 class="form-title">Install guide</h2>
+<h2 class="form-title">Linux · Proxmox VE · Ubuntu · Debian</h2>
 <div class="guide">
-  <p><b>Option A — from the runner</b> (if <span class="mono">ssh-copy-id</span> is installed there):</p>
-  <pre class="joblog">ssh-copy-id -i {{ keyinfo.private }}.pub root@HOST</pre>
-  <p><b>Option B — manually on the target</b> (log in as the SSH user, then):</p>
-  <pre class="joblog">mkdir -p ~/.ssh && chmod 700 ~/.ssh
-echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys</pre>
-  <p>Then point the host at the key in its <b>edit form</b> (<span class="mono">key_file: {{ keyinfo.private }}</span>)
-     and verify with the <b>Test SSH</b> button below, or:</p>
-  <pre class="joblog">ssh -i {{ keyinfo.private }} root@HOST 'echo updata-ok'</pre>
-  <p class="dim small">For sudo hosts (non-root user), install the key in <em>that user's</em>
-     <span class="mono">~/.ssh/authorized_keys</span> — sudo wrapping is handled by updata.
-     Hosts on a non-standard SSH port: add <span class="mono">-p PORT</span> to the
-     ssh/ssh-copy-id commands — the per-host snippets below already include it.</p>
-  <p class="dim small">Connecting as <span class="mono">root</span> or an admin
-     account? The <b>Least-privilege update user</b> section below sets up a
-     dedicated user with the minimum required privileges.</p>
+  <p><b>Recommended — a least-privilege <span class="mono">updata</span> user + the key.</b>
+     Instead of connecting as <span class="mono">root</span>, create a dedicated
+     <span class="mono">updata</span> user with the minimum required privileges.
+     updata runs the read-only work as that user — stats, package listings,
+     reboot flags, boot id — and only sudo-wraps the four root operations:
+     <span class="mono">apt-get update</span>,
+     <span class="mono">dist-upgrade / --only-upgrade</span>,
+     <span class="mono">autoremove</span> and <span class="mono">reboot</span>.
+     A compromised runner can then do no more than read stats and update packages.</p>
+  <p><b>1. Create the user + install the key</b> (on the host, as root):</p>
+  <pre class="joblog">useradd -m -s /bin/bash updata
+mkdir -p /home/updata/.ssh && chmod 700 /home/updata/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /home/updata/.ssh/authorized_keys
+chmod 600 /home/updata/.ssh/authorized_keys
+chown -R updata:updata /home/updata/.ssh</pre>
+  <p><b>2. Restrict sudo</b> — save this as
+     <span class="mono">/etc/sudoers.d/90-updata</span>:</p>
+  <pre class="joblog">Cmnd_Alias UPDATA = /usr/bin/apt-get *, /usr/bin/apt *, /usr/sbin/reboot
+Defaults:updata env_keep += "DEBIAN_FRONTEND"
+updata ALL=(root) NOPASSWD: UPDATA</pre>
+  <pre class="joblog">chmod 440 /etc/sudoers.d/90-updata</pre>
+  <p><b>3. Point the host at it</b> — in the edit form set user
+     <span class="mono">updata</span> and keep <b>sudo</b> checked. Verify:</p>
+  <pre class="joblog">sudo -l -U updata                       # should list only the UPDATA alias
+sudo -u updata sudo -n true && echo SUDO_OK</pre>
+  <p class="dim small"><b>Password auth:</b> a host doesn't have to use the key —
+     set <b>User</b> = <span class="mono">updata</span> with the <b>SSH password</b>
+     (and <b>Sudo password</b> if sudo isn't NOPASSWD) in the edit form instead;
+     the dedicated user needs no extra privileges either way.</p>
+  <p class="dim small"><b>Alternative — root or an admin account + the key:</b>
+     install the public key in that account's
+     <span class="mono">~/.ssh/authorized_keys</span>
+     (<span class="mono">ssh-copy-id -i {{ keyinfo.private }}.pub root@HOST</span>,
+     or paste it by hand) and leave <b>sudo</b> off — root needs no wrapper.
+     The <span class="mono">env_keep</span> line covers the
+     <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
+     upgrade/autoremove.</p>
+</div>
+
+<h2 class="form-title">QNAP</h2>
+<div class="guide">
+  <p><b>Recommended — admin + password.</b> Enable SSH first
+     (<b>Console Management → telnet/ssh → allow</b>), then in the edit form set
+     <b>User</b> = <span class="mono">admin</span> with the <b>SSH password</b>.
+     Key auth is finicky on some QTS builds (the admin's key file can reject an
+     ed25519 key), so password is the reliable path. There is no sudoers file —
+     the qpkg/firmware tools run on the <em>administrators</em> group's privilege.</p>
+  <p><b>Alternative — the key.</b> The admin's authorized_keys lives in a share
+     directory, not <span class="mono">/root</span>:</p>
+  <pre class="joblog">mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys
+chmod 600 /share/HDA_DATA/.ssh/authorized_keys</pre>
+  <p class="dim small">Or create a dedicated user in QTS and add it to the
+     <em>administrators</em> group. Non-standard SSH port? The per-host snippets
+     below already carry <span class="mono">-p PORT</span>.</p>
+</div>
+
+<h2 class="form-title">Home Assistant</h2>
+<div class="guide">
+  <p><b>The only path — a long-lived access token.</b> HA hosts are
+     API-monitored, no SSH: the check authenticates with a long-lived access
+     token. HA → profile (bottom-left) → Security → Long-lived access tokens →
+     create, then paste it into the host's Edit form (Access token field). The
+     token grants full HA API access and can't be scoped, so treat it
+     <b>like a password</b> — create it from your own profile.</p>
+  <pre class="joblog">curl -s -H "Authorization: Bearer $TOKEN" http://HOST:8123/api/</pre>
 </div>
 
 <h2 class="form-title">Per-host</h2>
@@ -77,7 +136,7 @@ ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-
 # host's Edit form (Access token field). The token grants full HA API
 # access and can't be scoped, so treat it like a password — create it
 # from your own profile. Verify (from the runner):
-curl -s -H "Authorization: Bearer &lt;TOKEN&gt;" http://{{ h.host }}:{{ 8123 if h.port == 22 else h.port }}/api/</pre>
+curl -s -H "Authorization: Bearer $TOKEN" http://{{ h.host }}:{{ 8123 if h.port == 22 else h.port }}/api/</pre>
   {% else %}
   <pre class="joblog"># on {{ h.name }} (as {{ h.user }}):
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -88,44 +147,6 @@ ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-
   {% endif %}
 </div>
 {% endfor %}
-
-<h2 class="form-title">Least-privilege update user</h2>
-<div class="guide">
-  <p>Instead of connecting as <span class="mono">root</span> (or an admin account),
-     create a dedicated <span class="mono">updata</span> user on each Linux host.
-     updata runs the read-only work as that user — stats, package listings,
-     reboot flags, boot id — and only sudo-wraps the four root operations:
-     <span class="mono">apt-get update</span>,
-     <span class="mono">dist-upgrade / --only-upgrade</span>,
-     <span class="mono">autoremove</span> and <span class="mono">reboot</span>.
-     A compromised runner can then do no more than read stats and update packages.</p>
-  <p><b>1. Create the user + install the key</b> (on the host, as root):</p>
-  <pre class="joblog">useradd -m -s /bin/bash updata
-mkdir -p /home/updata/.ssh && chmod 700 /home/updata/.ssh
-echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /home/updata/.ssh/authorized_keys
-chmod 600 /home/updata/.ssh/authorized_keys
-chown -R updata:updata /home/updata/.ssh</pre>
-  <p><b>2. Restrict sudo</b> — save this as
-     <span class="mono">/etc/sudoers.d/90-updata</span>:</p>
-  <pre class="joblog">Cmnd_Alias UPDATA = /usr/bin/apt-get *, /usr/bin/apt *, /usr/sbin/reboot
-Defaults:updata env_keep += "DEBIAN_FRONTEND"
-updata ALL=(root) NOPASSWD: UPDATA</pre>
-  <pre class="joblog">chmod 440 /etc/sudoers.d/90-updata</pre>
-  <p><b>3. Point the host at it</b> — in the edit form set user
-     <span class="mono">updata</span> and keep <b>sudo</b> checked. Verify:</p>
-  <pre class="joblog">sudo -l -U updata                       # should list only the UPDATA alias
-sudo -u updata sudo -n true && echo SUDO_OK</pre>
-  <p class="dim small"><b>Password auth:</b> a host doesn't have to use the key —
-     set <b>User</b> = <span class="mono">updata</span> with the <b>SSH password</b>
-     (and <b>Sudo password</b> if sudo isn't NOPASSWD) in the edit form instead;
-     the dedicated user needs no extra privileges either way.</p>
-  <p class="dim small">The <span class="mono">env_keep</span> line covers the
-     <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
-     upgrade/autoremove. <b>QNAP:</b> no sudoers file — create the user in QTS and
-     add it to the <em>administrators</em> group; the qpkg/firmware tools run on
-     group privilege. <b>Proxmox / Ubuntu / Debian:</b> the drop-in above is the
-     whole story.</p>
-</div>
 
 <script>
 // copy public key (clipboard API needs a secure context; fall back to execCommand)

@@ -1463,12 +1463,16 @@ def test_app():
     check("dashboard meters", 'meter-label">CPU' in body and "21.2%" in body, body[:200])
     check("dashboard meter tiers", "meter-fill ok" in body and "meter-fill hot" in body, body[:200])
     check("card stat chips", "stat-chip" in body and "stat-chip zero" in body, body[:200])
-    check("dashboard topbar: Manage hosts (SSH keys moved to settings)",
+    check("dashboard topbar: Manage hosts (endpoint access moved to settings)",
           "Manage hosts" in body and "SSH keys" not in body)
 
-    # ssh keys page + generation + ssh-test
+    # endpoint access page + generation + ssh-test
     r = client.get("/keys")
     check("keys page 200", r.status_code == 200)
+    check("endpoint access title", "Endpoint access" in r.get_data(as_text=True))
+    check("endpoint access lead: three methods",
+          "SSH password" in r.get_data(as_text=True)
+          and "API token" in r.get_data(as_text=True))
     check("keys page empty state", "No key generated yet" in r.get_data(as_text=True))
     check("keys page back-links to settings",
           'href="/settings">← settings' in r.get_data(as_text=True))
@@ -1585,8 +1589,8 @@ def test_app():
     settings_body = client.get("/settings").get_data(as_text=True)
     check("mobile audit: hosts table + settings grid classed for stacking",
           "hosts-table" in hosts_body and "settings-grid" in settings_body)
-    check("settings: SSH keys entry point (moved off the dashboard)",
-          "Manage SSH keys" in settings_body
+    check("settings: endpoint access entry point (moved off the dashboard)",
+          "Manage endpoint access" in settings_body
           and 'href="/keys"' in settings_body)
     check("mobile audit: mono wraps, hosts/settings stack, topbar nowrap",
           "0.92em; overflow-wrap: anywhere" in css
