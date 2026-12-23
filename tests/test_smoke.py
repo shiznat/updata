@@ -1973,6 +1973,21 @@ def test_hosts():
     r = client.get("/")
     check("dashboard drops beta", 'data-host="beta"' not in r.get_data(as_text=True))
 
+    # type-conditional fields: qnap shows firmware (not the ha token);
+    # ha shows the token (not firmware/SSH) — the port relabels client-side
+    client.post("/hosts", data={"name": "qn", "host": "10.9.9.7",
+                                "type": "qnap"})
+    client.post("/hosts", data={"name": "hah", "host": "10.9.9.8",
+                                "type": "ha"})
+    qb = client.get("/hosts/qn/edit").get_data(as_text=True)
+    check("qnap form: firmware + ssh shown, ha token hidden",
+          'data-types="qnap">' in qb and 'data-types="apt qnap">' in qb
+          and 'data-types="ha" hidden' in qb)
+    hb = client.get("/hosts/hah/edit").get_data(as_text=True)
+    check("ha form: token shown, firmware + ssh hidden",
+          'data-types="ha">' in hb and 'data-types="qnap" hidden' in hb
+          and 'data-types="apt qnap" hidden' in hb)
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
 

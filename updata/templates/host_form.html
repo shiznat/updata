@@ -1,4 +1,8 @@
-{# Shared add/edit host form. Expects: host (Host|None), errors (dict), form. #}
+{# Shared add/edit host form. Expects: host (Host|None), errors (dict), form.
+   Fields are type-conditional: SSH user/key/passwords/sudo for apt+qnap,
+   firmware image for qnap, access token for ha. `cur` sets the server-side
+   hidden state; the script at the bottom re-toggles live on type change. #}
+{% set cur = host.type if host else (form.get('type', 'apt') if form else 'apt') %}
 <form class="hostform" method="post"
       action="{{ '/hosts/' ~ host.name if host else '/hosts' }}">
   {% if errors %}
@@ -16,15 +20,14 @@
       <input name="host" placeholder="IP or hostname (default: name)"
              value="{{ host.host if host else (form.get('host', '') if form else '') }}">
     </label>
-    <label>SSH port
+    <label><span data-port-label>SSH port</span>
       <input name="port" value="{{ host.port if host else (form.get('port', '22') if form else '22') }}">
     </label>
-    <label>User
+    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>User
       <input name="user" value="{{ host.user if host else (form.get('user', 'root') if form else 'root') }}">
     </label>
     <label>Type
       <select name="type">
-        {% set cur = host.type if host else (form.get('type', 'apt') if form else 'apt') %}
         <option value="apt" {% if cur == 'apt' %}selected{% endif %}>apt — Debian/Ubuntu/Proxmox VE</option>
         <option value="qnap" {% if cur == 'qnap' %}selected{% endif %}>qnap — QTS/QuTS hero firmware</option>
         <option value="ha" {% if cur == 'ha' %}selected{% endif %}>ha — Home Assistant</option>
@@ -34,25 +37,25 @@
       <input name="labels" placeholder="comma, separated"
              value="{{ host.labels | join(', ') if host else (form.get('labels', '') if form else '') }}">
     </label>
-    <label>Key file
+    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>Key file
       <input name="key_file" placeholder="~/.ssh/id_ed25519"
              value="{{ host.key_file or '' if host else (form.get('key_file', '') if form else '') }}">
     </label>
-    <label>SSH password
+    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>SSH password
       <input type="password" name="password"
              placeholder="{{ 'blank = keep current' if host else 'optional (prefer key)' }}"
              value="{{ host.password or '' if host else '' }}">
     </label>
-    <label>Sudo password
+    <label data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>Sudo password
       <input type="password" name="sudo_password"
              placeholder="{{ 'blank = keep current' if host else 'only if sudo is not NOPASSWD' }}"
              value="{{ host.sudo_password or '' if host else '' }}">
     </label>
-    <label>Firmware image <span class="dim">(qnap)</span>
+    <label data-types="qnap"{% if cur != 'qnap' %} hidden{% endif %}>Firmware image <span class="dim">(qnap)</span>
       <input name="firmware_image" placeholder="/share/Public/MODEL.img"
              value="{{ host.firmware_image or '' if host else (form.get('firmware_image', '') if form else '') }}">
     </label>
-    <label>Access token <span class="dim">(ha)</span>
+    <label data-types="ha"{% if cur != 'ha' %} hidden{% endif %}>Access token <span class="dim">(ha)</span>
       <input name="token" placeholder="HA long-lived access token"
              value="{{ host.token or '' if host else '' }}">
     </label>
@@ -72,7 +75,7 @@
       <input name="mem_pct" placeholder="global"
              value="{{ host.alerts.get('mem_pct', '') if host else (form.get('mem_pct', '') if form else '') }}">
     </label>
-    <label class="checkline">
+    <label class="checkline" data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>
       <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
       sudo — user is not root
     </label>
@@ -82,3 +85,21 @@
     {% if host %}<a class="btn" href="/hosts">Cancel</a>{% endif %}
   </div>
 </form>
+<script>
+(function () {
+  var sel = document.querySelector('select[name=type]');
+  if (!sel) return;
+  var portLabel = document.querySelector('[data-port-label]');
+  function apply() {
+    var t = sel.value;
+    document.querySelectorAll('[data-types]').forEach(function (el) {
+      el.hidden = el.getAttribute('data-types').split(' ').indexOf(t) < 0;
+    });
+    if (portLabel) {
+      portLabel.textContent = (t === 'ha') ? 'API port' : 'SSH port';
+    }
+  }
+  sel.addEventListener('change', apply);
+  apply();
+})();
+</script>
