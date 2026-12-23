@@ -142,7 +142,7 @@ See **System info & threshold alerts**
 the favicon; an installable **PWA** (manifest + icons + service worker —
 HTTPS required for the install prompt, see *HTTPS via Caddy*); a
 mobile layout that stacks the tables into cards under 640px — the hosts
-table's Edit/Remove actions drop to their own right-aligned row; host
+table's actions drop to their own row, Edit left and Remove right; host
 names and the wordmark render in the accent orange
 
 ## Run on a Raspberry Pi (primary path)

@@ -240,12 +240,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .hosts-table td { display: inline; padding: 0; border-bottom: none; vertical-align: middle; }
   .hosts-table td:nth-child(2)::after, .hosts-table td:nth-child(3)::after { content: ""; display: block; }
   .hosts-table td[colspan] { display: block; }
-  /* the actions cell stacks too: a full-width block so Edit/Remove sit
-     off to the right (v0.67.5) — matches the desktop column's alignment.
-     width:auto (v0.67.6): the desktop column's 170px was constraining the
-     block, right-aligning the buttons inside it and leaving the pair
-     floating left-of-center on the phone */
-  .hosts-table td.actions-col { display: block; width: auto; text-align: right; padding: 6px 0 0; }
+  /* the actions cell stacks too (v0.67.5): a full-width row, Edit stays
+     left and Remove goes off to the right (v0.67.7 — space-between splits
+     the pair). width:auto (v0.67.6): the desktop column's 170px was
+     constraining the block, right-aligning the buttons inside it and
+     leaving the pair floating left-of-center on the phone */
+  .hosts-table td.actions-col { display: flex; width: auto; justify-content: space-between; align-items: center; padding: 6px 0 0; }
   /* settings: the Account / Where-things-live grid stacks to one column —
      !important because the base 1fr 1fr rule sits later in the file */
   .fgrid.settings-grid { grid-template-columns: 1fr !important; }
