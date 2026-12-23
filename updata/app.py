@@ -153,23 +153,11 @@ def parse_host_form(f, existing: Host | None = None):
         if tok is None:
             tok = existing.token
 
-    # Per-host system-alert overrides (blank = inherit the global set)
-    alerts: dict = {}
-    alert_range = {"disk_pct": (1, 100), "cpu_pct": (1, 100),
-                   "cpu_minutes": (1, 1440), "mem_pct": (1, 100)}
-    for key, (lo, hi) in alert_range.items():
-        raw = (f.get(key) or "").strip()
-        if not raw:
-            continue
-        try:
-            v = float(raw)
-        except ValueError:
-            errors[key] = "must be a number"
-            continue
-        if not lo <= v <= hi:
-            errors[key] = "must be %g-%g" % (lo, hi)
-            continue
-        alerts[key] = v
+    # Per-host system-alert overrides: the Notifications section's per-host
+    # tab owns them now (v0.59) — the form no longer carries the fields, so
+    # an edit keeps the host's stored set and a new host inherits the
+    # global one.
+    alerts: dict = existing.alerts if existing is not None else {}
 
     host = Host(
         name=name,
@@ -715,10 +703,21 @@ def create_app() -> Flask:
         persist_states()
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
 
+    def _host_item_names(h) -> list:
+        """Updatable item names from the host's last check — the edit
+        form's auto-items suggestions (qnap: App Center apps only, since
+        that is what auto-update applies)."""
+        st = states.get(h.name)
+        items = (st.items if st else []) or []
+        if (getattr(h, "type", None) or "apt") == "qnap":
+            items = [i for i in items if i.kind == "qpkg"]
+        return sorted({i.name for i in items if i.updatable})
+
     @app.route("/hosts/<name>/edit")
     def hosts_edit(name):
         h = get_host(name)
-        return render_template("host_edit.html", host=h, errors={}, form={})
+        return render_template("host_edit.html", host=h, errors={}, form={},
+                               item_names=_host_item_names(h))
 
     @app.route("/hosts/<name>", methods=["POST"])
     def hosts_update(name):
@@ -727,7 +726,7 @@ def create_app() -> Flask:
         if host is None:
             return render_template(
                 "host_edit.html", host=existing, errors=errors,
-                form=request.form
+                form=request.form, item_names=_host_item_names(existing)
             ), 400
         if host.name != name:
             return render_template(
@@ -735,6 +734,7 @@ def create_app() -> Flask:
                 host=existing,
                 errors={"name": "name is immutable — remove and re-add to rename"},
                 form=request.form,
+                item_names=_host_item_names(existing),
             ), 400
         store.update(name, host)
         states.setdefault(name, HostState())

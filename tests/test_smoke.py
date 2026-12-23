@@ -2829,6 +2829,25 @@ def test_auto_update():
           'name="auto_update" checked' in body
           and 'name="auto_reboot" checked' in body
           and 'name="auto_items"' in body)
+    # the items field suggests from the host's last check (v0.59) —
+    # updatable names only; and the checkboxes live in one Options block
+    # with the threshold fields gone (the Notifications tab owns them)
+    app.extensions["states"].setdefault(
+        "autohost", app_mod.HostState()).items = [
+        UpdateItem("bash", "1", "2", "x"),
+        UpdateItem("acl", "1", "2", "x", updatable=False),
+    ]
+    body_dl = client.get("/hosts/autohost/edit").get_data(as_text=True)
+    check("edit form: auto-items datalist from last check",
+          'list="auto-items-list"' in body_dl
+          and '<option value="bash">' in body_dl
+          and '<option value="acl">' not in body_dl,
+          "—")
+    body_new = client.get("/hosts/new").get_data(as_text=True)
+    check("add form: options block, threshold fields gone",
+          'class="hostopts"' in body_new
+          and 'name="sudo"' in body_new
+          and 'name="disk_pct"' not in body_new)
 
     # a check chains the upgrade; the upgrade flags a reboot; auto_reboot
     # chains the reboot — wait for the whole chain to settle
@@ -3527,20 +3546,21 @@ def test_host_alerts():
     from updata.stats import StatsSampler, alert_thresholds
     from updata.store import host_to_dict
 
-    host, errs = parse_host_form({
-        "name": "qnap", "host": "10.0.0.5", "type": "qnap",
-        "disk_pct": "95", "cpu_pct": "90", "cpu_minutes": "10",
-        "mem_pct": ""})
-    check("alerts parsed", host is not None and host.alerts == {
+    # v0.59: the form no longer carries the threshold fields — the
+    # Notifications section's per-host tab owns them. An edit keeps the
+    # host's stored set; a new host inherits the global one.
+    existing = Host(name="qnap", host="10.0.0.5", type="qnap",
+                    alerts={"disk_pct": 95.0, "cpu_pct": 90.0,
+                            "cpu_minutes": 10.0})
+    host, errs = parse_host_form({"name": "qnap", "host": "10.0.0.5",
+                                  "type": "qnap"}, existing=existing)
+    check("alerts preserved on edit", host is not None and host.alerts == {
         "disk_pct": 95.0, "cpu_pct": 90.0, "cpu_minutes": 10.0},
         str(getattr(host, "alerts", None)) + " / " + str(errs))
-    check("blank alert omitted",
-          "mem_pct" not in (host.alerts if host else {}))
-
-    _, errs2 = parse_host_form({"name": "x", "disk_pct": "abc"})
-    check("alert non-numeric rejected", "disk_pct" in errs2, str(errs2))
-    _, errs3 = parse_host_form({"name": "x", "cpu_pct": "150"})
-    check("alert range rejected", "cpu_pct" in errs3, str(errs3))
+    fresh, _errs_f = parse_host_form({"name": "x"})
+    check("new host inherits (no alerts of its own)",
+          fresh is not None and fresh.alerts == {},
+          str(getattr(fresh, "alerts", None)))
 
     d = host_to_dict(host)
     check("alerts serialized",

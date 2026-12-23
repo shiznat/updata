@@ -67,22 +67,9 @@
              placeholder="{{ 'blank = keep current' if host else 'HA long-lived access token' }}"
              value="{{ host.token or '' if host else '' }}">
     </label>
-    <label>Disk alert % <span class="dim">(blank = global)</span>
-      <input name="disk_pct" placeholder="global"
-             value="{{ host.alerts.get('disk_pct', '') if host else (form.get('disk_pct', '') if form else '') }}">
-    </label>
-    <label>CPU alert % <span class="dim">(blank = global)</span>
-      <input name="cpu_pct" placeholder="global"
-             value="{{ host.alerts.get('cpu_pct', '') if host else (form.get('cpu_pct', '') if form else '') }}">
-    </label>
-    <label>CPU sustained min <span class="dim">(blank = global)</span>
-      <input name="cpu_minutes" placeholder="global"
-             value="{{ host.alerts.get('cpu_minutes', '') if host else (form.get('cpu_minutes', '') if form else '') }}">
-    </label>
-    <label>Mem alert % <span class="dim">(blank = global)</span>
-      <input name="mem_pct" placeholder="global"
-             value="{{ host.alerts.get('mem_pct', '') if host else (form.get('mem_pct', '') if form else '') }}">
-    </label>
+  </div>
+  <div class="hostopts">
+    <span class="dim small">Options</span>
     <label class="checkline" data-types="apt qnap"{% if cur == 'ha' %} hidden{% endif %}>
       <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
       sudo — user is not root
@@ -91,13 +78,22 @@
       <input type="checkbox" name="auto_update" {% if host and host.auto_update %}checked{% endif %}>
       auto-update — apply updates automatically when a check finds them
     </label>
+    <label>Auto-update items <span class="dim">(blank = all updatable)</span>
+      <input name="auto_items" list="auto-items-list"
+             placeholder="comma-separated item names"
+             value="{{ host.auto_items | join(', ') if host else (form.get('auto_items', '') if form else '') }}">
+      <datalist id="auto-items-list">
+        {% for n in (item_names if item_names is defined else []) %}
+        <option value="{{ n }}">{{ n }}</option>
+        {% endfor %}
+      </datalist>
+      <span class="dim small">Item names to apply automatically — the
+        dropdown suggests items from the host's last check. QNAP: App
+        Center apps only (a firmware flash stays manual).</span>
+    </label>
     <label class="checkline">
       <input type="checkbox" name="auto_reboot" {% if host and host.auto_reboot %}checked{% endif %}>
       auto-reboot after an update applies
-    </label>
-    <label>Auto-update items <span class="dim">(blank = all updatable)</span>
-      <input name="auto_items" placeholder="comma-separated item names"
-             value="{{ host.auto_items | join(', ') if host else (form.get('auto_items', '') if form else '') }}">
     </label>
   </div>
   <div class="form-actions">
