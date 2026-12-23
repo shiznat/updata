@@ -2135,6 +2135,19 @@ def test_app():
           "pill-off" in two_body and ">offline<" in two_body)
     check("card pending pill: N updates for updatable items",
           "pill-pend" in two_body and "2 updates" in two_body)
+    # v0.48.1: the pending pill lives on the connection row, not the head
+    _fi = two_body.index('data-host="fake"')
+    _cci = two_body.index('<div class="card-conn">', _fi)
+    _cce = two_body.index('</div>', _cci)
+    _conn = two_body[_cci:_cce]
+    check("card pending pill sits on the connection row",
+          "pill-pend" in _conn and "2 updates" in _conn, _conn[:100])
+    _hci = two_body.rindex('<div class="card-head">', _fi, _cci)
+    _hce = two_body.index('</div>', _hci)
+    _head = two_body[_hci:_hce]
+    check("card head keeps only the health pill",
+          "pill-ok" in _head and "pill-pend" not in _head
+          and "pill-reboot" not in _head, _head[:100])
     _off.pop("qnap1", None)
 
     # -- PWA: manifest, icons, service worker, base.html wiring --

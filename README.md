@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (646 checks), but it
+> progresses — the code is complete and smoke-tested (648 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -63,8 +63,10 @@ intervals and system-alert thresholds.*
   dist-upgrade, qnap firmware + apps, ha supervisor), *Autoremove all*
   (apt hosts) and *Reboot flagged* (every host flagged reboot-required);
   reboot-flagged hosts carry an amber card accent + badge
-- **Two-badge host cards** — each card's header carries a health pill and a
-  pending pill. The health pill reads `ok` (online, no errors), `offline` (the
+- **Two-badge host cards** — each card carries a health pill in its header
+  and a pending pill on the connection-details row, right-aligned (the
+  address wraps to a second line when it's long). The health pill reads `ok`
+  (online, no errors), `offline` (the
   sampler's outage clock is set), `error`, or `working…`; the pending pill
   reads `⟳ reboot` when a reboot is required, else `⟳ N updates` while
   packages are upgradable, and hides on a clean host. The dashboard's online
@@ -542,7 +544,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (646 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (648 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

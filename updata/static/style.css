@@ -86,6 +86,11 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   padding: 16px; display: flex; flex-direction: column; gap: 6px;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; }
+/* connection-details row: address left, pending pill right (v0.48.1) —
+   the address wraps to a second line on narrow cards */
+.card-conn { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-conn .dim { min-width: 0; }
+.card-conn .pill { flex: none; white-space: nowrap; }
 .card-title { font-size: 17px; font-weight: 600; color: var(--accent); text-decoration: none; }
 .card-title:hover { color: var(--accent); }
 /* dashboard card ordering: drag grip + sort control (v0.45) */
