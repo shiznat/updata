@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (579 checks), but it
+> progresses — the code is complete and smoke-tested (580 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -160,7 +160,8 @@ intervals and system-alert thresholds.*
   disk/mem/CPU-sustained thresholds
 - **Mobile layout** — under 640px the package tables stack into cards
   (item + badge, then `current → available` flowing as one line), the
-  hosts management table stacks the same way, the settings grid collapses
+  hosts management table stacks the same way, the host system bars go
+  full-width (label + pct on top, bar below), the settings grid collapses
   to one column, long mono paths and env-var names wrap instead of blowing
   out a narrow column, and the topbar sheds its sub-label and stops wrapping
   its buttons — every page fits a phone viewport without zooming out
@@ -484,7 +485,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (579 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (580 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

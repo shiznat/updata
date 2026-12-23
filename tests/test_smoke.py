@@ -1453,6 +1453,9 @@ def test_app():
           ".statbar-fill.ok { background: var(--green); }" in css
           and ".statbar-fill.warn { background: var(--amber); }" in css
           and ".sysrow .mono.hot { color: var(--red); }" in css)
+    check("mobile syspanel: bar goes full-width (stacked sysrow)",
+          ".sysrow { grid-template-columns: 1fr auto;" in css
+          and ".sysrow .statbar { grid-column: 1 / -1;" in css)
     import re as _re
     check("mobile table: origin column classed + hidden below 640px",
           'class="col-origin"' in body

@@ -357,6 +357,18 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .sysrow .mono.warn { color: var(--amber); }
 .sysrow .mono.hot { color: var(--red); }
 
+/* mobile: the sysrow's fixed label/pct/size columns (120 + 56 + 110) squeeze
+   the 1fr bar down to a few px on a phone — stack it instead: label + pct on
+   top, the bar full-width below, and the load/total/size caption underneath.
+   This block sits after the base .sysrow rule so it wins on source order */
+@media (max-width: 640px) {
+  .sysrow { grid-template-columns: 1fr auto; row-gap: 5px; }
+  .sysrow .sylabel { grid-column: 1; grid-row: 1; }
+  .sysrow .mono { grid-column: 2; grid-row: 1; text-align: right; }
+  .sysrow .statbar { grid-column: 1 / -1; grid-row: 2; }
+  .sysrow .dim.small { grid-column: 1 / -1; grid-row: 3; }
+}
+
 /* -- mfa / totp ---------------------------------------------------------------- */
 .qrbox { background: #fff; padding: 10px; border-radius: 8px; display: inline-block; }
 .qrbox svg { width: 220px; height: 220px; display: block; }
