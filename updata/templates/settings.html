@@ -4,8 +4,8 @@
 {% block content %}
 <h1>Settings</h1>
 <p class="dim small" style="max-width:640px">
-  Server-level configuration — everything else has its own page:
-  <a href="/hosts">hosts</a>, <a href="/keys">SSH keys</a>.
+  Server-level configuration. The host inventory lives on its own page —
+  <a href="/hosts">Manage hosts</a>.
 </p>
 {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
 {% if err %}<div class="flash flash-err">{{ err }}</div>{% endif %}
@@ -84,6 +84,13 @@
         <button class="btn" type="submit">Save port</button>
       </div>
     </form>
+
+    <h2 class="form-title" style="margin-top:26px">SSH keys</h2>
+    <p class="dim small">The runner's public key, per-host install commands,
+      and the least-privilege update-user setup.</p>
+    <div class="form-actions">
+      <a class="btn" href="/keys">Manage SSH keys →</a>
+    </div>
   </div>
 
   <div>

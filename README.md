@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (614 checks), but it
+> progresses — the code is complete and smoke-tested (617 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -358,9 +358,11 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Server** — web UI port (restart required; priority: `--port` flag →
   settings.json → `UPDATA_PORT` env → 8099) + a read-only panel showing
   exactly where every state file lives
-- Hosts and SSH keys keep their own pages; notifications live in the
-  Notifications section of this page; everything else is either in those
-  pages or in `data/settings.json`
+- **SSH keys** — entry point to the runner's key generation, per-host
+  install commands, and least-privilege setup (the `/keys` page)
+- Hosts keeps its own page (Manage hosts); SSH keys and notifications have
+  their entry points on this page; everything else is either in those pages
+  or in `data/settings.json`
 
 ## System info & threshold alerts
 
@@ -515,7 +517,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (614 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (617 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
