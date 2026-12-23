@@ -100,7 +100,8 @@ intervals and system-alert thresholds.*
   badges, a per-host *Reboot now* button, and wait-for-recovery (polls SSH
   until the host answers, then re-checks the flag)
 - **Auto-update** — opt-in per host: a check that finds items queues an
-  upgrade automatically; optionally auto-reboot once it applies. The
+  upgrade automatically; optionally auto-reboot once it applies (only when
+  an installed update requires one). The
   add/edit host form picks **sources** — the updates table's Origin
   vocabulary (repo origins on apt, App Center / Plex / QTS firmware on
   QNAP, Core / add-ons / Marketplace / device firmware on HA) — and an

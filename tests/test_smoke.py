@@ -2954,7 +2954,8 @@ def test_auto_update():
     check("edit form: auto checkboxes checked + sources picker",
           'name="auto_update" checked' in body
           and 'name="auto_reboot" checked' in body
-          and "Auto-update sources" in body)
+          and "Auto-update sources" in body
+          and "Only reboots when an installed update requires" in body)
     # the source picker: origins of the current items + seen memory —
     # an origin from an EARLIER check (in seen, not in items) still shows
     st_ah = app.extensions["states"].setdefault(

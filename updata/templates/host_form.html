@@ -111,6 +111,8 @@
       <input type="checkbox" name="auto_reboot" {% if host and host.auto_reboot %}checked{% endif %}>
       auto-reboot after an update applies
     </label>
+    <span class="dim small">Only reboots when an installed update requires
+      it — no reboot-required flag, no reboot.</span>
   </div>
   <div class="form-actions">
     <button class="btn" type="submit">{{ 'Save changes' if host else 'Add host' }}</button>
