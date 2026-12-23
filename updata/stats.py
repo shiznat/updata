@@ -186,7 +186,7 @@ class StatsSampler:
 
     def sample(self, host) -> dict | None:
         try:
-            rc, out, _ = self.ssh_factory(host).run(STATS_CMD, timeout=30)
+            rc, out, _ = self.ssh_factory(host).run(STATS_CMD, timeout=30, sudo=False)
         except Exception:  # noqa: BLE001
             return None
         if rc != 0:

@@ -84,6 +84,37 @@ ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-
 </div>
 {% endfor %}
 
+<h2 class="form-title">Least-privilege update user</h2>
+<div class="guide">
+  <p>Instead of connecting as <span class="mono">root</span> (or an admin account),
+     create a dedicated <span class="mono">updata</span> user on each Linux host.
+     updata runs the read-only work — stats, listings, reboot flags — as that
+     user and only sudo-wraps the four update operations, so a compromised runner
+     can do no more than read stats and update packages.</p>
+  <p><b>1. Create the user + install the key</b> (on the host, as root):</p>
+  <pre class="joblog">useradd -m -s /bin/bash updata
+mkdir -p /home/updata/.ssh && chmod 700 /home/updata/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /home/updata/.ssh/authorized_keys
+chmod 600 /home/updata/.ssh/authorized_keys
+chown -R updata:updata /home/updata/.ssh</pre>
+  <p><b>2. Restrict sudo</b> — save this as
+     <span class="mono">/etc/sudoers.d/90-updata</span>:</p>
+  <pre class="joblog">Cmnd_Alias UPDATA = /usr/bin/apt-get *, /usr/bin/apt *, /usr/sbin/reboot
+Defaults:updata env_keep += "DEBIAN_FRONTEND"
+updata ALL=(root) NOPASSWD: UPDATA</pre>
+  <pre class="joblog">chmod 440 /etc/sudoers.d/90-updata</pre>
+  <p><b>3. Point the host at it</b> — in the edit form set user
+     <span class="mono">updata</span> and keep <b>sudo</b> checked. Verify:</p>
+  <pre class="joblog">sudo -l -U updata                       # should list only the UPDATA alias
+sudo -u updata sudo -n true && echo SUDO_OK</pre>
+  <p class="dim small">The <span class="mono">env_keep</span> line covers the
+     <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
+     upgrade/autoremove. <b>QNAP:</b> no sudoers file — create the user in QTS and
+     add it to the <em>administrators</em> group; the qpkg/firmware tools run on
+     group privilege. <b>Proxmox / Ubuntu / Debian:</b> the drop-in above is the
+     whole story.</p>
+</div>
+
 <script>
 // copy public key (clipboard API needs a secure context; fall back to execCommand)
 const copyBtn = document.getElementById('btn-copy');

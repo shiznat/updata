@@ -190,6 +190,7 @@ class FakeSSH:
     qpkg_checksum: str = ""     # sha1sum output for the checksum-verify path
     restart_rc: int = 0         # rc returned for `systemctl restart` (self-update)
     restart_err: str = ""       # stderr for the restart branch
+    calls: list = []            # (cmd, sudo) per run/stream — tagging assertions
 
     def __init__(self, host):
         self.host = host
@@ -269,12 +270,14 @@ class FakeSSH:
             return (FakeSSH.restart_rc, "", FakeSSH.restart_err)
         return (0, "", "")
 
-    def run(self, cmd, timeout=300):
+    def run(self, cmd, timeout=300, sudo=None):
+        FakeSSH.calls.append((cmd, sudo))
         if self.delay:
             time.sleep(self.delay)
         return self._match(cmd)
 
-    def stream(self, cmd, on_line, idle_timeout=3600):
+    def stream(self, cmd, on_line, idle_timeout=3600, sudo=None):
+        FakeSSH.calls.append((cmd, sudo))
         if self.delay:
             time.sleep(self.delay)
         rc, out, _ = self._match(cmd)
@@ -558,6 +561,65 @@ def test_pve():
                     new_version="2", origin="bookworm")])
     check("verify group straggler",
           not ok2 and "pve-kernel-6.8.12-11-pve" in detail2, detail2)
+
+
+def test_sudo_tagging():
+    print("sudo tagging (v0.34 least-privilege update user):")
+    # -- wrap(): the sudo parameter drives the wrap; None follows the host --
+    sudo_host = Host(name="t", host="10.9.9.70", user="updata", sudo=True)
+    bare_host = Host(name="t2", host="10.9.9.71", user="root", sudo=False)
+    spw = "tag-sudo-pass"
+    pwhost = Host(name="t3", host="10.9.9.72", user="updata", sudo=True,
+                  sudo_password=spw)
+    sh_sudo = REAL_SSHHOST(sudo_host)
+    sh_bare = REAL_SSHHOST(bare_host)
+    sh_priv = REAL_SSHHOST(pwhost)
+    check("wrap: sudo=False forces bare",
+          sh_sudo.wrap("df -P", sudo=False) == "df -P")
+    check("wrap: sudo=True forces wrap on a bare host",
+          sh_bare.wrap("apt-get update", sudo=True).startswith("sudo -n sh -c"))
+    check("wrap: sudo=None follows host flag (sudo host wraps)",
+          sh_sudo.wrap("df") == sh_sudo.wrap("df", sudo=True))
+    check("wrap: sudo=None follows host flag (bare host stays bare)",
+          sh_bare.wrap("df") == "df")
+    check("wrap: sudo_password uses the printf pipe (dead branch fixed)",
+          "printf" in sh_priv.wrap("apt-get update", sudo=True)
+          and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True))
+    check("wrap: sudo=False beats sudo_password",
+          sh_priv.wrap("df -P", sudo=False) == "df -P")
+
+    # -- backend call sites: reads run bare, root ops get wrapped ----------
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.calls.clear()
+    b = get_backend(Host(name="tagunit", host="10.9.9.70", user="updata",
+                         sudo=True))
+    job = FakeJob()
+    b.check(job)
+
+    def tagged(needle):
+        return [c for c in FakeSSH.calls if needle in c[0]]
+
+    upd = tagged("apt-get update")
+    check("check: APT_UPDATE tagged sudo=True",
+          bool(upd) and all(c[1] is True for c in upd), str(upd))
+    lst = tagged(apt.LIST_CMD)
+    check("check: LIST_CMD tagged sudo=False",
+          bool(lst) and all(c[1] is False for c in lst), str(lst))
+    rb = tagged("reboot-required")
+    check("check: reboot-required reads tagged sudo=False",
+          bool(rb) and all(c[1] is False for c in rb), str(rb))
+    osr = tagged("/etc/os-release")
+    check("check: os-release read tagged sudo=False",
+          bool(osr) and all(c[1] is False for c in osr), str(osr))
+
+    FakeSSH.calls.clear()
+    b.upgrade(job, None)
+    du = tagged("dist-upgrade")
+    check("upgrade: dist-upgrade tagged sudo=True",
+          bool(du) and all(c[1] is True for c in du), str(du))
+    rb2 = tagged("reboot-required")
+    check("upgrade: post REBOOT_CHECK tagged sudo=False",
+          bool(rb2) and all(c[1] is False for c in rb2), str(rb2))
 
 
 def test_history():
@@ -951,7 +1013,7 @@ def test_stats():
         def __init__(self, host):
             self.host = host
 
-        def run(self, cmd, timeout=300):
+        def run(self, cmd, timeout=300, sudo=None):
             return (0, STATS_OUTPUT, "")
 
     sampler = StatsSampler(StubSSH, interval=60)
@@ -1204,6 +1266,7 @@ def test_app():
     FakeSSH.upgraded.clear()
     FakeSSH.dist_done.clear()
     FakeSSH.qpkg_upgraded.clear()
+    FakeSSH.calls.clear()
     import updata.app as app_mod
 
     orig_init = FakeSSH.__init__
@@ -1244,6 +1307,7 @@ def test_app():
     check("qnap guide (share dir + port)",
           "HDA_DATA" in body and "-p 2022" in body)
     check("ha guide (token note)", "API-monitored" in body)
+    check("sudoers guide (update user)", "Cmnd_Alias UPDATA" in body)
     r = client.post("/api/host/fake/ssh-test")
     d = r.get_json()
     check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))
@@ -1351,6 +1415,10 @@ def test_app():
     check("flag cleared", any("reboot-required flag cleared" in t for t in texts), str(texts))
     check("post-reboot refresh", any("post-reboot: 3 item(s)" in t for t in texts), str(texts))
     check("reboot job verified", job["verified"] is True, str(job["verified"]))
+    # v0.34 tagging: the reboot op runs sudo-wrapped
+    rbc = [c for c in FakeSSH.calls if c[0].strip() == "reboot"]
+    check("reboot tagged sudo=True",
+          bool(rbc) and all(c[1] is True for c in rbc), str(rbc))
 
     # reboot recorded in history
     r = client.get("/h/fake")
@@ -1650,9 +1718,24 @@ def test_app():
     r = client.post("/api/fleet/upgrade")
     check("fleet upgrade route", r.status_code == 200
           and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
+    # the fleet-upgrade jobs hold the per-host locks — let them settle so
+    # autoremove isn't skipped as "busy" on every host
+    for _ in range(100):
+        act = client.get("/api/host/fake/active").get_json() or {}
+        if act.get("job") is None:
+            break
+        time.sleep(0.1)
     r = client.post("/api/fleet/autoremove")
     check("fleet autoremove route", r.status_code == 200
           and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
+    # v0.34 tagging: autoremove runs sudo-wrapped (wait for the async job)
+    for _ in range(50):
+        ar = [c for c in FakeSSH.calls if "autoremove" in c[0]]
+        if ar:
+            break
+        time.sleep(0.1)
+    check("autoremove tagged sudo=True",
+          bool(ar) and all(c[1] is True for c in ar), str(ar))
     r = client.post("/api/fleet/reboot")
     check("fleet reboot route", r.status_code == 200
           and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
@@ -2559,6 +2642,7 @@ test_parser()
 test_cmds()
 test_qnap_backend()
 test_pve()
+test_sudo_tagging()
 test_history()
 test_keys()
 test_verify()

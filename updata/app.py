@@ -373,7 +373,7 @@ def create_app() -> Flask:
         # boot id before, so we can prove the reboot actually happened
         boot_before = None
         try:
-            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15)
+            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15, sudo=False)
             if rc == 0 and out.strip():
                 boot_before = out.strip()
         except Exception:  # noqa: BLE001
@@ -394,7 +394,7 @@ def create_app() -> Flask:
                 pass
         job.line(f"issuing reboot on {host.name}")
         try:
-            rc = h.stream("reboot", job.line)
+            rc = h.stream("reboot", job.line, sudo=True)
             job.line(f"reboot command exited {rc}")
         except Exception as exc:  # noqa: BLE001
             job.line(f"connection closed ({type(exc).__name__}) — expected during reboot")
@@ -410,7 +410,7 @@ def create_app() -> Flask:
         # 1. did it actually reboot?
         boot_after = None
         try:
-            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15)
+            rc, out, _ = h.run(apt.BOOT_ID_CMD, timeout=15, sudo=False)
             if rc == 0 and out.strip():
                 boot_after = out.strip()
         except Exception:  # noqa: BLE001
@@ -429,7 +429,7 @@ def create_app() -> Flask:
         # 2. reboot-required flag (apt hosts)
         if backend.type_name == "apt":
             try:
-                _, out, _ = h.run(apt.REBOOT_CHECK)
+                _, out, _ = h.run(apt.REBOOT_CHECK, sudo=False)
                 if out.strip():
                     job.reboot_required = True
                     job.line(f"still reboot-required: {out.strip()}")
@@ -456,7 +456,7 @@ def create_app() -> Flask:
         job.line(f"[{host.name}] apt-get autoremove")
         cmd = "DEBIAN_FRONTEND=noninteractive apt-get -y autoremove"
         try:
-            rc = h.stream(cmd, job.line)
+            rc = h.stream(cmd, job.line, sudo=True)
         except Exception as exc:  # noqa: BLE001
             job.line(f"autoremove failed: {type(exc).__name__}: {exc}")
             hist.record(host.name, "autoremove", rc=1)
@@ -810,7 +810,7 @@ def create_app() -> Flask:
         h = get_host(name)
         sh = ssh.SSHHost(h)
         try:
-            rc, out, err = sh.run("echo updata-ok; uname -n", timeout=20)
+            rc, out, err = sh.run("echo updata-ok; uname -n", timeout=20, sudo=False)
             return jsonify(
                 ok=(rc == 0 and "updata-ok" in out),
                 detail=(out.strip() or err.strip())[:300],

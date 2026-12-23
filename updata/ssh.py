@@ -43,14 +43,21 @@ class SSHHost:
         client.connect(**kwargs)
         return client
 
-    def wrap(self, cmd: str) -> str:
-        """Wrap a command for sudo when configured."""
+    def wrap(self, cmd: str, sudo: bool | None = None) -> str:
+        """Wrap a command for sudo when configured.
+
+        sudo=None follows the host's flag (legacy behaviour: every command
+        wrapped); True forces the wrap; False forces bare — the least-privilege
+        update-user mode runs reads bare and tags only the root operations.
+        """
         h = self.host
-        if not h.sudo:
+        if sudo is None:
+            sudo = h.sudo
+        if not sudo:
             return cmd
         q = shlex.quote
         if h.sudo_password:
-            wrapped = (
+            return (
                 f"printf '%s\\n' {q(h.sudo_password)}"
                 f" | sudo -S -p '' sh -c {q(cmd)}"
             )
@@ -58,8 +65,8 @@ class SSHHost:
 
     # -- local execution (the self host) ---------------------------------------
 
-    def _run_local(self, cmd: str, timeout: int) -> tuple[int, str, str]:
-        wrapped = self.wrap(cmd)
+    def _run_local(self, cmd: str, timeout: int, sudo: bool | None = None) -> tuple[int, str, str]:
+        wrapped = self.wrap(cmd, sudo)
         try:
             p = subprocess.run(wrapped, shell=True, capture_output=True,
                                text=True, timeout=timeout)
@@ -71,8 +78,8 @@ class SSHHost:
                 return x.decode(errors="replace") if isinstance(x, bytes) else x
             return 124, _s(exc.output), _s(exc.stderr) or f"timeout after {timeout}s"
 
-    def _stream_local(self, cmd: str, on_line) -> int:
-        wrapped = self.wrap(cmd)
+    def _stream_local(self, cmd: str, on_line, sudo: bool | None = None) -> int:
+        wrapped = self.wrap(cmd, sudo)
         p = subprocess.Popen(wrapped, shell=True, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, bufsize=1)
         if p.stdout is not None:
@@ -82,13 +89,13 @@ class SSHHost:
 
     # -- execution ------------------------------------------------------------
 
-    def run(self, cmd: str, timeout: int = 300) -> tuple[int, str, str]:
+    def run(self, cmd: str, timeout: int = 300, sudo: bool | None = None) -> tuple[int, str, str]:
         """Run a command to completion. Returns (rc, stdout, stderr)."""
         if self.local:
-            return self._run_local(cmd, timeout)
+            return self._run_local(cmd, timeout, sudo)
         client = self._connect()
         try:
-            _, stdout, stderr = client.exec_command(self.wrap(cmd), timeout=timeout)
+            _, stdout, stderr = client.exec_command(self.wrap(cmd, sudo), timeout=timeout)
             out = stdout.read().decode(errors="replace")
             err = stderr.read().decode(errors="replace")
             rc = stdout.channel.recv_exit_status()
@@ -96,17 +103,17 @@ class SSHHost:
         finally:
             client.close()
 
-    def stream(self, cmd: str, on_line, idle_timeout: int = 3600) -> int:
+    def stream(self, cmd: str, on_line, idle_timeout: int = 3600, sudo: bool | None = None) -> int:
         """Run a command, emitting each output line via on_line(str).
 
         Returns the exit status. Used for apt-get update / upgrade so the
         UI can tail progress live.
         """
         if self.local:
-            return self._stream_local(cmd, on_line)
+            return self._stream_local(cmd, on_line, sudo)
         client = self._connect()
         try:
-            _, stdout, stderr = client.exec_command(self.wrap(cmd))
+            _, stdout, stderr = client.exec_command(self.wrap(cmd, sudo))
             stdout.channel.settimeout(idle_timeout)
             stderr.channel.settimeout(idle_timeout)
             buf_out = ""

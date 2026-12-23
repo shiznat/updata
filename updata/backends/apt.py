@@ -18,7 +18,7 @@ class AptBackend(Backend):
             ("hostname", "uname -n"),
         ):
             try:
-                rc, out, _ = h.run(cmd, timeout=20)
+                rc, out, _ = h.run(cmd, timeout=20, sudo=False)
                 if rc == 0 and out.strip():
                     info[label] = out.strip().splitlines()[0]
             except Exception:  # noqa: BLE001
@@ -26,12 +26,12 @@ class AptBackend(Backend):
 
         # Proxmox VE (auto-detected): version + repo layout
         try:
-            rc, out, _ = h.run(apt.PVEVERSION_CMD, timeout=20)
+            rc, out, _ = h.run(apt.PVEVERSION_CMD, timeout=20, sudo=False)
             pv = apt.parse_pveversion(out) if rc == 0 else None
             if pv:
                 info["proxmox"] = (f"{pv['version']} (build {pv['build']}, "
                                    f"kernel {pv['kernel']})")
-                _, out_r, _ = h.run(apt.PVE_REPO_CMD, timeout=20)
+                _, out_r, _ = h.run(apt.PVE_REPO_CMD, timeout=20, sudo=False)
                 repos = apt.parse_pve_repos(out_r)
                 if repos["enterprise"] and repos["nosub"]:
                     info["pve repos"] = "enterprise + no-subscription"
@@ -49,14 +49,14 @@ class AptBackend(Backend):
 
         job.line(f"[{self.host.name}] apt-get update")
         try:
-            rc = h.stream(apt.APT_UPDATE, job.line)
+            rc = h.stream(apt.APT_UPDATE, job.line, sudo=True)
             if rc != 0:
                 job.line(f"apt-get update exited {rc} — listing with cached indexes")
         except Exception as exc:  # noqa: BLE001
             job.line(f"apt-get update failed ({exc}) — listing with cached indexes")
 
         job.line("listing upgradable packages")
-        rc, out, err = h.run(apt.LIST_CMD)
+        rc, out, err = h.run(apt.LIST_CMD, sudo=False)
         pkgs = apt.parse_upgradable(out)
         items = [
             UpdateItem(
@@ -88,10 +88,10 @@ class AptBackend(Backend):
         reboot_required = False
         reboot_pkgs: list[str] = []
         try:
-            _, out_r, _ = h.run(apt.REBOOT_CHECK, timeout=20)
+            _, out_r, _ = h.run(apt.REBOOT_CHECK, timeout=20, sudo=False)
             if out_r.strip():
                 reboot_required = True
-                _, out_p, _ = h.run(apt.REBOOT_PKGS, timeout=20)
+                _, out_p, _ = h.run(apt.REBOOT_PKGS, timeout=20, sudo=False)
                 reboot_pkgs = [ln.strip() for ln in out_p.splitlines() if ln.strip()]
         except Exception:  # noqa: BLE001
             pass
@@ -104,7 +104,7 @@ class AptBackend(Backend):
         if names and apt.KERNEL_GROUP_NAME in names:
             # expand the grouped kernel item back to its member packages
             try:
-                _, out, _ = h.run(apt.LIST_CMD, timeout=60)
+                _, out, _ = h.run(apt.LIST_CMD, timeout=60, sudo=False)
                 members = apt.kernel_group_members(apt.parse_upgradable(out))
                 if members:
                     names = [n for n in names if n != apt.KERNEL_GROUP_NAME] + members
@@ -120,13 +120,13 @@ class AptBackend(Backend):
             if rec:
                 job.installed.append(rec)
 
-        rc = h.stream(apt.upgrade_cmd(names or None), on_line)
+        rc = h.stream(apt.upgrade_cmd(names or None), on_line, sudo=True)
         job.rc = rc
         job.line(f"apt-get exited with {rc}")
         if job.installed:
             job.line(f"installed {len(job.installed)} package(s)")
         try:
-            _, out, _ = h.run(apt.REBOOT_CHECK)
+            _, out, _ = h.run(apt.REBOOT_CHECK, sudo=False)
             if out.strip():
                 job.reboot_required = True
                 job.line(f"REBOOT REQUIRED: {out.strip()}")
