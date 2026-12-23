@@ -1840,7 +1840,7 @@ def test_app():
           and ".fgrid.settings-grid { grid-template-columns: 1fr !important; }" in css
           and ".topbar .btn { white-space: nowrap; }" in css)
     check("mobile: hosts-table actions stack as a right-aligned row",
-          ".hosts-table td.actions-col { display: block; text-align: right;" in css)
+          ".hosts-table td.actions-col { display: block; width: auto; text-align: right;" in css)
     check("fleet summary compacts on mobile (3-col grid, smaller widgets)",
           ".fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px;" in css
           and ".fwidget .num { font-size: 18px; }" in css)
