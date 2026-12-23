@@ -2060,6 +2060,23 @@ def test_app():
     fbody = r.get_data(as_text=True)
     check("fleet summary widgets", "fleet-summary" in fbody
           and "fwidget" in fbody and "upgrades" in fbody)
+    check("fleet summary: security badge (6th widget)",
+          fbody.count('class="fwidget"') == 6 and ">security<" in fbody)
+    # the security badge counts security-flagged updatable items across the
+    # fleet grid (store hosts minus the self host) — mirror the route's filter
+    # and self-validate against the live states rather than a fixed number
+    import re as _re
+    _store = client.application.extensions["store"]
+    _states = client.application.extensions["states"]
+    exp_sec = sum(1 for h in _store.all()
+                  if not getattr(h, "self", False)
+                  for i in _states[h.name].items
+                  if i.security and i.updatable)
+    m = _re.search(r'<span class="num[^"]*">(\d+)</span>'
+                   r'<span class="lbl">security</span>', fbody)
+    check("fleet summary: security badge counts security updates",
+          m is not None and int(m.group(1)) == exp_sec,
+          f"rendered={m.group(1) if m else '?'} expected={exp_sec}")
     check("fleet toolbar", 'id="btn-upgrade-all"' in fbody
           and 'id="btn-autoremove-all"' in fbody
           and 'id="btn-reboot-flagged"' in fbody)

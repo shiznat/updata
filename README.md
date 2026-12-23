@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (633 checks), but it
+> progresses — the code is complete and smoke-tested (635 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -57,7 +57,8 @@ intervals and system-alert thresholds.*
 
 - Dashboard with per-host status, upgradable counts, security counts
 - **Fleet dashboard** — summary widgets (systems / online / offline /
-  upgrades available / reboot-flagged) above the host grid, plus a fleet
+  upgrades available / security updates pending / reboot-flagged) above the
+  host grid, plus a fleet
   toolbar: *Check all*, *Upgrade all* (every backend's all-mode: apt
   dist-upgrade, qnap firmware + apps, ha supervisor), *Autoremove all*
   (apt hosts) and *Reboot flagged* (every host flagged reboot-required);
@@ -526,7 +527,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (633 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (635 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

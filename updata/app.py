@@ -603,12 +603,13 @@ def create_app() -> Flask:
                 "disk": th.get("disk_pct") or 90,
             }
         # fleet summary widgets (the updata host is its own panel)
-        online = upgrades = reboot_flagged = 0
+        online = upgrades = reboot_flagged = security = 0
         for h in hosts:
             st = states[h.name]
             if st.system is not None or (st.checked_at and not st.error):
                 online += 1
             upgrades += sum(1 for i in st.items if i.updatable)
+            security += sum(1 for i in st.items if i.security and i.updatable)
             if st.reboot_required and not st.error:
                 reboot_flagged += 1
         summary = {
@@ -616,6 +617,7 @@ def create_app() -> Flask:
             "online": online,
             "offline": len(hosts) - online,
             "upgrades": upgrades,
+            "security": security,
             "reboot_flagged": reboot_flagged,
         }
         return render_template(
