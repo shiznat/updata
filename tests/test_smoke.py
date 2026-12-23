@@ -1443,6 +1443,16 @@ def test_app():
     check("syspanel responsive: stacks below 900px",
           "@media (min-width: 900px)" in css
           and ".syscol-storage" in css)
+    import re as _re
+    check("mobile table: origin column classed + hidden below 640px",
+          'class="col-origin"' in body
+          and "@media (max-width: 640px)" in css
+          and ".col-origin { display: none; }" in css)
+    origin_cells = _re.findall(r'<td class="col-origin">(.*?)</td>', body, _re.S)
+    check("mobile table: security badge moved into the item cell",
+          origin_cells and all("tag-sec" not in c for c in origin_cells)
+          and "tag-sec" in body,
+          str(origin_cells[:2]))
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body

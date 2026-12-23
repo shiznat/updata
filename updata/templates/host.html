@@ -86,7 +86,7 @@
 <h2 class="form-title">App Center Updates</h2>
 <table class="pkgs" id="appcenter-table" style="max-width:860px">
   <thead>
-    <tr><th class="col-check"></th><th>App</th><th>Current</th><th>Available</th><th>Source</th></tr>
+    <tr><th class="col-check"></th><th>App</th><th>Current</th><th>Available</th><th class="col-origin">Source</th></tr>
   </thead>
   <tbody>
     {% for p in qpkgs %}
@@ -94,10 +94,10 @@
       <td class="col-check">
         {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
       </td>
-      <td class="mono">{{ p.name }}{% if p.origin == 'plex feed' %} <span class="tag tag-feed" title="Plex updates come directly from Plex — not the App Center catalog">direct from Plex</span>{% endif %}</td>
+      <td class="mono">{{ p.name }}{% if p.origin == 'plex feed' %} <span class="tag tag-feed" title="Plex updates come directly from Plex — not the App Center catalog">direct from Plex</span>{% endif %}{% if p.security %} <span class="tag tag-sec">security</span>{% endif %}</td>
       <td class="mono dim">{{ p.old_version }}</td>
       <td class="mono">{{ p.new_version }}</td>
-      <td>{% if p.security %}<span class="tag tag-sec">security</span>{% endif %}<span class="dim small mono">{{ p.origin }}</span></td>
+      <td class="col-origin"><span class="dim small mono">{{ p.origin }}</span></td>
     </tr>
     {% endfor %}
   </tbody>
@@ -124,7 +124,7 @@
 
 <table class="pkgs" id="pkg-table">
   <thead>
-    <tr><th class="col-check"></th><th>Item</th><th>Current</th><th>Available</th><th>Origin</th></tr>
+    <tr><th class="col-check"></th><th>Item</th><th>Current</th><th>Available</th><th class="col-origin">Origin</th></tr>
   </thead>
   <tbody>
     {% for p in state.items | rejectattr('kind', 'eq', 'qpkg') %}
@@ -132,10 +132,10 @@
       <td class="col-check">
         {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
       </td>
-      <td class="mono">{{ p.name }}{% if p.kind != 'package' %} <span class="tag">{{ p.kind }}</span>{% endif %}</td>
+      <td class="mono">{{ p.name }}{% if p.kind != 'package' %} <span class="tag">{{ p.kind }}</span>{% endif %}{% if p.security %} <span class="tag tag-sec">security</span>{% endif %}</td>
       <td class="mono dim">{{ p.old_version }}</td>
       <td class="mono">{{ p.new_version }}</td>
-      <td>{% if p.security %}<span class="tag tag-sec">security</span>{% endif %}<span class="dim small mono">{{ p.origin }}</span></td>
+      <td class="col-origin"><span class="dim small mono">{{ p.origin }}</span></td>
     </tr>
     {% else %}
     <tr><td colspan="5" class="dim">No items listed yet — run a check.</td></tr>

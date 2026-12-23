@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (527 checks), but it
+> progresses — the code is complete and smoke-tested (575 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -157,6 +157,10 @@ intervals and system-alert thresholds.*
   CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages,
   threshold-coloured CPU/MEM/DISK **meters** on dashboard cards, and
   Discord alerts on disk/mem/CPU-sustained thresholds
+- **Mobile layout** — under 640px the package tables stack into cards
+  (item + badge, then `current → available` flowing as one line), the
+  Origin/Source column drops, and the topbar sheds its sub-label, so a
+  phone reads the updates without zooming the page out
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -477,7 +481,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (527 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (575 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

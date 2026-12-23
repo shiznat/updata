@@ -134,6 +134,45 @@ table.pkgs { width: 100%; border-collapse: collapse; background: var(--panel); b
 .pkgs tbody tr:last-child td { border-bottom: none; }
 .col-check { width: 34px; }
 input[type="checkbox"] { accent-color: var(--accent); }
+/* mobile: the 5-column monospace layout overflows a phone viewport and
+   forces the browser to zoom the whole page out. The package tables stack
+   into cards — item + badge on top, then "current → available" flowing as
+   one wrapping line below (so a long version breaks as a unit instead of
+   being pinned to a narrow column); the Origin/Source column drops (the
+   security badge moved into the Item cell), badges stay unbroken, and the
+   topbar sheds its decorative sub-label so the ⚙ button stays on screen */
+@media (max-width: 640px) {
+  .pkgs th, .pkgs td { padding: 5px 8px; }
+  .pkgs th { font-size: 10px; letter-spacing: 0.3px; }
+  .pkgs td { font-size: 12px; }
+  .pkgs td.mono { overflow-wrap: anywhere; }
+  .pkgs .tag { white-space: nowrap; }
+  .col-check { width: 26px; }
+  .brand-sub { display: none; }
+  #pkg-table thead, #appcenter-table thead { display: none; }
+  #pkg-table tbody tr, #appcenter-table tbody tr {
+    display: block; padding: 8px; border-bottom: 1px solid #21262e;
+  }
+  #pkg-table tbody tr:last-child,
+  #appcenter-table tbody tr:last-child { border-bottom: none; }
+  #pkg-table td, #appcenter-table td {
+    display: inline; padding: 0; border-bottom: none; vertical-align: middle;
+  }
+  #pkg-table td.col-check, #appcenter-table td.col-check {
+    display: inline-block; width: 26px;
+  }
+  /* the item name flows after the checkbox; a block pseudo-element after it
+     pushes the version line onto its own row */
+  #pkg-table td:nth-child(2)::after, #appcenter-table td:nth-child(2)::after {
+    content: ""; display: block;
+  }
+  /* current → available flow as a single wrapping unit on line two */
+  #pkg-table td:nth-child(3)::after, #appcenter-table td:nth-child(3)::after {
+    content: " →"; color: var(--dim);
+  }
+  #pkg-table .col-origin, #appcenter-table .col-origin { display: none; }
+  #pkg-table td[colspan], #appcenter-table td[colspan] { display: block; }
+}
 
 /* host info panel */
 .infopanel {
