@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (656 checks), but it
+> progresses — the code is complete and smoke-tested (658 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -305,12 +305,21 @@ reboot
 ## SSH access
 
 The app connects as the configured user. For sudo hosts, prefer a NOPASSWD
-sudoers entry scoped to apt:
+sudoers entry scoped to the four root operations updata runs (apt-get update,
+dist-upgrade/--only-upgrade, autoremove, reboot) — reads run as the login
+user:
 
 ```
-# /etc/sudoers.d/updata  (on the target)
-youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
+# /etc/sudoers.d/90-updata  (on the target)
+Cmnd_Alias UPDATA = /usr/bin/apt-get *, /usr/bin/apt *, /usr/sbin/reboot
+Defaults:updata env_keep += "DEBIAN_FRONTEND"
+updata ALL=(root) NOPASSWD: UPDATA
 ```
+
+The wrap is `sudo -n <cmd>` with no `sh -c`, so the alias only needs those
+three paths — `sh` isn't required. The `env_keep` line preserves
+`DEBIAN_FRONTEND`, which updata hoists in front of `sudo` for the upgrade
+command. Validate with `visudo -cf` and confirm with `sudo -n -l`.
 
 QNAP: enable SSH (Console Management → telnet/ssh → allow); the admin user
 works.
@@ -545,7 +554,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (656 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (658 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

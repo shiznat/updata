@@ -610,15 +610,24 @@ def test_sudo_tagging():
     sh_priv = REAL_SSHHOST(pwhost)
     check("wrap: sudo=False forces bare",
           sh_sudo.wrap("df -P", sudo=False) == "df -P")
-    check("wrap: sudo=True forces wrap on a bare host",
-          sh_bare.wrap("apt-get update", sudo=True).startswith("sudo -n sh -c"))
+    check("wrap: sudo=True wraps with no sh -c (alias allows apt directly)",
+          sh_bare.wrap("apt-get update", sudo=True) == "sudo -n apt-get update")
     check("wrap: sudo=None follows host flag (sudo host wraps)",
           sh_sudo.wrap("df") == sh_sudo.wrap("df", sudo=True))
     check("wrap: sudo=None follows host flag (bare host stays bare)",
           sh_bare.wrap("df") == "df")
-    check("wrap: sudo_password uses the printf pipe (dead branch fixed)",
+    check("wrap: env assignment hoisted before sudo (env_keep preserves it)",
+          sh_bare.wrap("DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade",
+                       sudo=True)
+          == "DEBIAN_FRONTEND=noninteractive sudo -n apt-get -y dist-upgrade")
+    check("wrap: sudo_password uses the printf pipe (no sh -c)",
           "printf" in sh_priv.wrap("apt-get update", sudo=True)
-          and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True))
+          and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True)
+          and "sh -c" not in sh_priv.wrap("apt-get update", sudo=True))
+    check("wrap: sudo_password hoists env before sudo -S",
+          "| DEBIAN_FRONTEND=noninteractive sudo -S"
+          in sh_priv.wrap("DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade",
+                          sudo=True))
     check("wrap: sudo=False beats sudo_password",
           sh_priv.wrap("df -P", sudo=False) == "df -P")
 

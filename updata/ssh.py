@@ -5,11 +5,16 @@ subprocess instead of SSH, so the runner needs no loopback SSH setup.
 """
 
 import os
+import re
 import shlex
 import subprocess
 import time
 
 import paramiko
+
+# a leading VAR=val env assignment (e.g. DEBIAN_FRONTEND) that must be hoisted
+# in front of sudo — the wrap has no sh -c, and sudo's env_keep preserves it
+_ENV_ASSIGN_RE = re.compile(r"^((?:[A-Za-z_]\w*=\S*\s+)+)")
 
 
 def _expand(path: str | None) -> str | None:
@@ -49,6 +54,12 @@ class SSHHost:
         sudo=None follows the host's flag (legacy behaviour: every command
         wrapped); True forces the wrap; False forces bare — the least-privilege
         update-user mode runs reads bare and tags only the root operations.
+
+        The wrap is ``sudo -n <cmd>`` with no ``sh -c``: a tight sudoers alias
+        permits apt-get/apt/reboot directly, not ``sh``. A leading ``VAR=val``
+        env assignment (e.g. DEBIAN_FRONTEND) is a shell feature, so it is
+        hoisted in front of ``sudo`` — the remote shell applies it and the
+        sudoers ``env_keep`` preserves it for the command.
         """
         h = self.host
         if sudo is None:
@@ -56,12 +67,14 @@ class SSHHost:
         if not sudo:
             return cmd
         q = shlex.quote
+        m = _ENV_ASSIGN_RE.match(cmd)
+        env = m.group(1) if m else ""
+        if m:
+            cmd = cmd[m.end():]
         if h.sudo_password:
-            return (
-                f"printf '%s\\n' {q(h.sudo_password)}"
-                f" | sudo -S -p '' sh -c {q(cmd)}"
-            )
-        return f"sudo -n sh -c {q(cmd)}"
+            return (f"printf '%s\\n' {q(h.sudo_password)}"
+                    f" | {env}sudo -S -p '' {cmd}")
+        return f"{env}sudo -n {cmd}"
 
     # -- local execution (the self host) ---------------------------------------
 
