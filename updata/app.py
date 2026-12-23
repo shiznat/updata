@@ -100,7 +100,7 @@ class HostState:
     error: str | None = None
     reboot_required: bool = False
     reboot_pkgs: list = field(default_factory=list)
-    seen: list = field(default_factory=list)  # [name, kind] pairs ever seen
+    seen: list = field(default_factory=list)  # [name, kind, origin] triples ever seen
     system: dict | None = None  # latest stats snapshot (sampler thread)
 
 
@@ -140,13 +140,13 @@ def parse_host_form(f, existing: Host | None = None):
     # synthesized or set in hosts.yaml; preserve the existing host's flag.
     is_self = existing.self if existing is not None else False
     labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
-    # Auto-update item names: the edit form's tick-box list submits
-    # several values under one name; the add form's text field submits
-    # one comma string — both parse into the same list
-    _vals = (f.getlist("auto_items") if hasattr(f, "getlist")
-             else (f.get("auto_items") or "").split(","))
-    auto_items = list(dict.fromkeys(
-        s.strip() for v in _vals for s in v.split(",") if s.strip()))
+    # Auto-update sources: the tick-box list submits several values under
+    # one name; a plain dict (unit-test callers) may carry a list or a
+    # comma string — all parse into the same list
+    _vals = (f.getlist("auto_sources") if hasattr(f, "getlist")
+             else (f.get("auto_sources") or []))
+    auto_sources = list(dict.fromkeys(
+        s.strip() for v in _vals for s in str(v).split(",") if s.strip()))
 
     pw = f.get("password") or None
     spw = f.get("sudo_password") or None
@@ -182,26 +182,42 @@ def parse_host_form(f, existing: Host | None = None):
         self=is_self,
         auto_update=f.get("auto_update") == "on",
         auto_reboot=f.get("auto_reboot") == "on",
-        auto_items=auto_items,
+        auto_sources=auto_sources,
         sort=sort,
     )
     return (None if errors else host), errors
 
 
+def _origin_matches(origin: str, sel: set) -> bool:
+    """A selected source matches an item when one of the item's origins
+    is it. Apt origins are comma-joined repo names; App Center origins
+    carry an optional "— no <arch> build" suffix."""
+    for part in (origin or "").split(","):
+        p = part.strip()
+        if p and (p in sel or p.split(" — ")[0].strip() in sel):
+            return True
+    return False
+
+
 def auto_update_targets(host, result) -> list[str]:
     """Item names an auto-update host should apply from a check result.
 
-    Empty auto_items means all updatable items. QNAP auto-updates qpkgs
-    only — "QTS firmware" is a deliberate manual action (it needs the .img
-    staged on the NAS), so it is never auto-flashed.
+    auto_sources holds source (origin) labels — the updates table's
+    Origin column vocabulary: an item is applied when one of its origins
+    is selected. Empty auto_sources means all updatable items. QNAP
+    firmware is a deliberate manual action (it needs the .img staged on
+    the NAS or the auto-download), so it applies only when its source
+    is explicitly ticked.
     """
-    sel = {s.strip() for s in getattr(host, "auto_items", []) if s and s.strip()}
+    sel = {s.strip() for s in getattr(host, "auto_sources", [])
+           if s and s.strip()}
     items = [i for i in result.items if i.updatable]
     if (getattr(host, "type", None) or "apt") == "qnap":
-        items = [i for i in items if i.kind == "qpkg"]
+        items = [i for i in items
+                 if i.kind != "firmware" or "qnap firmware" in sel]
     if not sel:
         return [i.name for i in items]
-    return [i.name for i in items if i.name in sel]
+    return [i.name for i in items if _origin_matches(i.origin, sel)]
 
 
 def create_app() -> Flask:
@@ -256,7 +272,7 @@ def create_app() -> Flask:
         st.reboot_required = bool(d.get("reboot_required"))
         st.reboot_pkgs = d.get("reboot_pkgs") or []
         st.seen = [list(p) for p in d.get("seen") or []
-                   if isinstance(p, list) and len(p) == 2]
+                   if isinstance(p, list) and len(p) in (2, 3)]
     app.extensions["states"] = states
     app.extensions["store"] = store
     mgr = jobs_mod.JobManager()
@@ -336,11 +352,13 @@ def create_app() -> Flask:
         st.error = result.error
         st.reboot_required = result.reboot_required
         st.reboot_pkgs = result.reboot_pkgs
-        # item memory: the auto-update picker must never shrink, so
-        # every item name a check ever found accumulates here
+        # source memory: the auto-update picker must never shrink, so
+        # every origin a check ever found accumulates here (alongside
+        # the item name + kind)
         seen = {tuple(p) for p in st.seen
-                if isinstance(p, (list, tuple)) and len(p) == 2}
-        seen |= {(i.name, i.kind) for i in result.items if i.name}
+                if isinstance(p, (list, tuple)) and len(p) in (2, 3)}
+        seen |= {(i.name, i.kind, i.origin or "")
+                 for i in result.items if i.name}
         st.seen = sorted(seen)
         st.checked_at = time.time()
         persist_states()
@@ -717,24 +735,34 @@ def create_app() -> Flask:
         persist_states()
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
 
-    def _host_item_names(h) -> list:
-        """Item names the auto-update picker offers: everything a check
-        ever found (state.seen, so the list never shrinks) plus the
-        current items. QNAP: App Center apps only, since that is what
-        auto-update applies."""
+    def _host_source_options(h) -> list:
+        """Source (origin) labels the auto-update picker offers.
+
+        ha and qnap carry a static vocabulary (the backends' origin
+        labels); apt's origins are the repo names a check ever found —
+        state.seen accumulates them, so the list never shrinks."""
+        t = getattr(h, "type", None) or "apt"
+        if t == "ha":
+            from .backends.ha import _ORIGIN
+            return sorted(set(_ORIGIN.values()))
+        if t == "qnap":
+            return ["app center", "plex feed", "qnap firmware"]
         st = states.get(h.name)
-        pairs = [list(p) for p in ((st.seen if st else None) or [])
-                 if isinstance(p, (list, tuple)) and len(p) == 2]
-        pairs += [[i.name, i.kind] for i in ((st.items if st else None) or [])]
-        if (getattr(h, "type", None) or "apt") == "qnap":
-            pairs = [p for p in pairs if p[1] == "qpkg"]
-        return sorted({p[0] for p in pairs if p[0]})
+        srcs: set = set()
+        for p in ((st.seen if st else None) or []):
+            if isinstance(p, (list, tuple)) and len(p) > 2:
+                srcs |= {o.strip() for o in (p[2] or "").split(",")
+                         if o.strip()}
+        for i in ((st.items if st else None) or []):
+            srcs |= {o.strip() for o in (i.origin or "").split(",")
+                     if o.strip()}
+        return sorted(srcs)
 
     @app.route("/hosts/<name>/edit")
     def hosts_edit(name):
         h = get_host(name)
         return render_template("host_edit.html", host=h, errors={}, form={},
-                               item_names=_host_item_names(h))
+                               source_options=_host_source_options(h))
 
     @app.route("/hosts/<name>", methods=["POST"])
     def hosts_update(name):
@@ -743,7 +771,8 @@ def create_app() -> Flask:
         if host is None:
             return render_template(
                 "host_edit.html", host=existing, errors=errors,
-                form=request.form, item_names=_host_item_names(existing)
+                form=request.form,
+                source_options=_host_source_options(existing)
             ), 400
         if host.name != name:
             return render_template(
@@ -751,7 +780,7 @@ def create_app() -> Flask:
                 host=existing,
                 errors={"name": "name is immutable — remove and re-add to rename"},
                 form=request.form,
-                item_names=_host_item_names(existing),
+                source_options=_host_source_options(existing),
             ), 400
         store.update(name, host)
         states.setdefault(name, HostState())

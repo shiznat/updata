@@ -191,7 +191,7 @@ class QnapBackend(Backend):
                     name="QTS firmware",
                     old_version=cur,
                     new_version=latest or "?",
-                    origin="qnap",
+                    origin="qnap firmware",
                     kind="firmware",
                     updatable=updatable,
                 )

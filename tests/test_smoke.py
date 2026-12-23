@@ -948,7 +948,7 @@ def test_notify():
             UpdateItem("openssl", "3.0.2", "3.0.3", "jammy-security", security=True),
             UpdateItem("pve-manager", "8.2", "8.3", "pve-no-subscription"),
             UpdateItem("linux-image-6.8.0", "6.8", "6.9", "noble-updates"),
-            UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap",
+            UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap firmware",
                        kind="firmware"),
             UpdateItem("Plex Media Server", "1.41", "1.42", "app center",
                        kind="qpkg"),
@@ -2820,62 +2820,103 @@ def test_auto_update():
 
     from updata.app import auto_update_targets, parse_host_form
     from updata.backends import CheckResult, UpdateItem
-    from updata.hosts import Host
+    from updata.hosts import Host, load_hosts
     from updata.store import host_to_dict
 
-    # -- unit: target selection ------------------------------------------
+    # -- unit: target selection (sources = origin labels) -----------------
     res = CheckResult(items=[
-        UpdateItem("bash", "1", "2", "x"),
-        UpdateItem("acl", "1", "2", "x"),
-        UpdateItem("libssl3", "1", "2", "x", updatable=False),
+        UpdateItem("bash", "1", "2", "noble-security"),
+        UpdateItem("acl", "1", "2", "noble-updates"),
+        UpdateItem("libssl3", "1", "2", "noble-updates", updatable=False),
     ])
     ah = Host(name="a", host="10.9.9.1", auto_update=True)
-    check("apt: blank items = all updatable",
+    check("apt: blank sources = all updatable",
           auto_update_targets(ah, res) == ["bash", "acl"],
           str(auto_update_targets(ah, res)))
-    ah2 = Host(name="a2", host="10.9.9.2", auto_update=True, auto_items=["bash"])
-    check("apt: selected items only",
+    ah2 = Host(name="a2", host="10.9.9.2", auto_update=True,
+               auto_sources=["noble-security"])
+    check("apt: selected source only",
           auto_update_targets(ah2, res) == ["bash"],
           str(auto_update_targets(ah2, res)))
     check("apt: non-updatable excluded",
           "libssl3" not in auto_update_targets(ah, res))
-    # the items field: a tick-box list (edit, with check history) or a
-    # text field (add) — both parse into the same list
-    h_txt, _e_txt = parse_host_form({"name": "x", "auto_items": "bash, acl"})
-    check("items parsed from text field", h_txt.auto_items == ["bash", "acl"],
-          str(h_txt.auto_items))
+    # comma-joined multi-origin items match any of their origins
+    res_multi = CheckResult(items=[
+        UpdateItem("curl", "1", "2", "noble-updates,noble-security"),
+    ])
+    ah3 = Host(name="a3", host="10.9.9.3", auto_update=True,
+               auto_sources=["noble-security"])
+    check("apt: multi-origin item matches a selected origin",
+          auto_update_targets(ah3, res_multi) == ["curl"],
+          str(auto_update_targets(ah3, res_multi)))
+    # the sources field: tick-boxes submit several values under one name;
+    # a plain dict (unit callers) may carry a list
     from werkzeug.datastructures import MultiDict
     h_cb, _e_cb = parse_host_form(MultiDict([
-        ("name", "x"), ("auto_items", "bash"), ("auto_items", "acl")]))
-    check("items parsed from checkboxes", h_cb.auto_items == ["bash", "acl"],
-          str(h_cb.auto_items))
+        ("name", "x"), ("auto_sources", "noble-security"),
+        ("auto_sources", "noble-updates")]))
+    check("sources parsed from checkboxes",
+          h_cb.auto_sources == ["noble-security", "noble-updates"],
+          str(h_cb.auto_sources))
+    h_lst, _e_lst = parse_host_form({"name": "x",
+                                     "auto_sources": ["noble-security"]})
+    check("sources parsed from a list",
+          h_lst.auto_sources == ["noble-security"], str(h_lst.auto_sources))
 
     qres = CheckResult(items=[
-        UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap", kind="firmware"),
-        UpdateItem("Plex Media Server", "1.41", "1.42", "app center", kind="qpkg"),
-        UpdateItem("HBS 3", "5.2.2", "5.2.3", "app center", kind="qpkg"),
+        UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap firmware",
+                   kind="firmware"),
+        UpdateItem("Plex Media Server", "1.41", "1.42", "app center",
+                   kind="qpkg"),
+        UpdateItem("HBS 3", "5.2.2", "5.2.3", "plex feed", kind="qpkg"),
     ])
-    qh = Host(name="q", host="10.9.9.3", type="qnap", auto_update=True)
-    check("qnap: qpkgs only, firmware never auto-flashed",
+    qh = Host(name="q", host="10.9.9.4", type="qnap", auto_update=True)
+    check("qnap: firmware stays manual (source unticked)",
           auto_update_targets(qh, qres) == ["Plex Media Server", "HBS 3"],
           str(auto_update_targets(qh, qres)))
-    qh2 = Host(name="q2", host="10.9.9.4", type="qnap", auto_update=True,
-               auto_items=["Plex Media Server"])
-    check("qnap: selected item only",
-          auto_update_targets(qh2, qres) == ["Plex Media Server"],
+    qh2 = Host(name="q2", host="10.9.9.5", type="qnap", auto_update=True,
+               auto_sources=["plex feed"])
+    check("qnap: selected source only",
+          auto_update_targets(qh2, qres) == ["HBS 3"],
           str(auto_update_targets(qh2, qres)))
+    qh3 = Host(name="q3", host="10.9.9.6", type="qnap", auto_update=True,
+               auto_sources=["app center", "qnap firmware"])
+    check("qnap: firmware source ticked -> it applies",
+          auto_update_targets(qh3, qres)
+          == ["QTS firmware", "Plex Media Server"],
+          str(auto_update_targets(qh3, qres)))
+    # an app-center origin can carry an "— no <arch> build" suffix
+    res_suffix = CheckResult(items=[
+        UpdateItem("HBS 3", "5.2.2", "5.2.3", "app center — no i64 build",
+                   kind="qpkg"),
+    ])
+    qh4 = Host(name="q4", host="10.9.9.7", type="qnap", auto_update=True,
+               auto_sources=["app center"])
+    check("qnap: suffixed origin matches its source",
+          auto_update_targets(qh4, res_suffix) == ["HBS 3"],
+          str(auto_update_targets(qh4, res_suffix)))
 
     # -- unit: store round-trip ------------------------------------------
-    h = Host(name="au", host="10.9.9.5", auto_update=True, auto_reboot=True,
-             auto_items=["bash", "acl"])
+    h = Host(name="au", host="10.9.9.8", auto_update=True, auto_reboot=True,
+             auto_sources=["noble-security", "noble-updates"])
     d = host_to_dict(h)
     check("store: auto fields serialized",
           d.get("auto_update") is True and d.get("auto_reboot") is True
-          and d.get("auto_items") == ["bash", "acl"], str(d))
-    dp = host_to_dict(Host(name="p", host="10.9.9.6"))
+          and d.get("auto_sources") == ["noble-security", "noble-updates"],
+          str(d))
+    dp = host_to_dict(Host(name="p", host="10.9.9.9"))
     check("store: auto fields omitted when default",
           "auto_update" not in dp and "auto_reboot" not in dp
-          and "auto_items" not in dp, str(dp))
+          and "auto_sources" not in dp, str(dp))
+    # a legacy auto_items key still loads (into the same field)
+    leg = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    leg.write("hosts:\n  - name: legacy\n    host: 10.9.9.10\n"
+              "    auto_items: [bash]\n")
+    leg.close()
+    lg = next(x for x in load_hosts(leg.name) if x.name == "legacy")
+    check("store: legacy auto_items key loads as sources",
+          lg.auto_sources == ["bash"], str(lg.auto_sources))
+    Path(leg.name).unlink()
 
     # -- app level: check chains an upgrade; auto_reboot chains a reboot --
     tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
@@ -2910,32 +2951,30 @@ def test_auto_update():
           autohost.auto_update and autohost.auto_reboot,
           str((autohost.auto_update, autohost.auto_reboot)))
     body = client.get("/hosts/autohost/edit").get_data(as_text=True)
-    check("edit form: auto checkboxes checked + items field",
+    check("edit form: auto checkboxes checked + sources picker",
           'name="auto_update" checked' in body
           and 'name="auto_reboot" checked' in body
-          and 'name="auto_items"' in body)
-    # the items field: a text field (the saved value) plus a tick-box
-    # picker over items + seen memory (v0.62) — the picker never shrinks
+          and "Auto-update sources" in body)
+    # the source picker: origins of the current items + seen memory —
+    # an origin from an EARLIER check (in seen, not in items) still shows
     st_ah = app.extensions["states"].setdefault(
         "autohost", app_mod.HostState())
     st_ah.items = [
-        UpdateItem("bash", "1", "2", "x"),
-        UpdateItem("acl", "1", "2", "x"),
+        UpdateItem("bash", "1", "2", "noble-security"),
+        UpdateItem("acl", "1", "2", "noble-updates"),
     ]
-    # a name from an EARLIER check (in seen, not in items) still shows
-    st_ah.seen = [["coreutils", "package"]]
+    st_ah.seen = [["coreutils", "package", "noble-updates"]]
     body_dl = client.get("/hosts/autohost/edit").get_data(as_text=True)
-    check("edit form: auto-items picker (items + seen memory)",
-          'data-item="bash"' in body_dl
-          and 'data-item="acl"' in body_dl
-          and 'data-item="coreutils"' in body_dl,
+    check("edit form: source picker (items + seen memory)",
+          'value="noble-security"' in body_dl
+          and 'value="noble-updates"' in body_dl,
           "—")
     body_new = client.get("/hosts/new").get_data(as_text=True)
-    check("add form: options block, threshold fields gone, items text field",
+    check("add form: options block, threshold fields gone, sources note",
           'class="hostopts"' in body_new
           and 'name="sudo"' in body_new
           and 'name="disk_pct"' not in body_new
-          and 'placeholder="comma-separated item names"' in body_new
+          and "Source options appear after the host's" in body_new
           and "first check" in body_new)
 
     # a check chains the upgrade; the upgrade flags a reboot; auto_reboot
@@ -2957,7 +2996,7 @@ def test_auto_update():
     check("auto: reboot chained after upgrade",
           "autohost" in FakeSSH.rebooted, str(FakeSSH.rebooted))
 
-    # the picker's memory: the chain's check names are in state.seen
+    # the picker's memory: the chain's check origins are in state.seen
     st_ah2 = app.extensions["states"]["autohost"]
     check("seen memory accumulates across checks",
           {i.name for i in st_ah2.items}
@@ -2968,30 +3007,30 @@ def test_auto_update():
     check("auto: host page shows the auto-update tag",
           "⟳ auto-update" in hbody, "tag missing")
 
-    # multi-select round-trip: two ticked items land in hosts.yaml
-    # (after the chain — the chain's host still has no item selection)
+    # multi-select round-trip: two ticked sources land in hosts.yaml
     r = client.post("/hosts/autohost", data={
         "name": "autohost", "host": "10.9.9.30", "user": "root",
         "type": "apt", "port": "22", "sort": "security",
         "auto_update": "on", "auto_reboot": "on",
-        "auto_items": ["bash", "acl"],
+        "auto_sources": ["noble-security", "noble-updates"],
     }, follow_redirects=True)
     ah = next(h for h in load_hosts(tmp.name) if h.name == "autohost")
-    check("items multi-select round-trip", r.status_code == 200
-          and ah.auto_items == ["bash", "acl"], str(ah.auto_items))
+    check("sources multi-select round-trip", r.status_code == 200
+          and ah.auto_sources == ["noble-security", "noble-updates"],
+          str(ah.auto_sources))
 
-    # a validation-error re-render keeps the ticked items: the text
-    # field submits one comma string, so the form path must split it
+    # a validation-error re-render keeps the ticked sources checked
     r_err = client.post("/hosts", data={
         "host": "10.9.9.30", "type": "apt", "port": "22",
-        "auto_items": "bash, acl"})
+        "auto_sources": ["noble-security", "noble-updates"]})
     body_err = r_err.get_data(as_text=True)
-    seg_b = (body_err.split('data-item="bash"')[1][:60]
-             if 'data-item="bash"' in body_err else "")
-    check("items survive an add-form error re-render",
+    seg_b = (body_err.split('value="noble-security"')[1][:60]
+             if 'value="noble-security"' in body_err else "")
+    check("sources survive an add-form error re-render",
           r_err.status_code == 400 and "checked" in seg_b, seg_b[:40])
 
     Path(tmp.name).unlink()
+
 
 
 def test_selfreboot():

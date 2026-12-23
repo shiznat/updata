@@ -53,7 +53,7 @@
       {% if flagged %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>{% endif %}
     </div>
     {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
-    {% if host.auto_update %}<span class="tag" title="{% if host.auto_items %}auto-update: {{ host.auto_items | join(', ') }}{% else %}auto-update: all updatable items{% endif %}{% if host.auto_reboot %}; reboots after applying{% endif %}">⟳ auto-update{% if host.auto_reboot %} + reboot{% endif %}</span>{% endif %}
+    {% if host.auto_update %}<span class="tag" title="{% if host.auto_sources %}auto-update: {{ host.auto_sources | join(', ') }}{% else %}auto-update: all updatable{% endif %}{% if host.auto_reboot %}; reboots after applying{% endif %}">⟳ auto-update{% if host.auto_reboot %} + reboot{% endif %}</span>{% endif %}
     <div class="card-stats">
       {% if job and job.kind == 'check' %}
         <span class="dim">checking…</span>

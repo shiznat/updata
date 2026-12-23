@@ -23,8 +23,9 @@ HEADER = """\
 #         labels, type (apt|qnap|ha), firmware_image (qnap only),
 #         token (ha only), alerts (per-host threshold overrides),
 #         self (the machine updata runs on — off the fleet list),
-#         auto_update / auto_reboot / auto_items (auto-update opt-in;
-#         auto_items blank = all updatable, qnap auto-updates qpkgs only),
+#         auto_update / auto_reboot / auto_sources (auto-update opt-in;
+#         sources are origin labels — blank = all updatable, qnap firmware
+#         applies only when its source is ticked),
 #         sort (updates-table order: security first | alphabetical).
 # Saving from the UI rewrites this file (comments are not preserved).
 """
@@ -61,8 +62,8 @@ def host_to_dict(h: Host) -> dict:
         d["auto_update"] = True
     if h.auto_reboot:
         d["auto_reboot"] = True
-    if h.auto_items:
-        d["auto_items"] = list(h.auto_items)
+    if h.auto_sources:
+        d["auto_sources"] = list(h.auto_sources)
     if h.sort and h.sort != "security":
         d["sort"] = h.sort
     return d

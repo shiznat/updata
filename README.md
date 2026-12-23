@@ -101,8 +101,11 @@ intervals and system-alert thresholds.*
   until the host answers, then re-checks the flag)
 - **Auto-update** — opt-in per host: a check that finds items queues an
   upgrade automatically; optionally auto-reboot once it applies. The
-  add/edit host form picks items by typed names or a tick-box picker
-  that grows with every check (nothing selected = all updatable)
+  add/edit host form picks **sources** — the updates table's Origin
+  vocabulary (repo origins on apt, App Center / Plex / QTS firmware on
+  QNAP, Core / add-ons / Marketplace / device firmware on HA) — and an
+  item applies when its source is ticked (nothing ticked = all
+  updatable; QNAP firmware stays manual unless its source is ticked)
 - Check state persists across restarts (`data/state.json`); one job per host
   at a time (duplicates rejected with 409)
 
@@ -593,6 +596,10 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 **Landed** — recently shipped:
 
+- **Auto-update by source** (v0.66) — the auto-update picker is origin-based:
+  tick sources (the Origin column's vocabulary) instead of item names, so
+  the config no longer depends on check timing; QNAP firmware stays manual
+  unless its source is ticked
 - **Marketplace + custom-integration updates** (v0.65) — HACS became the
   built-in Marketplace integration in HA 2026.11, exposing one `update.*`
   entity per installed repo, so the existing HA backend already checks and
