@@ -121,10 +121,10 @@
   not on every check. Every configured service below receives each alert.
   <b>Fleet</b> holds the defaults; a host tab overrides them for that host alone.
 </p>
-{% macro notify_groups(prefix, cats, sa, oa, show_intervals=false) %}
+{% macro notify_groups(prefix, cats, sa, oa, show_intervals=false, rel=null) %}
   <div>
     <span class="dim small">High-priority categories:</span><br>
-    {% for c in categories %}
+    {% for c in (rel or categories) %}
     <label class="checkline" style="display:inline-block;margin-right:14px">
       <input type="checkbox" name="{{ prefix }}cat_{{ c }}" {% if cats[c] %}checked{% endif %}> {{ c }}
     </label>
@@ -241,7 +241,7 @@
     <input type="hidden" name="h_{{ h.name }}_submitted" value="1">
     <p class="dim small" style="margin:0 0 10px">Overrides for <b class="mono">{{ h.name }}</b> —
       each group starts from the fleet defaults; a group left unchanged keeps inheriting them.</p>
-    {{ notify_groups("h_" ~ h.name ~ "_", host_eff[h.name].categories, host_eff[h.name].thresholds, host_eff[h.name].offline) }}
+    {{ notify_groups("h_" ~ h.name ~ "_", host_eff[h.name].categories, host_eff[h.name].thresholds, host_eff[h.name].offline, rel=host_cats[h.name]) }}
   </div>
   {% endfor %}
 

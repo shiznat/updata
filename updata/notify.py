@@ -47,6 +47,22 @@ KERNEL_RE = re.compile(
     r"^(linux-image|linux-headers|linux-modules|linux-generic|pve-kernel|kernel)"
 )
 
+# which high-priority categories each host type can produce — classify()
+# draws security/kernel from apt packages, firmware/qpkg from the QNAP
+# backend, ha releases from the HA backend, and the reboot flag from apt
+# and qnap. The per-host notification tabs show only their type's set;
+# the fleet tab keeps all of them.
+CATEGORY_TYPES = {
+    "apt": ("security", "kernel", "reboot"),
+    "qnap": ("firmware", "qpkg", "reboot"),
+    "ha": ("ha",),
+}
+
+
+def relevant_categories(host_type: str) -> tuple:
+    """The categories a host type can produce (unknown types: all)."""
+    return CATEGORY_TYPES.get(host_type, CATEGORIES)
+
 ORANGE = 0xE8823C
 RED = 0xF0604D
 GREEN = 0x3FB950

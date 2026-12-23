@@ -329,7 +329,10 @@ High-priority findings go to a Discord webhook — noise-controlled:
 
 - **Categories** (each toggleable in the Notifications section of Settings):
   security updates, kernel updates (`linux-image*`, `pve-kernel*`, …),
-  pending reboot, QNAP firmware, QNAP qpkg updates, Home Assistant releases
+  pending reboot, QNAP firmware, QNAP qpkg updates, Home Assistant
+  releases. Each host tab shows only the categories its type can produce —
+  apt hosts (Debian/Ubuntu/PVE) get security/kernel/reboot, QNAP gets
+  firmware/qpkg/reboot, HAOS gets ha; the Fleet tab keeps all six
 - **Per-host overrides**: the Notifications section lists every host as a
   tab after the enabled checkbox — **Fleet** holds the defaults, and a host
   tab overrides the high-priority categories, threshold alerts and offline

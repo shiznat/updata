@@ -1033,6 +1033,15 @@ def test_notify():
     check("reboot-aware recovery note", line_b is not None
           and any("after a reboot" in e[0]["description"] for e in sent_r[1:]),
           str([e[0]["description"][:60] for e in sent_r[1:]]))
+    # categories relevant per host type (v0.58): the per-host tabs show
+    # only what the type can produce
+    from updata.notify import CATEGORIES as _CATS, relevant_categories
+    check("relevant categories per host type",
+          relevant_categories("apt") == ("security", "kernel", "reboot")
+          and relevant_categories("qnap") == ("firmware", "qpkg", "reboot")
+          and relevant_categories("ha") == ("ha",)
+          and relevant_categories("weird") == _CATS,
+          str(relevant_categories("apt")))
     cfgd2 = nmo.config()
     cfgd2["offline_alerts"] = {"enabled": False, "after_minutes": 5}
     nmo.save(cfgd2)
@@ -2192,6 +2201,20 @@ def test_app():
           'name="h_fake_cat_security"' in body
           and 'name="h_fake_submitted"' in body
           and 'name="h_qnap1_sys_disk"' in body)
+    # category checkboxes filtered per host type (v0.58): qnap1 carries
+    # firmware/qpkg/reboot only, ha-box only ha, apt hosts security/
+    # kernel/reboot — the fleet tab keeps all six
+    check("host tabs filter categories by type",
+          'name="h_qnap1_cat_qpkg"' in body
+          and 'name="h_qnap1_cat_firmware"' in body
+          and 'name="h_qnap1_cat_reboot"' in body
+          and 'name="h_qnap1_cat_security"' not in body
+          and 'name="h_qnap1_cat_ha"' not in body
+          and 'name="h_ha-box_cat_ha"' in body
+          and 'name="h_ha-box_cat_security"' not in body
+          and 'name="h_ha-box_cat_qpkg"' not in body
+          and 'name="h_fake_cat_qpkg"' not in body
+          and 'name="cat_ha"' in body)
     # a per-host override: fake's disk threshold differs from the fleet's 90;
     # everything else stays at the fleet effective values, so only the
     # system_alerts group should be stored for fake
@@ -2216,6 +2239,27 @@ def test_app():
           hosts_cfg.get("fake") == {"system_alerts": {
               "enabled": False, "disk_pct": 42, "cpu_pct": 85,
               "cpu_minutes": 5, "mem_pct": 90}}, str(hosts_cfg.get("fake")))
+
+    # toggling a relevant category on a host tab stores the full set with
+    # the irrelevant ones inherited (v0.58) — qnap1's tab carries only
+    # firmware/qpkg/reboot; qpkg flips off, the rest inherit the fleet's
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "h_qnap1_submitted": "1",
+        "h_qnap1_cat_firmware": "on", "h_qnap1_cat_qpkg": "off",
+        "h_qnap1_cat_reboot": "on",
+    }, follow_redirects=True)
+    check("per-host category toggle saved",
+          "saved" in r.get_data(as_text=True))
+    hosts_cfg = _json.loads(Path(notifyfile.name).read_text()).get("hosts", {})
+    check("per-host: category toggle stores the inherited set",
+          hosts_cfg.get("qnap1", {}).get("categories") == {
+              "security": True, "kernel": True, "reboot": True,
+              "firmware": True, "qpkg": False, "ha": False},
+          str(hosts_cfg.get("qnap1")))
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)
     r = client.get("/api/ping")

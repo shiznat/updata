@@ -29,7 +29,7 @@ from .backends import CheckResult, UpdateItem, get_backend
 from .history import History
 from .hosts import Host
 from .keys import KeyManager
-from .notify import CATEGORIES, ORANGE, NotifyManager
+from .notify import CATEGORIES, ORANGE, NotifyManager, relevant_categories
 from .sessions import SessionManager
 from .settings import SettingsManager
 from .state import StateStore
@@ -1077,6 +1077,12 @@ def create_app() -> Flask:
             }
             for h in notify_hosts
         }
+        # each host tab's category checkboxes are filtered to what its type
+        # can produce — a qnap host can't carry security/kernel/ha findings
+        host_cats = {
+            h.name: relevant_categories(getattr(h, "type", "apt"))
+            for h in notify_hosts
+        }
         return render_template(
             "settings.html",
             username=settings.username(),
@@ -1088,6 +1094,7 @@ def create_app() -> Flask:
             sa=cfg["system_alerts"], oa=cfg["offline_alerts"],
             svc_discord=svc_discord,
             notify_hosts=notify_hosts, host_eff=host_eff,
+            host_cats=host_cats,
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
@@ -1208,7 +1215,12 @@ def create_app() -> Flask:
             eff_sys = notify.effective_thresholds(h)
             eff_off = notify.effective_offline(name)
             entry = {}
-            sub_cats = {c: f.get(pre + f"cat_{c}") == "on" for c in CATEGORIES}
+            # only the categories this host's type can produce are on the
+            # form — the rest inherit from the effective set, so an
+            # untouched tab still stores nothing
+            sub_cats = dict(eff_cats)
+            for c in relevant_categories(getattr(h, "type", "apt")):
+                sub_cats[c] = f.get(pre + f"cat_{c}") == "on"
             if sub_cats != eff_cats:
                 entry["categories"] = sub_cats
             sub_sys = {
