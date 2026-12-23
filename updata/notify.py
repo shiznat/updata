@@ -1,14 +1,28 @@
-"""Discord webhook notifications for high-priority update findings.
+"""Notification services for updata — findings, system alerts, offline.
+
+A *service* is a destination that receives notifications: a Discord webhook
+today, more (Telegram, …) later. Every alert is built as a service-agnostic
+`Message` (title + body lines + accent colour) and dispatched to each enabled,
+configured service, which renders it in its own format. Discord delegates the
+webhook POST to NotifyManager.send; a future service would own its transport.
 
 Noise control: a check produces N findings, but only *high-priority* ones
 count — security updates, kernel updates, pending reboots, QNAP firmware
 and qpkg updates (each toggleable). Findings are fingerprinted per host;
-you're notified when the set changes, not on every check.
+you're notified when the set changes, not on every check. Offline alerts fire
+once a host has been unreachable for `offline_alerts.after_minutes` and clear
+(with a recovery note) when it answers the sampler again.
 
 Config lives in data/notify.json (0600, gitignored):
-  webhook_url, enabled, interval_hours (0 = manual only),
-  categories {security, kernel, reboot, firmware, qpkg},
-  state {host: {fingerprint, ts, ok, counts}}
+  enabled, interval_hours (0 = manual only),
+  services [{type: discord, webhook_url, enabled}, …],
+  categories {security, kernel, reboot, firmware, qpkg, ha},
+  system_alerts {enabled, disk_pct, cpu_pct, cpu_minutes, mem_pct},
+  offline_alerts {enabled, after_minutes},
+  state {host: {fingerprint, ts, ok, counts, sys_fp, sys_ts, off_fp, …}}
+
+A legacy top-level `webhook_url` (pre-services config) is migrated to a
+discord service on load, so existing notify.json files keep working.
 """
 
 import hashlib
@@ -18,6 +32,7 @@ import re
 import threading
 import time
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,8 +43,11 @@ KERNEL_RE = re.compile(
     r"^(linux-image|linux-headers|linux-modules|linux-generic|pve-kernel|kernel)"
 )
 
+ORANGE = 0xE8823C
+RED = 0xF0604D
+GREEN = 0x3FB950
+
 DEFAULTS = {
-    "webhook_url": "",
     "enabled": True,
     "interval_hours": 0,
     "stats_interval": 60,
@@ -37,9 +55,70 @@ DEFAULTS = {
     "categories": {c: True for c in CATEGORIES},
     "system_alerts": {"enabled": True, "disk_pct": 90, "cpu_pct": 85,
                       "cpu_minutes": 5, "mem_pct": 90},
+    "offline_alerts": {"enabled": True, "after_minutes": 5},
+    "services": [],
 }
 
-ORANGE = 0xE8823C
+
+@dataclass
+class Message:
+    """A service-agnostic notification: title + body lines + accent colour."""
+    title: str
+    lines: list = field(default_factory=list)
+    color: int = ORANGE
+
+    @property
+    def body(self) -> str:
+        return "\n".join(self.lines)
+
+
+# -- services --------------------------------------------------------------------
+# A service renders a Message and delivers it; send() returns (ok, detail).
+# Services register by type_name. Discord delegates the HTTP POST to
+# NotifyManager.send (the webhook transport); a future service such as
+# Telegram would implement its own transport in send().
+
+SERVICES: dict = {}
+
+
+def _register(cls):
+    SERVICES[cls.type_name] = cls
+    return cls
+
+
+@_register
+class DiscordService:
+    type_name = "discord"
+    label = "Discord webhook"
+
+    def __init__(self, cfg: dict, manager):
+        self.cfg = cfg
+        self.manager = manager
+        self.webhook_url = (cfg.get("webhook_url") or "").strip()
+
+    def configured(self) -> bool:
+        return bool(self.webhook_url)
+
+    def send(self, msg: Message):
+        if not self.webhook_url:
+            return False, "no webhook URL"
+        embed = {
+            "title": msg.title,
+            "description": msg.body[:4000],
+            "color": msg.color,
+            "footer": {"text": "updata"},
+        }
+        return self.manager.send(self.webhook_url, [embed])
+
+
+def _fmt_duration(seconds: float) -> str:
+    seconds = int(max(0, seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    h, m = seconds // 3600, (seconds % 3600) // 60
+    return f"{h}h {m}m" if m else f"{h}h"
 
 
 class NotifyManager:
@@ -67,6 +146,15 @@ class NotifyManager:
         cfg["categories"] = {**DEFAULTS["categories"], **cfg.get("categories", {})}
         cfg["system_alerts"] = {**DEFAULTS["system_alerts"],
                                 **cfg.get("system_alerts", {})}
+        cfg["offline_alerts"] = {**DEFAULTS["offline_alerts"],
+                                 **cfg.get("offline_alerts", {})}
+        # services: a legacy top-level webhook_url migrates to a discord service
+        services = cfg.get("services") or []
+        if not services and cfg.get("webhook_url"):
+            services = [{"type": "discord",
+                         "webhook_url": cfg["webhook_url"],
+                         "enabled": True}]
+        cfg["services"] = services
         return cfg
 
     def save(self, cfg: dict) -> None:
@@ -90,6 +178,45 @@ class NotifyManager:
             st = (self._cache or {}).setdefault("state", {})
             st[host] = entry
             self._write()
+
+    def _patch_state(self, host: str, **fields) -> None:
+        """Merge fields into one host's state entry, preserving the rest."""
+        with self._lock:
+            st = (self._cache or {}).setdefault("state", {}).setdefault(host, {})
+            st.update(fields)
+            self._write()
+
+    # -- services --------------------------------------------------------------
+
+    def build_services(self, cfg: dict) -> list:
+        """Enabled, registered service instances from the config."""
+        out = []
+        for scfg in cfg.get("services", []):
+            if not scfg.get("enabled", True):
+                continue
+            cls = SERVICES.get(scfg.get("type"))
+            if cls is None:
+                continue
+            out.append(cls(scfg, self))
+        return out
+
+    def services_configured(self, cfg: dict | None = None) -> bool:
+        """Is there at least one enabled service with the config it needs?"""
+        cfg = cfg or self.config()
+        return any(s.configured() for s in self.build_services(cfg))
+
+    def dispatch(self, msg: Message, cfg: dict | None = None) -> list:
+        """Deliver a Message to every enabled service.
+        Returns [(type_name, ok, detail), …]."""
+        cfg = cfg or self.config()
+        results = []
+        for svc in self.build_services(cfg):
+            try:
+                ok, detail = svc.send(msg)
+            except Exception as exc:  # noqa: BLE001
+                ok, detail = False, f"{type(exc).__name__}: {exc}"
+            results.append((svc.type_name, ok, detail))
+        return results
 
     # -- classification ---------------------------------------------------------
 
@@ -138,7 +265,7 @@ class NotifyManager:
             parts.extend(sorted(findings[cat]))
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
 
-    # -- discord -----------------------------------------------------------------
+    # -- discord transport -------------------------------------------------------
 
     def send(self, webhook_url: str, embeds: list) -> tuple[bool, str]:
         payload = json.dumps({"embeds": embeds}).encode()
@@ -153,92 +280,168 @@ class NotifyManager:
         except Exception as exc:  # noqa: BLE001
             return False, f"{type(exc).__name__}: {exc}"
 
+    # -- message builders ----------------------------------------------------------
+
     @staticmethod
-    def embed(host: str, findings: dict) -> dict:
+    def findings_message(host: str, findings: dict) -> Message:
         counts = " · ".join(f"{len(v)} {k}" for k, v in findings.items())
-        lines = []
+        lines = [f"High-priority updates available: {counts}", ""]
         for cat, items in findings.items():
             lines.append(f"**{cat}** ({len(items)})")
             for it in items[:12]:
                 lines.append(f"• {it}")
             if len(items) > 12:
                 lines.append(f"• +{len(items) - 12} more")
-        return {
-            "title": f"updata — {host}",
-            "description": (
-                f"High-priority updates available: {counts}\n\n"
-                + "\n".join(lines)
-            )[:4000],
-            "color": ORANGE,
-            "footer": {"text": "updata"},
-        }
+        return Message(title=f"updata — {host}", lines=lines, color=ORANGE)
 
     @staticmethod
-    def system_embed(host: str, violations: list[str]) -> dict:
-        return {
-            "title": f"updata — {host} ⚠ system",
-            "description": "System threshold alerts:\n\n"
-                           + "\n".join(f"• {v}" for v in violations[:20])[:4000],
-            "color": ORANGE,
-            "footer": {"text": "updata"},
-        }
+    def system_message(host: str, violations: list) -> Message:
+        return Message(
+            title=f"updata — {host} ⚠ system",
+            lines=["System threshold alerts:", ""]
+                  + [f"• {v}" for v in violations[:20]],
+            color=ORANGE,
+        )
 
-    def notify_system(self, host: str, violations: list[str]) -> str | None:
+    @staticmethod
+    def offline_message(host: str, down_s: float) -> Message:
+        return Message(
+            title=f"updata — {host} ⚠ offline",
+            lines=[f"**{host}** has been unreachable for "
+                   f"{_fmt_duration(down_s)}.",
+                   "",
+                   "The stats sampler got no response — no SSH or stats "
+                   "from the host."],
+            color=RED,
+        )
+
+    @staticmethod
+    def online_message(host: str, down_s: float) -> Message:
+        return Message(
+            title=f"updata — {host} ✓ back online",
+            lines=[f"**{host}** is answering again "
+                   f"(was unreachable for {_fmt_duration(down_s)})."],
+            color=GREEN,
+        )
+
+    @staticmethod
+    def test_message() -> Message:
+        return Message(
+            title="updata — test",
+            lines=["Test notification from updata — the services work."],
+            color=ORANGE,
+        )
+
+    # -- notify ---------------------------------------------------------------------
+
+    def _result_line(self, results: list, ok_line: str, fail_line: str) -> str:
+        ok = any(r[1] for r in results)
+        if ok:
+            return ok_line
+        detail = "; ".join(f"{r[0]}: {r[2]}" for r in results if not r[1])
+        return f"{fail_line} — {detail}"
+
+    def notify_system(self, host: str, violations: list) -> str | None:
         """Dedupe + send system threshold alerts ('sys:' fingerprint
         namespace). Empty violations = recovery: clears the fingerprint so
         a recurrence re-alerts."""
         cfg = self.config()
         sa = cfg.get("system_alerts", {})
-        if not cfg.get("webhook_url") or not cfg.get("enabled", True):
+        if not cfg.get("enabled", True):
             return None
         if not sa.get("enabled", True):
+            return None
+        if not self.services_configured(cfg):
             return None
         st = self.state().get(host) or {}
         if not violations:
             if st.get("sys_fp"):
-                with self._lock:
-                    st2 = (self._cache or {}).setdefault(
-                        "state", {}).setdefault(host, {})
-                    st2["sys_fp"] = None
-                    st2["sys_violations"] = []
-                    self._write()
+                self._patch_state(host, sys_fp=None, sys_violations=[])
             return None
         fp = self.fingerprint("sys:" + host, {"v": sorted(violations)})
         if st.get("sys_fp") == fp:
             return None  # same violations as last alert
-        ok, detail = self.send(
-            cfg["webhook_url"], [self.system_embed(host, violations)])
-        with self._lock:
-            st2 = (self._cache or {}).setdefault(
-                "state", {}).setdefault(host, {})
-            st2["sys_fp"] = fp
-            st2["sys_ts"] = time.time()
-            st2["sys_ok"] = ok
-            st2["sys_violations"] = violations
-            self._write()
-        if ok:
-            return f"discord: system alert ({len(violations)} violation(s))"
-        return f"discord: system alert FAILED — {detail}"
+        results = self.dispatch(self.system_message(host, violations), cfg)
+        ok = any(r[1] for r in results)
+        self._patch_state(host, sys_fp=fp, sys_ts=time.time(),
+                          sys_ok=ok, sys_violations=violations)
+        return self._result_line(
+            results,
+            f"system alert ({len(violations)} violation(s))",
+            "system alert FAILED")
 
     def notify_findings(self, host: str, findings: dict) -> str | None:
         """Dedupe + send. Returns a job-log line, or None if nothing to do."""
         cfg = self.config()
-        if not cfg.get("webhook_url") or not cfg.get("enabled", True):
+        if not cfg.get("enabled", True):
             return None
         if not findings:
+            return None
+        if not self.services_configured(cfg):
             return None
         fp = self.fingerprint(host, findings)
         st = self.state().get(host)
         if st and st.get("fingerprint") == fp:
             return None  # same set as last time — already notified
-        ok, detail = self.send(cfg["webhook_url"], [self.embed(host, findings)])
-        self._set_state(host, {
-            "fingerprint": fp,
-            "ts": time.time(),
-            "ok": ok,
-            "counts": {k: len(v) for k, v in findings.items()},
-        })
+        results = self.dispatch(self.findings_message(host, findings), cfg)
+        ok = any(r[1] for r in results)
+        self._patch_state(host, fingerprint=fp, ts=time.time(), ok=ok,
+                          counts={k: len(v) for k, v in findings.items()})
         summary = ", ".join(f"{len(v)} {k}" for k, v in findings.items())
-        if ok:
-            return f"discord: notified ({summary})"
-        return f"discord: SEND FAILED — {detail}"
+        return self._result_line(
+            results, f"notified ({summary})", "SEND FAILED")
+
+    def notify_offline(self, host: str, down_s: float) -> str | None:
+        """A host has been unreachable for at least offline_alerts.
+        after_minutes. Deduped per outage: off_fp is set on send and cleared
+        by notify_online, so one long outage alerts exactly once."""
+        cfg = self.config()
+        oa = cfg.get("offline_alerts", {})
+        if not cfg.get("enabled", True):
+            return None
+        if not oa.get("enabled", True):
+            return None
+        if not self.services_configured(cfg):
+            return None
+        st = self.state().get(host) or {}
+        if st.get("off_fp"):
+            return None  # already alerted for this outage
+        fp = self.fingerprint("off:" + host, {"state": "down"})
+        results = self.dispatch(self.offline_message(host, down_s), cfg)
+        ok = any(r[1] for r in results)
+        self._patch_state(host, off_fp=fp, off_ts=time.time(), off_ok=ok,
+                          off_down_s=down_s, ok=ok)
+        return self._result_line(
+            results,
+            f"offline: {host} unreachable {_fmt_duration(down_s)}",
+            "offline alert FAILED")
+
+    def notify_online(self, host: str, down_s: float) -> str | None:
+        """A host answers again. Sends a recovery note only if an offline
+        alert was actually sent for this outage; always clears the offline
+        state so a future outage re-alerts."""
+        cfg = self.config()
+        oa = cfg.get("offline_alerts", {})
+        st = self.state().get(host) or {}
+        was_alerted = bool(st.get("off_fp"))
+        if was_alerted:
+            self._patch_state(host, off_fp=None, off_recovered_ts=time.time())
+        if not was_alerted:
+            return None  # no alert was sent — nothing to recover from
+        if not cfg.get("enabled", True):
+            return None
+        if not oa.get("enabled", True):
+            return None
+        if not self.services_configured(cfg):
+            return None
+        results = self.dispatch(self.online_message(host, down_s), cfg)
+        return self._result_line(
+            results,
+            f"back online ({_fmt_duration(down_s)} down)",
+            "recovery note FAILED")
+
+    def send_test(self, cfg: dict | None = None) -> list:
+        """Dispatch a test Message to every service. Returns the dispatch
+        results [(type_name, ok, detail), …]."""
+        cfg = cfg or self.config()
+        return self.dispatch(self.test_message(), cfg)

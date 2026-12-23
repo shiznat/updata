@@ -352,7 +352,7 @@ def create_app() -> Flask:
         if findings:
             job.line("high priority: "
                      + ", ".join(f"{len(v)} {k}" for k, v in findings.items()))
-            if notify.config().get("webhook_url"):
+            if notify.services_configured():
                 try:
                     line = notify.notify_findings(job.host, findings)
                     if line:
@@ -988,6 +988,10 @@ def create_app() -> Flask:
             st["counts_s"] = (
                 ", ".join(f"{n} {k}" for k, n in st.get("counts", {}).items()) or "—"
             )
+        # the discord service's config feeds the settings form; offline
+        # alerts get their own block
+        svc_discord = next((s for s in cfg.get("services", [])
+                            if s.get("type") == "discord"), {})
         return render_template(
             "settings.html",
             username=settings.username(),
@@ -996,7 +1000,8 @@ def create_app() -> Flask:
             totp=auth.totp_enabled(),
             recovery_count=len(auth.recovery_codes()),
             cfg=cfg, state=state, categories=CATEGORIES,
-            sa=cfg["system_alerts"],
+            sa=cfg["system_alerts"], oa=cfg["offline_alerts"],
+            svc_discord=svc_discord,
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
@@ -1114,12 +1119,19 @@ def create_app() -> Flask:
         except ValueError:
             stats_iv = 60
         cfg = {
-            "webhook_url": (f.get("webhook_url") or "").strip(),
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
             "stats_interval": stats_iv,
             "idle_stats_interval": _num("idle_stats_interval", 300, 60, 3600),
             "categories": cats,
+            # services: discord is the only one wired up today; the list is
+            # the extension point for more (telegram, …) — every enabled,
+            # configured service receives each alert
+            "services": [
+                {"type": "discord",
+                 "webhook_url": (f.get("webhook_url") or "").strip(),
+                 "enabled": True},
+            ],
             "system_alerts": {
                 "enabled": f.get("sys_enabled") == "on",
                 "disk_pct": _num("sys_disk", 90, 1, 100),
@@ -1127,17 +1139,20 @@ def create_app() -> Flask:
                 "cpu_minutes": _num("sys_cpu_min", 5, 1, 1440),
                 "mem_pct": _num("sys_mem", 90, 1, 100),
             },
+            "offline_alerts": {
+                "enabled": f.get("offline_enabled") == "on",
+                "after_minutes": _num("offline_after", 5, 1, 1440),
+            },
         }
         notify.save(cfg)
         if f.get("action") == "test":
-            if not cfg["webhook_url"]:
-                return redirect(url_for("settings_page", err="no webhook URL")
-                                + "#notifications")
-            ok, detail = notify.send(cfg["webhook_url"], [{
-                "title": "updata — test",
-                "description": "Test notification from updata — the webhook works.",
-                "color": ORANGE,
-            }])
+            if not notify.services_configured(cfg):
+                return redirect(url_for(
+                    "settings_page", err="no notification service configured")
+                    + "#notifications")
+            results = notify.send_test(cfg)
+            ok = any(r[1] for r in results)
+            detail = "; ".join(f"{r[0]}: {r[2]}" for r in results if not r[1])
             return redirect(url_for(
                 "settings_page",
                 msg="test sent ✓" if ok else f"test failed: {detail}")
@@ -1170,22 +1185,55 @@ def create_app() -> Flask:
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
 
-    def _stats_cycle() -> None:
-        """One sampling pass: stats + threshold alerts for every host.
+    # host -> the time it was first seen unreachable in a row. Drives the
+    # offline alerts: a host is "down" once it has missed samples for
+    # offline_alerts.after_minutes; a successful sample clears the clock.
+    _offline_since: dict[str, float] = {}
 
-        Runs always — headless alerts (storage full / CPU maxed) notify
-        Discord even when nobody's connected.
+    def _offline_threshold_s() -> float:
+        try:
+            return float(notify.config().get("offline_alerts", {})
+                         .get("after_minutes", 5)) * 60
+        except (TypeError, ValueError):
+            return 300.0
+
+    def _stats_cycle() -> None:
+        """One sampling pass: stats + threshold + offline alerts per host.
+
+        Runs always — headless alerts (storage full / CPU maxed / a host
+        gone offline) notify the services even when nobody's connected.
         """
         # the updata host is sampled too — it runs locally, no SSH needed
         sampled = [self_host] + [x for x in store.all()
                                  if not getattr(x, "self", False)]
+        threshold = _offline_threshold_s()
         for h in sampled:
             if getattr(h, "type", "apt") == "ha":
                 continue  # API-monitored — no SSH stats
             try:
                 snap = sampler.sample(h)
-                if snap is None:
-                    continue
+            except Exception:  # noqa: BLE001
+                snap = None
+            now = time.time()
+            if snap is None:
+                # unreachable: start (or continue) the outage clock and
+                # alert once it has been down for at least the threshold
+                since = _offline_since.setdefault(h.name, now)
+                if now - since >= threshold:
+                    try:
+                        notify.notify_offline(h.name, now - since)
+                    except Exception:  # noqa: BLE001
+                        pass
+                continue
+            # reachable: clear the outage clock + a recovery note if this
+            # outage had actually alerted
+            if h.name in _offline_since:
+                down_for = now - _offline_since.pop(h.name)
+                try:
+                    notify.notify_online(h.name, down_for)
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
                 states[h.name].system = snap
                 viols = sampler.violations(
                     h.name, snap,
@@ -1196,6 +1244,8 @@ def create_app() -> Flask:
                 pass
 
     app.extensions["stats_cycle"] = _stats_cycle
+    # the outage clock, exposed for tests (and future offline tooling)
+    app.extensions["offline_since"] = _offline_since
 
     def _stats_loop() -> None:
         last_idle = 0.0

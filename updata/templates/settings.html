@@ -109,16 +109,24 @@
 <h2 class="form-title" id="notifications" style="margin-top:34px">Notifications</h2>
 <p class="dim small" style="max-width:680px">
   High-priority findings only — security updates, kernel updates, pending reboots,
-  QNAP firmware/qpkg updates. Deduplicated per host: you're notified when the set
-  <b>changes</b>, not on every check. Create a webhook in your Discord channel
-  (Channel settings → Integrations → Webhooks) and paste the URL below.
+  QNAP firmware/qpkg updates — plus system threshold alerts and host offline
+  alerts. Deduplicated per host: you're notified when the set <b>changes</b>,
+  not on every check. Every configured service below receives each alert.
 </p>
 <form class="hostform" method="post" action="/notifications" style="max-width:720px">
   <div class="fgrid" style="grid-template-columns:1fr">
-    <label>Webhook URL
-      <input name="webhook_url" type="text" placeholder="https://discord.com/api/webhooks/..."
-             value="{{ cfg.webhook_url }}">
-    </label>
+    <div>
+      <span class="dim small">Notification services:</span><br>
+      <label>Discord webhook URL
+        <input name="webhook_url" type="text" placeholder="https://discord.com/api/webhooks/..."
+               value="{{ svc_discord.webhook_url }}">
+      </label>
+      <p class="dim small" style="margin:6px 0 0">
+        Create a webhook in your Discord channel (Channel settings →
+        Integrations → Webhooks). More services (Telegram, …) plug in here —
+        each configured service gets every alert.
+      </p>
+    </div>
     <label class="checkline">
       <input type="checkbox" name="enabled" {% if cfg.enabled %}checked{% endif %}>
       notifications enabled
@@ -160,6 +168,24 @@
           <input name="sys_cpu_min" type="number" min="1" max="1440" value="{{ sa.cpu_minutes }}">
         </label>
       </div>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:12px">
+      <span class="dim small">Offline alerts — when a host stops answering the stats sampler:</span><br>
+      <label class="checkline">
+        <input type="checkbox" name="offline_enabled" {% if oa.enabled %}checked{% endif %}>
+        notify when a host goes offline (and when it comes back)
+      </label>
+      <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <label>Alert after unreachable for (minutes)
+          <input name="offline_after" type="number" min="1" max="1440" value="{{ oa.after_minutes }}">
+        </label>
+      </div>
+      <p class="dim small" style="margin:6px 0 0">
+        A host is flagged offline once it has missed samples for this long —
+        one alert per outage, plus a recovery note when it answers again.
+        API-monitored (HA) hosts are reached over their API, not SSH, so
+        they aren't covered here.
+      </p>
     </div>
   </div>
   <div class="form-actions">

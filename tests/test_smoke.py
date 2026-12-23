@@ -910,6 +910,66 @@ def test_notify():
     before = len(sent)
     nm2.notify_findings("h2", f)
     check("disabled stays silent", len(sent) == before)
+
+    # -- services layer + offline alerts (v0.42) --
+    # a legacy top-level webhook_url migrates to a discord service on load
+    nfile2 = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nfile2.close()
+    nmg = NotifyManager(nfile2.name)
+    nmg.save({"webhook_url": "https://example.test/hook", "enabled": True,
+              "interval_hours": 0, "categories": cats})
+    cfg_m = nmg.config()
+    check("legacy webhook_url migrates to a service",
+          any(s.get("type") == "discord"
+              and s.get("webhook_url") == "https://example.test/hook"
+              for s in cfg_m.get("services", [])),
+          str(cfg_m.get("services")))
+    check("services_configured after migration",
+          nmg.services_configured(cfg_m))
+    sent_d = []
+    nmg.send = lambda url, embeds: (
+        sent_d.append((url, embeds)), (True, "HTTP 204"))[1]
+    results = nmg.dispatch(NotifyManager.test_message())
+    check("dispatch hits the service",
+          len(results) == 1 and results[0][0] == "discord" and results[0][1],
+          str(results))
+    check("test message rendered",
+          sent_d and sent_d[0][1][0]["title"] == "updata — test",
+          sent_d[0][1][0]["title"] if sent_d else "—")
+
+    # offline alerts: send, dedupe per outage, recovery re-arms
+    nfo = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nfo.close()
+    nmo = NotifyManager(nfo.name)
+    nmo.save({"enabled": True, "interval_hours": 0, "categories": cats,
+              "services": [{"type": "discord",
+                            "webhook_url": "https://example.test/hook",
+                            "enabled": True}],
+              "offline_alerts": {"enabled": True, "after_minutes": 5}})
+    sent_o = []
+    nmo.send = lambda url, embeds: (
+        sent_o.append(embeds), (True, "HTTP 204"))[1]
+    line = nmo.notify_offline("downhost", 320)
+    check("offline alert sent", line is not None and "offline" in line,
+          str(line))
+    check("offline embed title",
+          sent_o and sent_o[0][0]["title"] == "updata — downhost ⚠ offline",
+          sent_o[0][0]["title"] if sent_o else "—")
+    check("offline deduped per outage",
+          nmo.notify_offline("downhost", 400) is None)
+    check("recovery clears + notes",
+          nmo.notify_online("downhost", 320) is not None
+          and nmo.state()["downhost"].get("off_fp") is None)
+    check("recovery re-arms a new outage",
+          nmo.notify_offline("downhost", 320) is not None)
+    cfgd2 = nmo.config()
+    cfgd2["offline_alerts"] = {"enabled": False, "after_minutes": 5}
+    nmo.save(cfgd2)
+    before_o = len(sent_o)
+    nmo.notify_offline("downhost2", 320)
+    check("offline alerts disabled", len(sent_o) == before_o)
+    Path(nfile2.name).unlink()
+    Path(nfo.name).unlink()
     Path(nfile.name).unlink()
 
 
@@ -1723,6 +1783,33 @@ def test_app():
           st["fake"].system is not None,
           str(st["fake"].system))
 
+    # offline detection rides the same cycle: a host that stops answering
+    # raises one alert past the threshold, and a recovery note when it
+    # answers again (the outage clock is exposed for this)
+    off_since = app.extensions["offline_since"]
+    real_sample = sampler.sample
+    sampler.sample = lambda h: None  # every sampled host unreachable
+    off_since["fake"] = time.time() - 400  # outage already past 5 minutes
+    act["ts"] = time.time()
+    n_before = len(sent_embeds)
+    cycle()
+    check("cycle: offline alert fired",
+          any("⚠ offline" in (e.get("title") or "")
+              for e in sent_embeds[n_before:]),
+          str([e.get("title") for e in sent_embeds[n_before:]]))
+    n_off = len(sent_embeds)
+    cycle()  # still down — deduped, no second alert
+    check("cycle: offline deduped", len(sent_embeds) == n_off,
+          f"+{len(sent_embeds) - n_off}")
+    sampler.sample = real_sample  # the host answers again
+    cycle()
+    check("cycle: recovery note on return",
+          any("back online" in (e.get("title") or "")
+              for e in sent_embeds[n_off:]),
+          str([e.get("title") for e in sent_embeds[n_off:]]))
+    check("cycle: outage clock cleared", "fake" not in off_since,
+          str(list(off_since)))
+
     # notifications live in the settings page now — /notifications redirects
     # there, and the save round-trip still posts to /notifications
     r = client.get("/notifications", follow_redirects=False)
@@ -1731,8 +1818,8 @@ def test_app():
     r = client.get("/settings")
     check("settings page 200", r.status_code == 200)
     body = r.get_data(as_text=True)
-    check("notifications form in settings", "Webhook URL" in body
-          and "Send test message" in body)
+    check("notifications form in settings", "Discord webhook URL" in body
+          and "Send test message" in body and "Offline alerts" in body)
     check("last-notified listed", "fake" in body and "qnap1" in body)
     r = client.post("/notifications", data={
         "webhook_url": "https://discord.example.test/hook2",
@@ -1756,7 +1843,23 @@ def test_app():
     }, follow_redirects=True)
     check("stats interval clamp save", "saved" in r.get_data(as_text=True))
     r = client.get("/settings")
-    check("stats interval clamped to 15", 'value="15' in r.get_data(as_text=True))
+    check("stats interval clamped to 15",
+          'value="15' in r.get_data(as_text=True))
+
+    # offline alert config round-trips through the UI
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "offline_enabled": "on", "offline_after": "7",
+    }, follow_redirects=True)
+    check("offline config saved", "saved" in r.get_data(as_text=True))
+    r = client.get("/settings")
+    body = r.get_data(as_text=True)
+    check("offline alerts round-trip",
+          'value="7' in body
+          and 'name="offline_enabled" checked' in body)
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)
     r = client.get("/api/ping")
