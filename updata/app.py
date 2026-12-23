@@ -890,10 +890,10 @@ def create_app() -> Flask:
             abort(404)
         return render_template("job.html", job=job)
 
-    # -- ssh keys ------------------------------------------------------------------
+    # -- endpoint access -----------------------------------------------------------
 
-    @app.route("/keys")
-    def keys_page():
+    @app.route("/access")
+    def access_page():
         return render_template(
             "keys.html",
             hosts=store.all(),
@@ -901,12 +901,16 @@ def create_app() -> Flask:
             msg=request.args.get("msg"),
         )
 
-    @app.route("/keys/generate", methods=["POST"])
-    def keys_generate():
+    @app.route("/keys")
+    def keys_redirect():
+        return redirect(url_for("access_page"))
+
+    @app.route("/access/generate", methods=["POST"])
+    def access_generate():
         force = request.form.get("force") == "1"
         result = km.generate(force=force)
         msg = "key generated" if result.get("generated") else "key already existed"
-        return redirect(url_for("keys_page", msg=msg))
+        return redirect(url_for("access_page", msg=msg))
 
     @app.route("/api/host/<name>/ssh-test", methods=["POST"])
     def host_ssh_test(name):

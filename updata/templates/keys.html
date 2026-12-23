@@ -22,7 +22,7 @@
     <pre class="joblog pubkey" id="pubkey">{{ keyinfo.public_key }}</pre>
     <div class="form-actions">
       <button class="btn" type="button" id="btn-copy">Copy public key</button>
-      <form method="post" action="/keys/generate" style="display:inline"
+      <form method="post" action="/access/generate" style="display:inline"
             onsubmit="return confirm('Regenerate the key? Hosts using the old public key stop working until you reinstall it.')">
         <button class="btn btn-danger" type="submit" name="force" value="1">Regenerate</button>
       </form>
@@ -30,7 +30,7 @@
   {% else %}
     <div class="dim">No key generated yet — updata will connect to your hosts as <span class="mono">root</span> (or the configured user) using an ed25519 key stored at:</div>
     <div class="keyrow" style="margin-top:8px"><span class="mono">{{ keyinfo.private }}</span></div>
-    <form method="post" action="/keys/generate">
+    <form method="post" action="/access/generate">
       <div class="form-actions"><button class="btn" type="submit">Generate ed25519 key</button></div>
     </form>
   {% endif %}
@@ -75,6 +75,19 @@ sudo -u updata sudo -n true && echo SUDO_OK</pre>
      The <span class="mono">env_keep</span> line covers the
      <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
      upgrade/autoremove.</p>
+  <p class="dim small"><b>Why not the Proxmox API?</b> PVE has a REST API
+     (:8006) with user/role or API-token auth
+     (<span class="mono">PVEAPIToken=user@pve!token=&lt;UUID&gt;</span>) — no
+     SSH or sudo. It can <b>list</b> upgradable packages
+     (<span class="mono">/nodes/{node}/apt/upgrades</span>) and <b>refresh</b>
+     the index (<span class="mono">POST /nodes/{node}/apt/update</span>), but
+     cannot <b>apply</b> them: there is no apply endpoint, and a
+     <span class="mono">POST /apt/upgrade</span> patch was proposed upstream and
+     rejected — "blindly upgrading can be dangerous… the API only supports the
+     interactive upgrade through an html5 shell to keep a human admin in the
+     loop." So on PVE 9.x the apply is shell-only, and updata's flow is
+     check→upgrade→reboot — the last two need a shell. The API is a cleaner
+     sudo-free <em>read</em> path, but it can't replace the upgrade flow.</p>
 </div>
 
 <h2 class="form-title">QNAP</h2>
@@ -82,9 +95,23 @@ sudo -u updata sudo -n true && echo SUDO_OK</pre>
   <p><b>Recommended — admin + password.</b> Enable SSH first
      (<b>Console Management → telnet/ssh → allow</b>), then in the edit form set
      <b>User</b> = <span class="mono">admin</span> with the <b>SSH password</b>.
-     Key auth is finicky on some QTS builds (the admin's key file can reject an
-     ed25519 key), so password is the reliable path. There is no sudoers file —
-     the qpkg/firmware tools run on the <em>administrators</em> group's privilege.</p>
+     There is no sudoers file — the qpkg/firmware tools run on the
+     <em>administrators</em> group's privilege.</p>
+  <p class="dim small"><b>Why password over the key.</b> QTS ships no
+     <span class="mono">AuthorizedKeysFile</span> override, so sshd looks for
+     the admin's key relative to the admin home — which lives in a <b>share</b>
+     directory (<span class="mono">/share/homes/admin</span>), not
+     <span class="mono">/root</span>, and the volume name varies by NAS
+     (<span class="mono">HDA_DATA</span> on classic builds,
+     <span class="mono">CACHEDEV1_DATA</span> on SSD-cached ones), so the usual
+     <span class="mono">/share/HDA_DATA/.ssh</span> path is often a phantom. On
+     the NAS this was set up against, the key was provably in the home
+     <span class="mono">.ssh/authorized_keys</span> and sshd read it, yet still
+     answered <span class="mono">"ED25519 key is not allowed"</span> — an
+     invisible path mismatch (StrictModes passes, and QTS ships no
+     <span class="mono">strace</span> to show which path sshd actually opens).
+     Password sidesteps the whole thing; it lands in
+     <span class="mono">hosts.yaml</span> (0600).</p>
   <p><b>Alternative — the key.</b> The admin's authorized_keys lives in a share
      directory, not <span class="mono">/root</span>:</p>
   <pre class="joblog">mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
@@ -121,6 +148,7 @@ chmod 600 /share/HDA_DATA/.ssh/authorized_keys</pre>
   <pre class="joblog"># QNAP: the admin's authorized_keys lives in a share directory, not /root:
 #   /share/HDA_DATA/.ssh/authorized_keys   (classic QTS location)
 #   /root/.ssh/authorized_keys             (some newer builds)
+#   the volume name varies — CACHEDEV1_DATA on SSD-cached NAS
 # on the NAS (as admin):
 mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
 echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys

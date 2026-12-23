@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (669 checks), but it
+> progresses — the code is complete and smoke-tested (672 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -135,7 +135,7 @@ intervals and system-alert thresholds.*
   code loaded. Mark a host `self: true` to make it the runner
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
-- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
+- **SSH keys from the UI** — generate the runner's ed25519 key at `/access`,
   per-host install guide (incl. the QNAP authorized_keys location), copy
   button, a per-host *Test SSH* connection check, and a **least-privilege
   update-user** guide — dedicated user + tight sudoers drop-in, with the
@@ -316,13 +316,13 @@ updata reaches each host one of three ways, chosen by endpoint type:
 - **QNAP** — an **SSH password** (admin), or the key.
 - **Home Assistant** — an **API token** (no SSH at all).
 
-The web UI's **Endpoint access** page (`/keys`) generates the runner key,
+The web UI's **Endpoint access** page (`/access`) generates the runner key,
 shows per-host install commands, and carries the least-privilege setup for
 each type.
 
 ### The runner key
 
-`/keys` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
+`/access` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
 gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows the
 public key with a copy button + fingerprint, a per-host install guide, and a
 **Test SSH** button per host. Set the host's `key_file:` to the generated
@@ -351,12 +351,29 @@ command. Validate with `visudo -cf` and confirm with `sudo -n -l`.
 Alternative: root/admin + the key, or a password (the edit form's SSH password
 field).
 
+**Why not the Proxmox API:** PVE's REST API (:8006) with user/role or API-token
+auth (`PVEAPIToken=user@pve!token=<UUID>`) can **list** upgradable packages and
+**refresh** the index, but cannot **apply** them — there's no apply endpoint,
+and a `POST /apt/upgrade` patch was rejected upstream ("the API only supports
+the interactive upgrade through an html5 shell to keep a human admin in the
+loop"). So apply is shell-only on PVE 9.x, and updata's flow is
+check→upgrade→reboot — the last two need a shell. The API is a cleaner
+sudo-free *read* path, but it can't replace the upgrade flow.
+
 ### QNAP
 
 Enable SSH (**Console Management → telnet/ssh → allow**), then set
-`user: admin` with the SSH password in the edit form. Key auth is finicky on
-some QTS builds, so password is the reliable path. No sudoers file — the
+`user: admin` with the SSH password in the edit form. No sudoers file — the
 qpkg/firmware tools run on the administrators group's privilege.
+
+**Why password over the key:** QTS ships no `AuthorizedKeysFile` override, so
+sshd looks for the admin's key relative to the admin home — which lives in a
+*share* directory (`/share/homes/admin`), not `/root`, and the volume name
+varies by NAS (`HDA_DATA` on classic builds, `CACHEDEV1_DATA` on SSD-cached
+ones), so the usual `/share/HDA_DATA/.ssh` path is often a phantom. On the test
+NAS the key was provably in the home `.ssh/authorized_keys` and sshd read it,
+yet still answered `ED25519 key is not allowed` — an invisible path mismatch
+(StrictModes passes; QTS ships no `strace`). Password sidesteps it.
 
 ### Home Assistant
 
@@ -415,7 +432,7 @@ High-priority findings go to a Discord webhook — noise-controlled:
   settings.json → `UPDATA_PORT` env → 8099) + a read-only panel showing
   exactly where every state file lives
 - **SSH keys** — entry point to the runner's key generation, per-host
-  install commands, and least-privilege setup (the `/keys` page)
+  install commands, and least-privilege setup (the `/access` page)
 - Hosts keeps its own page (Manage hosts); SSH keys and notifications have
   their entry points on this page; everything else is either in those pages
   or in `data/settings.json`
@@ -574,7 +591,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (669 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (672 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

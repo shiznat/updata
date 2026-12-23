@@ -1500,8 +1500,10 @@ def test_app():
           "Manage hosts" in body and "SSH keys" not in body)
 
     # endpoint access page + generation + ssh-test
-    r = client.get("/keys")
-    check("keys page 200", r.status_code == 200)
+    r = client.get("/access")
+    check("access page 200", r.status_code == 200)
+    check("legacy /keys redirects to /access",
+          client.get("/keys").headers.get("Location") == "/access")
     check("endpoint access title", "Endpoint access" in r.get_data(as_text=True))
     check("endpoint access lead: three methods",
           "SSH password" in r.get_data(as_text=True)
@@ -1509,7 +1511,7 @@ def test_app():
     check("keys page empty state", "No key generated yet" in r.get_data(as_text=True))
     check("keys page back-links to settings",
           'href="/settings">← settings' in r.get_data(as_text=True))
-    r = client.post("/keys/generate", follow_redirects=True)
+    r = client.post("/access/generate", follow_redirects=True)
     body = r.get_data(as_text=True)
     check("key generated", "ssh-ed25519" in body)
     check("copy button", "Copy public key" in body)
@@ -1522,6 +1524,9 @@ def test_app():
           "--only-upgrade" in body and "autoremove" in body)
     check("least-privilege guide covers password auth + cross-reference",
           "Password auth" in body and "minimum required privileges" in body)
+    check("qnap guide: why password over the key",
+          "ED25519 key is not allowed" in body)
+    check("pve guide: why not the API", "POST /apt/upgrade" in body)
     r = client.post("/api/host/fake/ssh-test")
     d = r.get_json()
     check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))
@@ -1624,7 +1629,7 @@ def test_app():
           "hosts-table" in hosts_body and "settings-grid" in settings_body)
     check("settings: endpoint access entry point (moved off the dashboard)",
           "Manage endpoint access" in settings_body
-          and 'href="/keys"' in settings_body)
+          and 'href="/access"' in settings_body)
     check("mobile audit: mono wraps, hosts/settings stack, topbar nowrap",
           "0.92em; overflow-wrap: anywhere" in css
           and ".hosts-table tbody tr" in css
