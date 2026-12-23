@@ -1532,6 +1532,9 @@ def test_app():
           "Optional — host stats" in body and "Advanced SSH" in body)
     check("README: ha host stats documented",
           "Host stats (optional)" in (ROOT / "README.md").read_text())
+    check("README: self-host is a default panel, not an added host",
+          "updata host" in (ROOT / "README.md").read_text()
+          and "self: true" in (ROOT / "README.md").read_text())
     check("sudoers guide (update user)", "Cmnd_Alias UPDATA" in body)
     check("least-privilege guide names the root operations",
           "--only-upgrade" in body and "autoremove" in body)

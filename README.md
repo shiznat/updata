@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (679 checks), but it
+> progresses — the code is complete and smoke-tested (680 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -55,181 +55,86 @@ intervals and system-alert thresholds.*
 
 ## Features
 
-- Dashboard with per-host status, upgradable counts, security counts
-- **Fleet dashboard** — summary widgets (systems / online / offline /
-  upgrades available / security updates pending / reboot-flagged) above the
-  host grid, plus a fleet
-  toolbar: *Check all*, *Upgrade all* (every backend's all-mode: apt
-  dist-upgrade, qnap firmware + apps, ha supervisor), *Autoremove all*
-  (apt hosts) and *Reboot flagged* (every host flagged reboot-required);
-  reboot-flagged hosts carry an amber card accent + badge
-- **Single health badge per host card** — each card carries one health pill
-  in its header: `ok` (online, no errors), `offline` (the sampler's outage
-  clock is set), `error`, or `working…`. The old pending pill on the
-  connection-details row is gone — it only duplicated the upgradable stat
-  chip below — except `⟳ reboot`, which still shows when a reboot is
-  required. The dashboard's online count uses the same outage signal, so the
-  summary widgets and the cards always agree.
-- **PWA** — installable from the browser: a web app manifest (standalone
-  display, dark `#0e1116` theme), PNG icons rendered from the logo mark
-  (192 + 512, maskable-safe, plus an apple-touch-icon), and a service
-  worker at `/sw.js` (root scope) — network-first for pages with a cached
-  fallback, cache-first for static assets, `/api/` and POSTs never cached.
-  Service workers need a secure context: on the plain-HTTP LAN address the
-  registration stays dormant until updata is reached over HTTPS or
-  localhost; the manifest + icons still power Add-to-Home-Screen either way.
-- **Pluggable backends** (`type:` per host in `hosts.yaml`):
-  - `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
-    origin, security badge), per-package selection → `apt-get --only-upgrade`,
-    *Update all* → `dist-upgrade` (noninteractive, keeps conffiles).
-    Proxmox VE is auto-detected (`pveversion`): version/build/running kernel
-    in the info panel, `pve-enterprise` vs `pve-no-subscription` repo
-    detection (the enterprise 401 trap), and `pve-kernel-*`/`pve-headers-*`
-    grouped into a single updatable item
-  - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`,
-    latest release from QNAP's live-update XML (the same source the QTS web
-    UI uses), firmware flash via the official SSH procedure
-    (`/etc/init.d/update.sh`)
-  - `ha` — Home Assistant: the whole stack over the HA REST API (Bearer
-    long-lived token, no SSH) — HA Core, HAOS, Supervisor and add-ons via
-    the Supervisor API, with a GitHub latest-release fallback for Core-only
-    installs; anything pending fires the **ha** notification category
-- Live job logs (background thread per job, polled every 2s) — plus a
-  **live shell**: a terminal-style overlay streams the job output as it
-  runs; it opens when an upgrade starts (any backend) and via the toolbar's
-  **Live shell** button for any running job — closing it just minimizes
-  (the job keeps running)
-- **Reboot control** — reboot-required detection on every check (with the
-  kernel packages that triggered it), amber badges on the dashboard, a
-  per-host *Reboot now* button, and wait-for-recovery: the reboot job polls
-  SSH until the host answers again (15 min cap) and re-checks the flag
-- **Auto-update** — opt-in per host from the edit form: when a check finds
-  updatable items, an upgrade is queued automatically (on the scheduled
-  check interval or any manual *Check*). Name specific items (blank = all
-  updatable), or leave it to take everything; on QNAP only App Center qpkgs
-  are auto-applied — a firmware flash needs a staged `.img`, so it stays a
-  deliberate manual action. Optionally **auto-reboot** once an update applies.
-  Opted-in hosts carry a `⟳ auto-update` tag on the dashboard and host page
-- **Update history** — persistent SQLite event log (upgrades with package
-  lists, reboots, checks) shown per host; survives restarts. Upgrades also
-  capture **what was actually installed** from the apt stream
-  (`Unpacking <pkg> (new) over (old)` lines) — the host page gets an
-  **Installed updates** section listing each upgrade's packages with their
-  version transitions
-- **Check state persists** — each host's last check result (items,
-  timestamp, reboot-required flag) is mirrored to `data/state.json` and
-  restored on startup, so a restart — or the self-reboot cycle — keeps the
-  last known picture instead of blanking every card back to "checked never"
-- **The "Where things live" panel is accurate** — the settings path list
-  marks files that haven't been created yet (`notify.json` /
-  `settings.json` appear on first save), and the footer no longer claims
-  `hosts.yaml` lives under the data dir
-- **Aligned stat chips** — the upgradable / security counts on the dashboard
-  cards and the host summary render as matching colour-coded chips (number
-  + label) instead of mismatched inline text
-- **Self-update from the web UI** — the machine updata runs on gets its own
-  "updata host" panel below the fleet grid (no card of its own, skipped by
-  check-all / upgrade-all / reboot-flagged) and runs its commands locally
-  instead of over SSH. **Update updata** pulls `origin/main`, resets the
-  checkout and restarts the service, with a startup marker verifying the new
-  code loaded. Mark a host `self: true` to make it the runner
-- **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
-  change writes `hosts.yaml` back (atomic save, regenerated header)
-- **SSH keys from the UI** — generate the runner's ed25519 key at `/access`,
-  per-host install guide (incl. the QNAP authorized_keys location), copy
-  button, a per-host *Test SSH* connection check, and a **least-privilege
-  update-user** guide — dedicated user + tight sudoers drop-in, with the
-  QNAP and HA-token notes
+**Fleet dashboard**
+
+- Per-host status cards: a health pill (`ok` / `offline` / `error` /
+  `working…`, plus `⟳ reboot` when a reboot is required), upgradable +
+  security counts as colour-coded chips, and CPU/mem/disk meters tiered in
+  the same green/amber/red palette
+- Summary widgets (systems / online / offline / upgrades / security /
+  reboot-flagged) above the grid, and a fleet toolbar: *Check all*,
+  *Upgrade all* (every backend's all-mode), *Autoremove all* (apt hosts),
+  *Reboot flagged*
+- Card ordering — drag by the grip (⠿) for a custom order, or **Name A–Z** /
+  **Type** from the Sort control; the order persists. Under 640px the
+  summary widgets compact to a 3-column grid
+
+**Pluggable backends** (`type:` per host in `hosts.yaml`)
+
+- `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
+  origin, security badge), per-package selection, *Update all* →
+  `dist-upgrade`. Proxmox VE auto-detected (`pveversion`): version/build/
+  running kernel in the info panel, enterprise-vs-no-subscription repo
+  detection, `pve-kernel-*`/`pve-headers-*` grouped into one item
+- `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`, latest
+  release from QNAP's live-update XML, flash via the official SSH procedure;
+  App Center qpkgs enumerated from `qpkg.conf` with prefix-aware version
+  comparison against an external feed (Plex) or the local catalog
+- `ha` — Home Assistant: the whole stack (Core, HAOS, Supervisor, add-ons,
+  HACS, device firmware) over the REST API's `update.*` entities behind a
+  Bearer long-lived token — no SSH. See **Home Assistant**
+
+**Updates, jobs & verification**
+
+- Tick individual items or hit *Update all*; output streams live in a
+  terminal-style **live shell** overlay — closing it minimizes, the job
+  keeps running
+- **Security-first ordering** by default (per-host preference: security
+  first or alphabetical), sorted at render time so a change needs no re-check
+- **Update history** — a persistent SQLite event log (upgrades with package
+  lists, reboots, checks); upgrades capture what was actually installed from
+  the apt stream
 - **Verification** — after an upgrade the listing is re-read to confirm the
-  packages actually left it; reboots are proven via the kernel boot id
-  (`/proc/sys/kernel/random/boot_id` — changed means it really rebooted) and
-  the reboot-required flag must clear; job pages carry a ✓/⚠ verified badge
-  and history records the result
-- **QNAP qpkg updates** — App Center apps (Plex, etc.) are enumerated from
-  `/etc/config/qpkg.conf` — the registry carries each app's `Version` and
-  `Display_Name` (most `qpkg.cfg` files carry none) — and compared against a
-  version source: an
-  **external feed** where the vendor ships ahead of App
-  Center (Plex's `plex.tv/api/downloads/5.json` — the App Center catalog lags
-  by days),  otherwise the local `qpkgcenter_eng.xml` catalog cache App Center
-  maintains. Comparison is prefix-aware — a source version that only extends
-  the installed version with build metadata (Plex's feed reports 1.43.6.11212
-  against the registry's 1.43.6 for the very build already running) is the
-  same release, not an update. Updated headlessly: download the `.qpkg`
-  (SHA-1 verified when the
-  feed ships a checksum), install with `qpkg_cli -m` (QTS 6.x). On older QTS
-  without `qpkg_cli`, the file is left on the NAS for App Center → Install
-  Manually. The QNAP host page groups these into an **App Center Updates**
-  section listing only apps with a **pending update** — installed-and-current
-  apps are noise; Plex is subtly flagged *direct from Plex* (feed, not catalog)
-- **Auth gate** — single-admin login (pbkdf2-sha256), first-run setup page,
-  session cookie; `/api/*` returns 401 JSON when unauthenticated
-- **Two-factor authentication** — TOTP (2FAS / Authy / Google
-  Authenticator), enrolled from Settings with a QR or manual key;
-  login requires password + code; 10 single-use recovery codes for
-  lockout
-- **Session management** — server-side session registry (the cookie alone
-  grants nothing), single active session per login, revocation on logout
-  and password change; old password required for any password change
-- **Discord notifications** — high-priority findings (security/kernel/
-  reboot/firmware/qpkg/ha, each toggleable) pushed to a webhook with per-host
-  fingerprint dedupe; findings are logged on every check regardless
-- **Scheduled checks** — optional interval (hours) from the Notifications
-  section in Settings; every
-  idle host is checked automatically, findings deduped per host
-- **Settings hub** — username, password, server port and the Discord
-  notifications config from `/settings`; no config-file digging for the UI's
-  own knobs
-- **System info + threshold alerts** — configurable sampler (default 60s;
-  CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages
-  tiered in the same green/amber/red palette as the dashboard's
-  threshold-coloured CPU/MEM/DISK **meters**, and Discord alerts on
-  disk/mem/CPU-sustained thresholds
-- **Mobile layout** — under 640px the package tables stack into cards
-  (item + badge, then `current → available` flowing as one line), the
-  hosts management table stacks the same way, the host system bars go
-  full-width (label + pct on top, bar below), the settings grid collapses
-  to one column, long mono paths and env-var names wrap instead of blowing
-  out a narrow column, and the topbar sheds its sub-label and stops wrapping
-  its buttons — every page fits a phone viewport without zooming out
-- **Accent identity** — the updata wordmark and every host name (dashboard
-  cards, the hosts table, the host page title, the SSH-key headers) render in
-  the accent orange; the fleet **upgrades** badge moves off orange to a cool
-  blue so host identity owns the accent
-- **Security-first update ordering** — the host view lists security updates
-  first (then alphabetical within each group), so the urgent ones sit at the
-  top of the table instead of scattered by package name; the grouped PVE
-  kernel item lands in its sorted position
-- **Logo + favicon** — the stacked-arrow mark (an up-arrow over three data
-  rows — "Updater + Data") sits in the topbar beside the wordmark, and the
-  same icon is the favicon (`static/logo.svg`)
-- **Notification services + offline alerts** — every alert is built as a
-  service-agnostic message and dispatched to each configured service: the
-  Discord webhook today, with the service list as the extension point for
-  more (Telegram, …). A host that stops answering the stats sampler for
-  `offline_alerts.after_minutes` (default 5) raises one offline alert per
-  outage plus a recovery note when it answers again; a legacy top-level
-  `webhook_url` migrates to a discord service on load
-- **Update order per host** — the host view's updates table is sorted at
-  render time by a per-host preference (edit form → "Update order"):
-  **security first** (the default — priority updates on top, alphabetical
-  within each group) or **alphabetical**. Render-time sorting means a change
-  takes effect without a re-check and corrects a stale stored order on view
-- **Dashboard card ordering** — drag a host card by its grip (⠿) to arrange
-  the fleet grid in any order, or pick **Name A–Z** / **Type** from the Sort
-  control in the fleet toolbar. The custom order and sort mode persist in
-  `settings.json`; dragging always switches back to Custom order, and hosts
-  added later append in inventory order.
-- **Compact fleet summary on mobile** — under 640px the dashboard's stat
-  widgets (systems / online / offline / upgrades / reboot flagged) tighten
-  into a 3-column grid with smaller numbers and padding, so they stop eating
-  half the screen; desktop is unchanged.
-- **Self-hosting** — the runner can be its own host; a self-reboot is
-  detected by boot id and verified on the next startup
-- Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
-- `apt-get update` before listing; reboot-required detection after upgrades
-- SSH key or password auth, optional sudo wrapping
-- One job per host at a time; duplicates rejected with 409
+  packages left; reboots are proven via the kernel boot id
+- **Reboot control** — reboot-required detection on every check, amber
+  badges, a per-host *Reboot now* button, and wait-for-recovery (polls SSH
+  until the host answers, then re-checks the flag)
+- **Auto-update** — opt-in per host: a check that finds items queues an
+  upgrade automatically; optionally auto-reboot once it applies
+- Check state persists across restarts (`data/state.json`); one job per host
+  at a time (duplicates rejected with 409)
+
+**Self-update** — the machine updata runs on gets its own **updata host**
+panel below the fleet grid (local exec, off the fleet list): *Update updata*
+pulls `origin/main`, resets the checkout and restarts the service. A
+self-reboot is verified by boot id on the next startup. See **Self-hosting**
+
+**Hosts & endpoint access** — add/edit/remove hosts at `/hosts` (writes
+`hosts.yaml` back atomically); the runner's ed25519 key is generated at
+`/access` with a per-host install guide, a *Test SSH* check and a
+least-privilege update-user guide. SSH key or password auth, optional sudo
+wrapping. See **Hosts** and **Endpoint access**
+
+**Auth, 2FA & sessions** — single-admin password gate (pbkdf2-sha256,
+first-run setup page), TOTP two-factor with recovery codes, and a
+server-side session registry (single active session, revocation on logout /
+password change). See **Auth**, **Two-factor authentication**, **Sessions**
+
+**Notifications & alerts** — high-priority findings (security / kernel /
+reboot / firmware / qpkg / ha) pushed to a Discord webhook with per-host
+fingerprint dedupe; scheduled checks; offline alerts when a host stops
+answering the sampler. The service list is the extension point for more
+(Telegram, …). See **Notifications**
+
+**System stats & threshold alerts** — a configurable sampler (default 60s)
+reads CPU/mem/disk/uptime over one SSH round-trip; stat bars on host pages;
+Discord alerts on disk/mem/CPU-sustained thresholds with per-host overrides.
+See **System info & threshold alerts**
+
+**Interface** — dark theme with an orange accent; the stacked-arrow logo is
+the favicon; an installable **PWA** (manifest + icons + service worker); a
+mobile layout that stacks the tables into cards under 640px; host names and
+the wordmark render in the accent orange
 
 ## Run on a Raspberry Pi (primary path)
 
@@ -377,7 +282,30 @@ yet still answered `ED25519 key is not allowed` — an invisible path mismatch
 
 ### Home Assistant
 
-A long-lived access token — see the **Home Assistant** section.
+An **API token**, not SSH: HA Core exposes every updatable component as an
+`update.*` entity, readable and installable behind the same Bearer
+long-lived token. Add the host with `type: ha`:
+
+- **Address** — the HA instance (e.g. `10.0.0.50`). **Port** left at 22
+  means the HA API port 8123; set it explicitly to override. (It is also
+  the SSH port when host stats are enabled — 22 by default.)
+- **Access token** — a Home Assistant *long-lived access token*
+  (Profile → Security → Long-lived access tokens). The edit form masks it
+  like the SSH password fields — leave it blank on a re-save to keep the
+  stored token.
+- **Host stats (optional)** — the token covers updates, not the box's own
+  CPU / memory / disk: the Supervisor's stats endpoint lives on HAOS's
+  internal Docker network and its `/api/hassio/*` proxy 401s external
+  callers. To see stats, give the host SSH access too — install the runner
+  key in the **Advanced SSH & Web Terminal** add-on (or set the SSH
+  password), then fill in **User** + the key or password. updata samples it
+  with the same POSIX collector as the other hosts; CPU and memory are
+  host-wide, the disk list reflects what the SSH session sees. The
+  tradeoff is a privileged SSH path into the box in exchange for stats —
+  the token stays update-only.
+
+What the check finds and how installs are applied is covered under
+**Home Assistant** below.
 
 ## Auth
 
@@ -503,67 +431,55 @@ High-priority findings go to a Discord webhook — noise-controlled:
 
 ## Self-hosting (updata as its own endpoint)
 
-updata can update *itself*: add the runner as a host (`host: 127.0.0.1`
-or its LAN IP, `type: apt`). Upgrades stream in-process as usual — the
-service and its venv aren't package-managed, so apt won't kill updata
-mid-upgrade.
+updata can update *itself* — and it does so **by default**: the machine the
+process runs on gets its own **updata host** panel below the fleet grid, no
+setup required. It sits off the fleet list (skipped by check-all,
+upgrade-all and reboot-flagged) and runs its commands locally instead of
+over SSH. Upgrades stream in-process as usual — the service and its venv
+aren't package-managed, so apt won't kill updata mid-upgrade. **Update
+updata** on the panel pulls `origin/main`, resets the checkout and restarts
+the service, with a startup marker verifying the new code loaded.
 
-The **reboot** is the event: the reboot job's wait-for-recovery poller
-dies *with the process* when the target is the host itself. So before
-rebooting itself, updata writes a verification marker
-(`data/pending_reboot.json`, holding the pre-reboot boot id); on the
-next startup it compares the local boot id — changed → the reboot is
-recorded as **verified** in history, unchanged → unverified. The UI is
-down for the ~60–90s reboot, the host card self-clears (the
-reboot-required flag is gone), and history carries the verdict.
+To pin the self-host to a named inventory entry instead of the synthesized
+`updata` / `localhost` default, mark that host `self: true` in `hosts.yaml`.
 
-Detection is by **boot id, not address**: the job compares the SSH-read
-boot id against the local one — equal means the same machine, however
-the host is addressed (127.0.0.1, LAN IP, or hostname).
+The **reboot** is the event: the reboot job's wait-for-recovery poller dies
+*with the process* when the target is the host itself. So before rebooting
+itself, updata writes a verification marker (`data/pending_reboot.json`,
+holding the pre-reboot boot id); on the next startup it compares the local
+boot id — changed → the reboot is recorded as **verified** in history,
+unchanged → unverified. The UI is down for the ~60–90s reboot, the panel
+self-clears (the reboot-required flag is gone), and history carries the
+verdict.
+
+Detection is by **boot id, not address**: the job compares the SSH-read boot
+id against the local one — equal means the same machine, however the host is
+addressed (127.0.0.1, LAN IP, or hostname).
 
 ## Home Assistant
 
 updata can watch a Home Assistant instance and check/update the whole stack
-— HA Core, the host OS, the Supervisor, add-ons, HACS repositories and device
-firmware — over the HA Core REST API's `update.*` entities. No SSH to the
-HAOS install and no Supervisor API access: HA Core exposes every updatable
-component as an `update.*` entity, readable and installable behind the same
-Bearer long-lived token.
+— HA Core, the host OS, the Supervisor, add-ons, HACS repositories and
+device firmware — over the HA Core REST API's `update.*` entities. No SSH
+to the HAOS install and no Supervisor API access: HA Core exposes every
+updatable component as an `update.*` entity, readable and installable
+behind the same Bearer long-lived token (the access method — address, port,
+token, optional host stats — is covered under **Endpoint access**).
 
-Add it as a host with `type: ha`:
-
-- **Address** — the HA instance (e.g. `10.0.0.50`). **Port** left at 22
-  means the HA API port 8123; set it explicitly to override. (It is also
-  the SSH port when host stats are enabled — 22 by default.)
-- **Access token** — a Home Assistant *long-lived access token*
-  (Profile → Security → Long-lived access tokens). The HA API is
-  Bearer-authenticated, so the check needs one. The edit form masks it
-  like the SSH password fields — leave it blank on a re-save to keep
-  the stored token.
-- **Host stats (optional)** — the token covers updates, not the box's own
-  CPU / memory / disk: the Supervisor's stats endpoint lives on HAOS's
-  internal Docker network and its `/api/hassio/*` proxy 401s external
-  callers. To see stats, give the host SSH access too — install the runner
-  key in the **Advanced SSH & Web Terminal** add-on (or set the SSH
-  password), then fill in **User** + the key or password. updata samples it
-  with the same POSIX collector as the other hosts; CPU and memory are
-  host-wide, the disk list reflects what the SSH session sees. The
-  tradeoff is a privileged SSH path into the box in exchange for stats —
-  the token stays update-only.
-
-The check reads `GET /api/states`, filters the `update.*` entities and lists
-the ones carrying an update, categorised as **Core/Supervisor/OS**,
+The check reads `GET /api/states`, filters the `update.*` entities and
+lists the ones carrying an update, categorised as **Core/Supervisor/OS**,
 **add-ons**, **HACS** or **device firmware**. *Update selected* fires
 `POST /api/services/update/install` on the chosen entities; Home Assistant
 applies installs asynchronously, so a re-check right after may still list
-them. (The Supervisor API itself lives on HAOS's internal Docker network and
-its `/api/hassio/*` proxy blocks external callers, so the entities route is
-the way in — the same token works for both.) Anything pending fires the
-**ha** Discord notification category (on by default, deduped per host).
+them. (The Supervisor API itself lives on HAOS's internal Docker network
+and its `/api/hassio/*` proxy blocks external callers, so the entities
+route is the way in — the same token works for both.) Anything pending
+fires the **ha** Discord notification category (on by default, deduped per
+host).
 
-Device firmware (Shelly, UniFi, Zigbee, …) shows up as its own category, so
-you can update a handful of devices without flashing the whole stack — or
-leave it and update only Core, add-ons and HACS.
+Device firmware (Shelly, UniFi, Zigbee, …) shows up as its own category,
+so you can update a handful of devices without flashing the whole stack —
+or leave it and update only Core, add-ons and HACS.
 
 ## Layout
 
@@ -602,7 +518,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (679 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (680 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
@@ -637,32 +553,30 @@ cd deploy && docker compose up -d  # build + start on :8099
 - First visit lands on the **first-run setup page** (admin password),
   exactly like the bare-metal path.
 
-## Roadmap (iteration candidates)
+## Roadmap
 
-- [x] Persistent job history (SQLite) + update history per host
-- [x] Reboot button per host + reboot-required detection
-- [x] Proxmox-aware: `pveversion` (auto-detected), subscription/no-
-      subscription repo detection, kernel grouping
-- [ ] QNAP: automatic firmware image download
-- [x] Scheduled checks (cron-style) + Discord/webhook notifications
-- [x] Auth (the UI can run apt as root / flash a NAS / reboot — don't expose it raw)
-- [x] System info + threshold alerts (disk/mem/CPU-sustained, 60s sampler)
-- [x] Two-factor authentication (TOTP) on login
-- [x] Session hardening (server-side registry, single session, revocation)
-- [x] Self-hosting — updata as its own endpoint (boot-id self-reboot
-      verification)
-- [x] Home Assistant stack updates (`type: ha` — Core/HAOS/Supervisor/add-ons
-      via the supervisor API: check + apply + notify)
-- [ ] HACS (marketplace) + custom-integration updates (separate from the
-      supervisor — not yet wired)
-- [ ] Holds/pins (`apt-mark hold`), download-size preview (`apt-get -s`)
+Still to build — the iteration candidates that haven't landed:
+
+- **QNAP: automatic firmware image download** — the `.img` still has to be
+  uploaded to the NAS by hand (Download Center → upload); updata could pull
+  it from QNAP's update source and stage it
+- **HACS (marketplace) + custom-integration updates** — HACS repos and
+  custom integrations update through HACS's own mechanism, separate from the
+  Supervisor's `update.*` entities; not yet wired
+- **Holds / pins + download-size preview** — respect `apt-mark hold` when
+  listing and upgrading, and preview the download size (`apt-get -s`) before
+  committing
+- **More notification services** — the dispatcher is service-agnostic today
+  (Discord webhook); the service list is the extension point for Telegram,
+  etc.
 
 ## Notes
 
-- Jobs are in-memory: restarting the app loses history, not config.
+- Jobs are in-memory: a restart drops any job mid-flight, but the persistent
+  history (SQLite) and config survive.
 - The QNAP live-update XML is parsed defensively (regex for versions in the
-  current series); if QNAP changes it, the check degrades to
-  "latest: unknown" rather than failing.
+  current series); if QNAP changes it, the check degrades to "latest:
+  unknown" rather than failing.
 - Smoke tests: `.venv/bin/python tests/test_smoke.py` (no pytest needed).
 - **Public-repo sweep** — `scripts/sweep.sh` checks every commit's blobs +
   messages against the sensitive-pattern list (real LAN IPs, handle, model,
