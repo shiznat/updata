@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (468 checks), but it
+> progresses — the code is complete and smoke-tested (477 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -56,6 +56,12 @@ intervals and system-alert thresholds.*
 ## Features
 
 - Dashboard with per-host status, upgradable counts, security counts
+- **Fleet dashboard** — summary widgets (systems / online / offline /
+  upgrades available / reboot-flagged) above the host grid, plus a fleet
+  toolbar: *Check all*, *Upgrade all* (every backend's all-mode: apt
+  dist-upgrade, qnap firmware + apps, ha supervisor), *Autoremove all*
+  (apt hosts) and *Reboot flagged* (every host flagged reboot-required);
+  reboot-flagged hosts carry an amber card accent + badge
 - **Pluggable backends** (`type:` per host in `hosts.yaml`):
   - `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
     origin, security badge), per-package selection → `apt-get --only-upgrade`,
@@ -443,7 +449,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (468 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (477 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

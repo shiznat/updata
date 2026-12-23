@@ -230,7 +230,8 @@ class HaBackend(Backend):
     # -- upgrade --------------------------------------------------------
     def upgrade(self, job, names: list[str]) -> None:
         # /available_updates maps each pending update to its type (and, for
-        # add-ons, the slug in panel_path) — match the selected names.
+        # add-ons, the slug in panel_path) — match the selected names. An
+        # empty selection is all-mode (fleet upgrade): apply everything.
         try:
             avail = _data(self._sup("/available_updates")).get("available_updates") or []
         except Exception as exc:  # noqa: BLE001
@@ -238,6 +239,7 @@ class HaBackend(Backend):
                      "them in Home Assistant (Settings → System → Updates)" % exc)
             job.rc = 0
             return
+        all_mode = not names
         label_by_type = {"core": "Home Assistant Core",
                          "os": "Home Assistant OS",
                          "supervisor": "Supervisor"}
@@ -245,12 +247,12 @@ class HaBackend(Backend):
         for u in avail:
             t = u.get("update_type")
             if t in label_by_type:
-                if label_by_type[t] in names:
+                if all_mode or label_by_type[t] in names:
                     self._post_update(job, "/%s/update" % t, label_by_type[t])
                     posted += 1
             elif t == "addon":
                 aname = u.get("name")
-                if aname in names:
+                if all_mode or aname in names:
                     slug = (u.get("panel_path") or "").rstrip("/").rsplit("/", 1)[-1]
                     if slug:
                         self._post_update(

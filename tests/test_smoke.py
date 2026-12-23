@@ -565,9 +565,10 @@ def test_history():
     h.record("hx", "upgrade", packages=["bash", "acl"], rc=0,
              reboot_required=True, remaining=3, verified=True)
     h.record("hx", "reboot", reason="manual", verified=True)
+    h.record("hx", "autoremove", rc=0)
     h.record("hx", "check", count=5, reboot_required=True)
     rows = h.recent("hx")
-    check("history count", len(rows) == 3, str(len(rows)))
+    check("history count", len(rows) == 4, str(len(rows)))
     check("newest first", rows[0]["kind"] == "check")
     up = next(r for r in rows if r["kind"] == "upgrade")
     check("upgrade summary",
@@ -580,10 +581,13 @@ def test_history():
           rb["summary"])
     check("check summary", "5 update item(s)" in rows[0]["summary"]
           and "reboot pending" in rows[0]["summary"], rows[0]["summary"])
+    ar = next(r for r in rows if r["kind"] == "autoremove")
+    check("autoremove summary", "autoremove" in ar["summary"]
+          and "rc=0" in ar["summary"], ar["summary"])
     check("host filter", h.recent("other") == [])
     # persistence across instances
     h2 = History(tmp.name)
-    check("persists across instances", len(h2.recent("hx")) == 3)
+    check("persists across instances", len(h2.recent("hx")) == 4)
     os.unlink(tmp.name)
 
 
@@ -1601,6 +1605,25 @@ def test_app():
     check("correct code logs in", r.status_code == 200
           and "Dashboard" in r.get_data(as_text=True))
 
+    # -- fleet dashboard: summary widgets + fleet toolbar + fleet routes --
+    r = client.get("/")
+    fbody = r.get_data(as_text=True)
+    check("fleet summary widgets", "fleet-summary" in fbody
+          and "fwidget" in fbody and "upgrades" in fbody)
+    check("fleet toolbar", 'id="btn-upgrade-all"' in fbody
+          and 'id="btn-autoremove-all"' in fbody
+          and 'id="btn-reboot-flagged"' in fbody)
+    check("reboot-flagged card accent", "reboot-flagged" in fbody)
+    r = client.post("/api/fleet/upgrade")
+    check("fleet upgrade route", r.status_code == 200
+          and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
+    r = client.post("/api/fleet/autoremove")
+    check("fleet autoremove route", r.status_code == 200
+          and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
+    r = client.post("/api/fleet/reboot")
+    check("fleet reboot route", r.status_code == 200
+          and isinstance(r.get_json().get("jobs"), list), str(r.status_code))
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
     import shutil as _shutil
@@ -2021,6 +2044,16 @@ def test_ha():
               any("/store/addons/core_configurator/update" in u for u in posted),
               str(posted))
         check("upgrade: rc 0", jb.rc == 0, str(jb.rc))
+
+        # upgrade: all-mode (fleet upgrade) — empty names applies everything
+        posted.clear()
+        jb_all = J()
+        HaBackend(h22).upgrade(jb_all, [])
+        check("upgrade all-mode: core posted",
+              any("/core/update" in u for u in posted), str(posted))
+        check("upgrade all-mode: addon posted",
+              any("/store/addons/core_configurator/update" in u for u in posted),
+              str(posted))
 
         # upgrade: nothing selected/matching
         posted.clear()

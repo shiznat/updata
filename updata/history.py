@@ -55,6 +55,11 @@ def summarize(kind: str, d: dict) -> str:
         if d.get("reboot_required"):
             s += " · reboot pending"
         return s
+    if kind == "autoremove":
+        s = "autoremove"
+        if d.get("rc") is not None:
+            s += f" · rc={d['rc']}"
+        return s
     return json.dumps(d)
 
 

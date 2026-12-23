@@ -221,6 +221,27 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .meter-pct.ok { color: var(--green); }
 .meter-pct.warn { color: var(--amber); }
 .meter-pct.hot { color: var(--red); }
+
+/* -- fleet dashboard: summary widgets + toolbar ----------------------------- */
+.fleet-summary {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px; margin: 0 0 16px;
+}
+.fwidget {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 16px; display: flex; flex-direction: column; gap: 2px;
+}
+.fwidget .num { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.fwidget .num.ok { color: var(--green); }
+.fwidget .num.err { color: var(--red); }
+.fwidget .num.accent { color: var(--accent); }
+.fwidget .num.warn { color: var(--amber); }
+.fwidget .lbl {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--dim);
+  white-space: nowrap;
+}
+.fleet-toolbar { display: flex; gap: 10px; margin: 0 0 18px; flex-wrap: wrap; }
+.card.reboot-flagged { box-shadow: inset 3px 0 0 var(--amber); }
 .syspanel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; max-width: 760px; }
 .sysrow { display: grid; grid-template-columns: 120px 1fr 56px 110px; gap: 10px; align-items: center; margin: 7px 0; }
 .sylabel { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

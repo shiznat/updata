@@ -3,15 +3,31 @@
 {% block topbar %}
   <a class="btn btn-sm" href="/keys">SSH keys</a>
   <a class="btn btn-sm" href="/hosts">Manage hosts</a>
-  <button class="btn" id="btn-check-all">Check all hosts</button>
 {% endblock %}
 {% block content %}
 <h1>Dashboard</h1>
+
+<div class="fleet-summary">
+  <div class="fwidget"><span class="num">{{ summary.total }}</span><span class="lbl">systems</span></div>
+  <div class="fwidget"><span class="num ok">{{ summary.online }}</span><span class="lbl">online</span></div>
+  <div class="fwidget"><span class="num{% if summary.offline %} err{% endif %}">{{ summary.offline }}</span><span class="lbl">offline</span></div>
+  <div class="fwidget"><span class="num accent">{{ summary.upgrades }}</span><span class="lbl">upgrades</span></div>
+  <div class="fwidget"><span class="num{% if summary.reboot_flagged %} warn{% endif %}">{{ summary.reboot_flagged }}</span><span class="lbl">reboot flagged</span></div>
+</div>
+
+<div class="fleet-toolbar">
+  <button class="btn" id="btn-check-all">Check all</button>
+  <button class="btn" id="btn-upgrade-all">Upgrade all</button>
+  <button class="btn" id="btn-autoremove-all">Autoremove all</button>
+  <button class="btn btn-danger" id="btn-reboot-flagged"{% if not summary.reboot_flagged %} disabled{% endif %}>Reboot flagged{% if summary.reboot_flagged %} ({{ summary.reboot_flagged }}){% endif %}</button>
+</div>
+
 <div class="cards">
   {% for host in hosts %}
   {% set st = states[host.name] %}
   {% set job = active[host.name] %}
-  <div class="card" data-host="{{ host.name }}">
+  {% set flagged = st.reboot_required and not st.error %}
+  <div class="card{% if flagged %} reboot-flagged{% endif %}" data-host="{{ host.name }}">
     <div class="card-head">
       <a class="card-title" href="/h/{{ host.name }}">{{ host.name }}</a>
       {% if job %}<span class="pill pill-run" data-active="{{ host.name }}">working…</span>
@@ -75,6 +91,21 @@ async function post(url, body) {
 }
 document.getElementById('btn-check-all').addEventListener('click', async () => {
   await post('/api/check-all');
+  location.reload();
+});
+document.getElementById('btn-upgrade-all').addEventListener('click', async () => {
+  if (!confirm('Upgrade ALL pending updates on every idle host?\n\napt hosts: dist-upgrade\nqnap: firmware + apps\nha: supervisor updates')) return;
+  await post('/api/fleet/upgrade');
+  location.reload();
+});
+document.getElementById('btn-autoremove-all').addEventListener('click', async () => {
+  if (!confirm('apt-get autoremove on every idle apt host?')) return;
+  await post('/api/fleet/autoremove');
+  location.reload();
+});
+document.getElementById('btn-reboot-flagged').addEventListener('click', async () => {
+  if (!confirm('Reboot every host flagged reboot-required?')) return;
+  await post('/api/fleet/reboot');
   location.reload();
 });
 document.querySelectorAll('[data-check]').forEach(btn => {

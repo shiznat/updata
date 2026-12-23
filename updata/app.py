@@ -353,6 +353,23 @@ def create_app() -> Flask:
         job.verified = verified
         hist.record(host.name, "reboot", reason="manual", verified=verified)
 
+    def job_autoremove(job) -> None:
+        """apt-get autoremove — removes packages that were installed as
+        dependencies and nothing needs any more. apt hosts only."""
+        host = job.host_obj
+        h = ssh.SSHHost(host)
+        job.line(f"[{host.name}] apt-get autoremove")
+        cmd = "DEBIAN_FRONTEND=noninteractive apt-get -y autoremove"
+        try:
+            rc = h.stream(cmd, job.line)
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"autoremove failed: {type(exc).__name__}: {exc}")
+            hist.record(host.name, "autoremove", rc=1)
+            return
+        job.rc = rc
+        job.line(f"apt-get autoremove exited {rc}")
+        hist.record(host.name, "autoremove", rc=rc)
+
     # -- dashboard / host pages ----------------------------------------------------
 
     @app.route("/")
@@ -369,12 +386,29 @@ def create_app() -> Flask:
                 "mem": th.get("mem_pct") or 90,
                 "disk": th.get("disk_pct") or 90,
             }
+        # fleet summary widgets
+        online = upgrades = reboot_flagged = 0
+        for h in hosts:
+            st = states[h.name]
+            if st.system is not None or (st.checked_at and not st.error):
+                online += 1
+            upgrades += sum(1 for i in st.items if i.updatable)
+            if st.reboot_required and not st.error:
+                reboot_flagged += 1
+        summary = {
+            "total": len(hosts),
+            "online": online,
+            "offline": len(hosts) - online,
+            "upgrades": upgrades,
+            "reboot_flagged": reboot_flagged,
+        }
         return render_template(
             "dashboard.html",
             hosts=hosts,
             states=states,
             active=active,
             thresholds=thresholds,
+            summary=summary,
             now=time.time(),
         )
 
@@ -503,6 +537,43 @@ def create_app() -> Flask:
         for h in store.all():
             if not mgr.active_for_host(h.name):
                 job = mgr.submit(h.name, "check", job_check, host_obj=h)
+                submitted.append(job.to_dict())
+        return jsonify(jobs=submitted)
+
+    @app.route("/api/fleet/upgrade", methods=["POST"])
+    def fleet_upgrade():
+        """Upgrade all pending updates on every idle host. Each backend gets
+        an empty selection = its all-mode: apt dist-upgrade, qnap firmware +
+        apps, ha supervisor."""
+        submitted = []
+        for h in store.all():
+            if not mgr.active_for_host(h.name):
+                job = mgr.submit(h.name, "upgrade", job_upgrade,
+                                 host_obj=h, packages=[])
+                submitted.append(job.to_dict())
+        return jsonify(jobs=submitted)
+
+    @app.route("/api/fleet/autoremove", methods=["POST"])
+    def fleet_autoremove():
+        """apt-get autoremove on every idle apt host."""
+        submitted = []
+        for h in store.all():
+            if (getattr(h, "type", "apt") == "apt"
+                    and not mgr.active_for_host(h.name)):
+                job = mgr.submit(h.name, "autoremove", job_autoremove,
+                                 host_obj=h)
+                submitted.append(job.to_dict())
+        return jsonify(jobs=submitted)
+
+    @app.route("/api/fleet/reboot", methods=["POST"])
+    def fleet_reboot():
+        """Reboot every idle host flagged reboot-required."""
+        submitted = []
+        for h in store.all():
+            st = states[h.name]
+            if (st.reboot_required and not st.error
+                    and not mgr.active_for_host(h.name)):
+                job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
                 submitted.append(job.to_dict())
         return jsonify(jobs=submitted)
 
