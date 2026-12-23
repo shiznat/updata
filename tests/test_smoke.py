@@ -2043,6 +2043,11 @@ def test_app():
     body = r.get_data(as_text=True)
     check("notifications form in settings", "Discord webhook URL" in body
           and "Send test message" in body and "Offline alerts" in body)
+    # the interval fields explain their behavior inline (v0.56.0)
+    check("interval fields carry behavior hints",
+          "Sampling is two-tier" in body
+          and "heartbeat every 30s" in body
+          and "Checks run at this rate around the clock" in body)
     check("last-notified listed", "fake" in body and "qnap1" in body)
     r = client.post("/notifications", data={
         "webhook_url": "https://discord.example.test/hook2",

@@ -342,12 +342,14 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Scheduled checks**: set an interval (hours) in the Notifications
   section of Settings (0 = manual only) and the app checks every idle host
   on its own
-  (daemon thread, 30s tick)
+  (daemon thread, 30s tick). One rate whether or not the UI is open —
+  the field carries an inline hint to that effect
 - **Stats sampling interval**: the system-alert sampler runs on its own
   interval (default 60s, 15–3600 — Settings), independent of the
   scheduled-check interval. Two-tier: every `stats_interval` while the UI
   is active, every `idle_stats_interval` (default 300s) while idle — the
-  idle rate is guarded so the sustained-CPU alert keeps firing
+  idle rate is guarded so the sustained-CPU alert keeps firing. Both
+  fields carry inline hints explaining the two-tier behavior
 - Config + last-notified state in `data/notify.json` (0600); the "Send
   test message" button verifies the webhook end to end
 - Create the webhook: Discord channel → Settings → Integrations →

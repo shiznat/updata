@@ -158,6 +158,16 @@
         <input name="{{ prefix }}sys_cpu_min" type="number" min="1" max="1440" value="{{ sa.cpu_minutes }}">
       </label>
     </div>
+    {% if show_intervals %}
+    <p class="dim small" style="margin:6px 0 0">
+      Sampling is two-tier: every {{ cfg.stats_interval | int }}s while the
+      UI is active — any request within the last 2 minutes, and open tabs
+      heartbeat every 30s — and every {{ cfg.idle_stats_interval | int }}s
+      while idle. The idle rate is never sparser than the sustained-CPU
+      window can tolerate, so threshold alerts keep firing even when nobody
+      is connected.
+    </p>
+    {% endif %}
   </div>
   <div style="border-top:1px solid var(--border);padding-top:12px">
     <span class="dim small">Offline alerts{% if show_intervals %} — when a host stops answering the stats sampler{% else %} — when this host stops answering the stats sampler{% endif %}:</span><br>
@@ -202,6 +212,12 @@
     <label>Scheduled checks — interval in hours <span class="dim">(0 = manual only)</span>
       <input name="interval_hours" type="number" step="0.5" min="0" value="{{ cfg.interval_hours }}">
     </label>
+    <p class="dim small" style="margin:6px 0 0">
+      Checks run at this rate around the clock — open UI or not — and
+      findings notify through your services. For an on-demand pass, use
+      <b>Check all</b> on the dashboard or <b>Check for updates</b> on a
+      host page.
+    </p>
   </div>
 
   <div class="notify-tabs" role="tablist">
