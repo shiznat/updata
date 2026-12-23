@@ -2399,8 +2399,9 @@ def test_hosts():
     # ha shows the token (not firmware/SSH) — the port relabels client-side
     client.post("/hosts", data={"name": "qn", "host": "10.9.9.7",
                                 "type": "qnap"})
+    hah_tok = "ha-…"
     client.post("/hosts", data={"name": "hah", "host": "10.9.9.8",
-                                "type": "ha"})
+                                "type": "ha", "token": hah_tok})
     qb = client.get("/hosts/qn/edit").get_data(as_text=True)
     check("qnap form: firmware + ssh shown, ha token hidden",
           'data-types="qnap">' in qb and 'data-types="apt qnap">' in qb
@@ -2409,6 +2410,13 @@ def test_hosts():
     check("ha form: token shown, firmware + ssh hidden",
           'data-types="ha">' in hb and 'data-types="qnap" hidden' in hb
           and 'data-types="apt qnap" hidden' in hb)
+    check("ha token field is masked", 'type="password" name="token"' in hb)
+    # a saved token survives a re-save with the field left blank
+    client.post("/hosts/hah", data={"name": "hah", "host": "10.9.9.8",
+                                    "type": "ha", "token": ""},
+                follow_redirects=True)
+    hah2 = next(h for h in load_hosts(tmp.name) if h.name == "hah")
+    check("ha token preserved on blank re-save", hah2.token == hah_tok)
 
     Path(tmp.name).unlink()
     Path(db.name).unlink()

@@ -63,7 +63,8 @@
              value="{{ host.firmware_image or '' if host else (form.get('firmware_image', '') if form else '') }}">
     </label>
     <label data-types="ha"{% if cur != 'ha' %} hidden{% endif %}>Access token <span class="dim">(ha)</span>
-      <input name="token" placeholder="HA long-lived access token"
+      <input type="password" name="token"
+             placeholder="{{ 'blank = keep current' if host else 'HA long-lived access token' }}"
              value="{{ host.token or '' if host else '' }}">
     </label>
     <label>Disk alert % <span class="dim">(blank = global)</span>
