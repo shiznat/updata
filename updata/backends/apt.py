@@ -113,9 +113,18 @@ class AptBackend(Backend):
                 pass
         label = "ALL pending" if not names else f"{len(names)} selected"
         job.line(f"upgrading: {label}")
-        rc = h.stream(apt.upgrade_cmd(names or None), job.line)
+
+        def on_line(ln: str) -> None:
+            job.line(ln)
+            rec = apt.parse_installed_line(ln)
+            if rec:
+                job.installed.append(rec)
+
+        rc = h.stream(apt.upgrade_cmd(names or None), on_line)
         job.rc = rc
         job.line(f"apt-get exited with {rc}")
+        if job.installed:
+            job.line(f"installed {len(job.installed)} package(s)")
         try:
             _, out, _ = h.run(apt.REBOOT_CHECK)
             if out.strip():

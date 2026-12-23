@@ -268,7 +268,8 @@ def create_app() -> Flask:
                     rc=job.rc,
                     reboot_required=job.reboot_required,
                     remaining=len(result.items) if result else None,
-                    verified=job.verified)
+                    verified=job.verified,
+                    installed=job.installed)
 
     def job_reboot(job) -> None:
         host = job.host_obj
@@ -380,12 +381,19 @@ def create_app() -> Flask:
     @app.route("/h/<name>")
     def host_page(name):
         h = get_host(name)
+        history = hist.recent(name, limit=30)
+        installed_events = [
+            {"ts": e["ts"], "packages": e["detail"].get("installed") or []}
+            for e in history
+            if e["kind"] == "upgrade" and e["detail"].get("installed")
+        ]
         return render_template(
             "host.html",
             host=h,
             state=states[name],
             active=mgr.active_for_host(name),
-            history=hist.recent(name, limit=30),
+            history=history,
+            installed_events=installed_events,
             now=time.time(),
         )
 

@@ -118,3 +118,20 @@ def upgrade_cmd(packages: list[str] | None) -> str:
         quoted = " ".join(shlex.quote(p) for p in packages)
         return f"{base} --only-upgrade install {quoted}"
     return f"{base} dist-upgrade"
+
+
+# apt's upgrade stream reports what it actually installs:
+#   Unpacking foo (1.2) over (1.1) ...
+#   Unpacking foo (1.2) ...            (fresh install / new dependency)
+UNPACK_RE = re.compile(
+    r"^Unpacking\s+(?P<name>[^\s:]+)(?::\S+)?\s+\((?P<new>[^)]+)\)"
+    r"(?:\s+over\s+\((?P<old>[^)]+)\))?"
+)
+
+
+def parse_installed_line(line: str) -> dict | None:
+    """An apt 'Unpacking' stream line -> {name, old, new}, or None."""
+    m = UNPACK_RE.match(line.strip())
+    if not m:
+        return None
+    return {"name": m["name"], "old": m["old"] or "", "new": m["new"]}

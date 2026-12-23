@@ -18,6 +18,7 @@ class Job:
         self.rc: int | None = None
         self.reboot_required = False
         self.verified: bool | None = None  # None = not assessed
+        self.installed: list[dict] = []  # packages the upgrade stream installed
         self.log: list[dict] = []
         self._lock = threading.Lock()
 
@@ -39,6 +40,7 @@ class Job:
             "rc": self.rc,
             "reboot_required": self.reboot_required,
             "verified": self.verified,
+            "installed": list(self.installed),
             "log": log,
         }
 

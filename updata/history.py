@@ -23,6 +23,12 @@ def summarize(kind: str, d: dict) -> str:
         else:
             what = str(pkgs or "?")
         bits = [what]
+        inst = d.get("installed")
+        if isinstance(inst, list) and inst:
+            names = ", ".join(i.get("name", "?") for i in inst[:6])
+            if len(inst) > 6:
+                names += f" +{len(inst) - 6} more"
+            bits.append(f"{len(inst)} installed: {names}")
         if d.get("rc") is not None:
             bits.append(f"rc={d['rc']}")
         if d.get("reboot_required"):

@@ -137,6 +137,25 @@
 </table>
 {% endif %}
 
+{% if installed_events %}
+<h2 class="form-title">Installed updates</h2>
+{% for ev in installed_events %}
+<details class="inst-group">
+  <summary class="small">{{ ev.ts | reltime }} — <span class="mono">{{ ev.packages | length }}</span> package(s) installed</summary>
+  <table class="pkgs inst-table">
+    <tbody>
+      {% for p in ev.packages %}
+      <tr>
+        <td class="mono">{{ p.name }}</td>
+        <td class="small mono dim">{{ p.old if p.old else '—' }} <span class="dim">→</span> {{ p.new }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endfor %}
+{% endif %}
+
 <div class="jobpanel" id="jobpanel" hidden>
   <div class="jobpanel-head">
     <span id="jobkind" class="mono"></span>

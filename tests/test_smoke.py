@@ -244,12 +244,20 @@ class FakeSSH:
         if cmd.startswith("apt-get update"):
             return (0, "Hit:1 http://archive.ubuntu.com jammy InRelease\n", "")
         if "--only-upgrade" in cmd:
-            FakeSSH.upgraded.setdefault(name, set()).update(
-                cmd.split("install")[-1].split())
-            return (0, "Reading package lists... Done\n", "")
+            names = cmd.split("install")[-1].split()
+            FakeSSH.upgraded.setdefault(name, set()).update(names)
+            out = "Reading package lists... Done\n"
+            for n in names:
+                out += f"Unpacking {n} (2:1.0) over (2:0.9) ...\n"
+            return (0, out, "")
         if "dist-upgrade" in cmd:
             FakeSSH.dist_done.add(name)
-            return (0, "Reading package lists... Done\n", "")
+            out = "Reading package lists... Done\n"
+            for ln in self.list_src.splitlines():
+                if ln.startswith("Listing...") or not ln.strip():
+                    continue
+                out += f"Unpacking {ln.split('/')[0]} (2:1.0) over (2:0.9) ...\n"
+            return (0, out, "")
         return (0, "", "")
 
     def run(self, cmd, timeout=300):
@@ -275,6 +283,7 @@ class FakeJob:
         self.lines: list[str] = []
         self.rc = None
         self.reboot_required = False
+        self.installed: list[dict] = []
 
     def line(self, text):
         self.lines.append(text)
@@ -304,6 +313,16 @@ def test_parser():
     check("acl not security", not next(p for p in pkgs if p.name == "acl").security)
     check("pve origin", next(p for p in pkgs if p.name == "pve-manager").origin == "bookworm")
     check("empty input", apt.parse_upgradable("Listing...\n") == [])
+    # installed-line parsing (upgrade stream capture)
+    rec = apt.parse_installed_line(
+        "Unpacking xxd (2:9.1.2141-1ubuntu4.12) over (2:9.1.2141-1ubuntu4.10) ...")
+    check("installed parse", rec == {"name": "xxd",
+          "old": "2:9.1.2141-1ubuntu4.10", "new": "2:9.1.2141-1ubuntu4.12"}, str(rec))
+    rec2 = apt.parse_installed_line("Unpacking foo:amd64 (1.2) ...")
+    check("installed no-over", rec2 == {"name": "foo", "old": "", "new": "1.2"},
+          str(rec2))
+    check("installed non-match",
+          apt.parse_installed_line("Reading package lists... Done") is None)
 
 
 def test_cmds():
@@ -1273,6 +1292,9 @@ def test_app():
     body = r.get_data(as_text=True)
     check("history panel", "History" in body)
     check("history upgrade row", "bash, acl" in body)
+    check("history installed summary", "2 installed: bash, acl" in body)
+    check("installed updates section", "Installed updates" in body)
+    check("installed version transition", "2:0.9" in body and "2:1.0" in body)
 
     # reboot job with wait-for-recovery
     r = client.post("/h/fake/reboot")
