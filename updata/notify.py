@@ -19,6 +19,8 @@ Config lives in data/notify.json (0600, gitignored):
   categories {security, kernel, reboot, firmware, qpkg, ha},
   system_alerts {enabled, disk_pct, cpu_pct, cpu_minutes, mem_pct},
   offline_alerts {enabled, after_minutes},
+  hosts {name: {categories, system_alerts, offline_alerts}} — per-host
+    overrides; a host with no entry inherits the fleet defaults,
   state {host: {fingerprint, ts, ok, counts, sys_fp, sys_ts, off_fp, …}}
 
 A legacy top-level `webhook_url` (pre-services config) is migrated to a
@@ -34,6 +36,8 @@ import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .stats import alert_thresholds
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -57,6 +61,9 @@ DEFAULTS = {
                       "cpu_minutes": 5, "mem_pct": 90},
     "offline_alerts": {"enabled": True, "after_minutes": 5},
     "services": [],
+    # per-host notification overrides: {name: {categories, system_alerts,
+    # offline_alerts}} — a host with no entry inherits the fleet defaults
+    "hosts": {},
 }
 
 
@@ -156,6 +163,38 @@ class NotifyManager:
                          "enabled": True}]
         cfg["services"] = services
         return cfg
+
+    # -- per-host overrides --------------------------------------------------
+
+    def host_overrides(self, host_name: str) -> dict:
+        """This host's per-host notification overrides (may be empty)."""
+        return (self.config().get("hosts") or {}).get(host_name) or {}
+
+    def effective_categories(self, host_name: str) -> dict:
+        """Fleet high-priority categories with this host's overrides applied."""
+        cats = dict(self.config().get("categories", {}))
+        for k, v in self.host_overrides(host_name).get("categories", {}).items():
+            if v is not None:
+                cats[k] = v
+        return cats
+
+    def effective_thresholds(self, host) -> dict:
+        """Effective system-alert thresholds for a host: the fleet set, with
+        the host-form `alerts` and any notify.json per-host override applied
+        (the per-host override wins over both)."""
+        sa = alert_thresholds(host, self.config().get("system_alerts", {}))
+        for k, v in self.host_overrides(host.name).get("system_alerts", {}).items():
+            if v is not None:
+                sa[k] = v
+        return sa
+
+    def effective_offline(self, host_name: str) -> dict:
+        """Fleet offline-alert config with this host's overrides applied."""
+        oa = dict(self.config().get("offline_alerts", {}))
+        for k, v in self.host_overrides(host_name).get("offline_alerts", {}).items():
+            if v is not None:
+                oa[k] = v
+        return oa
 
     def save(self, cfg: dict) -> None:
         with self._lock:
@@ -396,7 +435,7 @@ class NotifyManager:
         after_minutes. Deduped per outage: off_fp is set on send and cleared
         by notify_online, so one long outage alerts exactly once."""
         cfg = self.config()
-        oa = cfg.get("offline_alerts", {})
+        oa = self.effective_offline(host)
         if not cfg.get("enabled", True):
             return None
         if not oa.get("enabled", True):
@@ -421,7 +460,7 @@ class NotifyManager:
         alert was actually sent for this outage; always clears the offline
         state so a future outage re-alerts."""
         cfg = self.config()
-        oa = cfg.get("offline_alerts", {})
+        oa = self.effective_offline(host)
         st = self.state().get(host) or {}
         was_alerted = bool(st.get("off_fp"))
         if was_alerted:

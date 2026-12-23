@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (680 checks), but it
+> progresses — the code is complete and smoke-tested (692 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -330,6 +330,10 @@ High-priority findings go to a Discord webhook — noise-controlled:
 - **Categories** (each toggleable in the Notifications section of Settings):
   security updates, kernel updates (`linux-image*`, `pve-kernel*`, …),
   pending reboot, QNAP firmware, QNAP qpkg updates, Home Assistant releases
+- **Per-host overrides**: the Notifications section lists every host as a
+  tab after the enabled checkbox — **Fleet** holds the defaults, and a host
+  tab overrides the high-priority categories, threshold alerts and offline
+  alerts for that host alone; a group left unchanged keeps inheriting them
 - **Deduplicated per host**: findings are fingerprinted; you're notified
   when the set *changes* (a new security update, a new kernel), not on
   every check — Proxmox's pile of point releases stays quiet
@@ -518,7 +522,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (680 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (692 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

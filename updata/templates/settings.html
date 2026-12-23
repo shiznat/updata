@@ -119,7 +119,68 @@
   QNAP firmware/qpkg updates — plus system threshold alerts and host offline
   alerts. Deduplicated per host: you're notified when the set <b>changes</b>,
   not on every check. Every configured service below receives each alert.
+  <b>Fleet</b> holds the defaults; a host tab overrides them for that host alone.
 </p>
+{% macro notify_groups(prefix, cats, sa, oa, show_intervals=false) %}
+  <div>
+    <span class="dim small">High-priority categories:</span><br>
+    {% for c in categories %}
+    <label class="checkline" style="display:inline-block;margin-right:14px">
+      <input type="checkbox" name="{{ prefix }}cat_{{ c }}" {% if cats[c] %}checked{% endif %}> {{ c }}
+    </label>
+    {% endfor %}
+  </div>
+  <div style="border-top:1px solid var(--border);padding-top:12px">
+    <span class="dim small">System alerts{% if show_intervals %} — sampled every {{ cfg.stats_interval | int }}s ({{ cfg.idle_stats_interval | int }}s while the UI is idle){% endif %}:</span><br>
+    <label class="checkline">
+      <input type="checkbox" name="{{ prefix }}sys_enabled" {% if sa.enabled %}checked{% endif %}>
+      threshold alerts
+    </label>
+    <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+      {% if show_intervals %}
+      <label>Sample interval (seconds)
+        <input name="stats_interval" type="number" min="15" max="3600" value="{{ cfg.stats_interval }}">
+      </label>
+      <label>Idle sample interval (seconds)
+        <input name="idle_stats_interval" type="number" min="60" max="3600" value="{{ cfg.idle_stats_interval }}">
+      </label>
+      {% endif %}
+      <label>Disk usage alert at %
+        <input name="{{ prefix }}sys_disk" type="number" min="1" max="100" value="{{ sa.disk_pct }}">
+      </label>
+      <label>Memory usage alert at %
+        <input name="{{ prefix }}sys_mem" type="number" min="1" max="100" value="{{ sa.mem_pct }}">
+      </label>
+      <label>CPU usage alert at %
+        <input name="{{ prefix }}sys_cpu" type="number" min="1" max="100" value="{{ sa.cpu_pct }}">
+      </label>
+      <label>CPU sustained for (minutes)
+        <input name="{{ prefix }}sys_cpu_min" type="number" min="1" max="1440" value="{{ sa.cpu_minutes }}">
+      </label>
+    </div>
+  </div>
+  <div style="border-top:1px solid var(--border);padding-top:12px">
+    <span class="dim small">Offline alerts{% if show_intervals %} — when a host stops answering the stats sampler{% else %} — when this host stops answering the stats sampler{% endif %}:</span><br>
+    <label class="checkline">
+      <input type="checkbox" name="{{ prefix }}offline_enabled" {% if oa.enabled %}checked{% endif %}>
+      notify when {% if not show_intervals %}this host {% endif %}goes offline (and when it comes back)
+    </label>
+    <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+      <label>Alert after unreachable for (minutes)
+        <input name="{{ prefix }}offline_after" type="number" min="1" max="1440" value="{{ oa.after_minutes }}">
+      </label>
+    </div>
+    {% if show_intervals %}
+    <p class="dim small" style="margin:6px 0 0">
+      A host is flagged offline once it has missed samples for this long —
+      one alert per outage, plus a recovery note when it answers again.
+      API-monitored (HA) hosts are reached over their API, not SSH, so
+      they aren't covered here.
+    </p>
+    {% endif %}
+  </div>
+{% endmacro %}
+
 <form class="hostform" method="post" action="/notifications" style="max-width:720px">
   <div class="fgrid" style="grid-template-columns:1fr">
     <div>
@@ -141,65 +202,46 @@
     <label>Scheduled checks — interval in hours <span class="dim">(0 = manual only)</span>
       <input name="interval_hours" type="number" step="0.5" min="0" value="{{ cfg.interval_hours }}">
     </label>
-    <div>
-      <span class="dim small">High-priority categories:</span><br>
-      {% for c in categories %}
-      <label class="checkline" style="display:inline-block;margin-right:14px">
-        <input type="checkbox" name="cat_{{ c }}" {% if cfg.categories[c] %}checked{% endif %}> {{ c }}
-      </label>
-      {% endfor %}
-    </div>
-    <div style="border-top:1px solid var(--border);padding-top:12px">
-      <span class="dim small">System alerts — sampled every {{ cfg.stats_interval | int }}s ({{ cfg.idle_stats_interval | int }}s while the UI is idle):</span><br>
-      <label class="checkline">
-        <input type="checkbox" name="sys_enabled" {% if sa.enabled %}checked{% endif %}>
-        threshold alerts
-      </label>
-      <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-        <label>Sample interval (seconds)
-          <input name="stats_interval" type="number" min="15" max="3600" value="{{ cfg.stats_interval }}">
-        </label>
-        <label>Idle sample interval (seconds)
-          <input name="idle_stats_interval" type="number" min="60" max="3600" value="{{ cfg.idle_stats_interval }}">
-        </label>
-        <label>Disk usage alert at %
-          <input name="sys_disk" type="number" min="1" max="100" value="{{ sa.disk_pct }}">
-        </label>
-        <label>Memory usage alert at %
-          <input name="sys_mem" type="number" min="1" max="100" value="{{ sa.mem_pct }}">
-        </label>
-        <label>CPU usage alert at %
-          <input name="sys_cpu" type="number" min="1" max="100" value="{{ sa.cpu_pct }}">
-        </label>
-        <label>CPU sustained for (minutes)
-          <input name="sys_cpu_min" type="number" min="1" max="1440" value="{{ sa.cpu_minutes }}">
-        </label>
-      </div>
-    </div>
-    <div style="border-top:1px solid var(--border);padding-top:12px">
-      <span class="dim small">Offline alerts — when a host stops answering the stats sampler:</span><br>
-      <label class="checkline">
-        <input type="checkbox" name="offline_enabled" {% if oa.enabled %}checked{% endif %}>
-        notify when a host goes offline (and when it comes back)
-      </label>
-      <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-        <label>Alert after unreachable for (minutes)
-          <input name="offline_after" type="number" min="1" max="1440" value="{{ oa.after_minutes }}">
-        </label>
-      </div>
-      <p class="dim small" style="margin:6px 0 0">
-        A host is flagged offline once it has missed samples for this long —
-        one alert per outage, plus a recovery note when it answers again.
-        API-monitored (HA) hosts are reached over their API, not SSH, so
-        they aren't covered here.
-      </p>
-    </div>
   </div>
+
+  <div class="notify-tabs" role="tablist">
+    <button type="button" class="notify-tab active" data-tab="fleet">Fleet</button>
+    {% for h in notify_hosts %}
+    <button type="button" class="notify-tab" data-tab="host-{{ h.name }}">{{ h.name }}</button>
+    {% endfor %}
+  </div>
+
+  <div class="notify-panel" data-panel="fleet">
+    {{ notify_groups("", cfg.categories, sa, oa, true) }}
+  </div>
+  {% for h in notify_hosts %}
+  <div class="notify-panel" data-panel="host-{{ h.name }}" hidden>
+    <input type="hidden" name="h_{{ h.name }}_submitted" value="1">
+    <p class="dim small" style="margin:0 0 10px">Overrides for <b class="mono">{{ h.name }}</b> —
+      each group starts from the fleet defaults; a group left unchanged keeps inheriting them.</p>
+    {{ notify_groups("h_" ~ h.name ~ "_", host_eff[h.name].categories, host_eff[h.name].thresholds, host_eff[h.name].offline) }}
+  </div>
+  {% endfor %}
+
   <div class="form-actions">
     <button class="btn" type="submit" name="action" value="save">Save</button>
     <button class="btn" type="submit" name="action" value="test">Send test message</button>
   </div>
 </form>
+
+<script>
+document.querySelectorAll(".notify-tab").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var key = btn.dataset.tab;
+    document.querySelectorAll(".notify-tab").forEach(function (b) {
+      b.classList.toggle("active", b === btn);
+    });
+    document.querySelectorAll(".notify-panel").forEach(function (p) {
+      p.hidden = p.dataset.panel !== key;
+    });
+  });
+});
+</script>
 
 <h2 class="form-title" style="margin-top:26px">Last notified</h2>
 {% if state %}

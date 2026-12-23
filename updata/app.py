@@ -33,7 +33,7 @@ from .notify import CATEGORIES, ORANGE, NotifyManager
 from .sessions import SessionManager
 from .settings import SettingsManager
 from .state import StateStore
-from .stats import StatsSampler, alert_thresholds, ha_wants_stats, idle_interval
+from .stats import StatsSampler, ha_wants_stats, idle_interval
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -355,7 +355,8 @@ def create_app() -> Flask:
         hist.record(job.host, "check", count=len(result.items),
                     reboot_required=result.reboot_required)
         # high-priority findings -> job log + discord (deduped per host)
-        findings = notify.classify(result, notify.config()["categories"])
+        findings = notify.classify(
+            result, notify.effective_categories(job.host))
         if findings:
             job.line("high priority: "
                      + ", ".join(f"{len(v)} {k}" for k, v in findings.items()))
@@ -594,10 +595,9 @@ def create_app() -> Flask:
             idx = {n: i for i, n in enumerate(order)}
             hosts.sort(key=lambda h: idx.get(h.name, len(idx)))
         # per-host effective alert thresholds drive the dashboard meter colours
-        sa = notify.config().get("system_alerts", {})
         thresholds = {}
         for h in hosts + [self_host]:
-            th = alert_thresholds(h, sa)
+            th = notify.effective_thresholds(h)
             thresholds[h.name] = {
                 "cpu": th.get("cpu_pct") or 85,
                 "mem": th.get("mem_pct") or 90,
@@ -647,8 +647,7 @@ def create_app() -> Flask:
         ]
         # effective alert thresholds drive the syspanel bar colours — the same
         # tiers the dashboard meters use (the dashboard is canonical)
-        sa = notify.config().get("system_alerts", {})
-        th = alert_thresholds(h, sa)
+        th = notify.effective_thresholds(h)
         thresholds = {
             "cpu": th.get("cpu_pct") or 85,
             "mem": th.get("mem_pct") or 90,
@@ -1055,6 +1054,18 @@ def create_app() -> Flask:
         # alerts get their own block
         svc_discord = next((s for s in cfg.get("services", [])
                             if s.get("type") == "discord"), {})
+        # per-host notification tabs: the fleet hosts + the updata host, each
+        # pre-filled with its effective (inherited) notification config
+        notify_hosts = [self_host] + [h for h in store.all()
+                                      if not getattr(h, "self", False)]
+        host_eff = {
+            h.name: {
+                "categories": notify.effective_categories(h.name),
+                "thresholds": notify.effective_thresholds(h),
+                "offline": notify.effective_offline(h.name),
+            }
+            for h in notify_hosts
+        }
         return render_template(
             "settings.html",
             username=settings.username(),
@@ -1065,6 +1076,7 @@ def create_app() -> Flask:
             cfg=cfg, state=state, categories=CATEGORIES,
             sa=cfg["system_alerts"], oa=cfg["offline_alerts"],
             svc_discord=svc_discord,
+            notify_hosts=notify_hosts, host_eff=host_eff,
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 
@@ -1170,6 +1182,41 @@ def create_app() -> Flask:
             return int(max(lo, min(hi, v)))
 
         cats = {c: f.get(f"cat_{c}") == "on" for c in CATEGORIES}
+        # per-host notification overrides: a host's group is stored only when
+        # its submitted values differ from the effective (inherited) ones, so
+        # an untouched host keeps inheriting the fleet defaults
+        notify_hosts = [self_host] + [h for h in store.all()
+                                      if not getattr(h, "self", False)]
+        hosts_cfg = {}
+        for h in notify_hosts:
+            name = h.name
+            pre = f"h_{name}_"
+            if f.get(pre + "submitted") != "1":
+                continue  # this host's panel wasn't in the form — inherit
+            eff_cats = notify.effective_categories(name)
+            eff_sys = notify.effective_thresholds(h)
+            eff_off = notify.effective_offline(name)
+            entry = {}
+            sub_cats = {c: f.get(pre + f"cat_{c}") == "on" for c in CATEGORIES}
+            if sub_cats != eff_cats:
+                entry["categories"] = sub_cats
+            sub_sys = {
+                "enabled": f.get(pre + "sys_enabled") == "on",
+                "disk_pct": _num(pre + "sys_disk", eff_sys.get("disk_pct", 90), 1, 100),
+                "cpu_pct": _num(pre + "sys_cpu", eff_sys.get("cpu_pct", 85), 1, 100),
+                "cpu_minutes": _num(pre + "sys_cpu_min", eff_sys.get("cpu_minutes", 5), 1, 1440),
+                "mem_pct": _num(pre + "sys_mem", eff_sys.get("mem_pct", 90), 1, 100),
+            }
+            if sub_sys != eff_sys:
+                entry["system_alerts"] = sub_sys
+            sub_off = {
+                "enabled": f.get(pre + "offline_enabled") == "on",
+                "after_minutes": _num(pre + "offline_after", eff_off.get("after_minutes", 5), 1, 1440),
+            }
+            if sub_off != eff_off:
+                entry["offline_alerts"] = sub_off
+            if entry:
+                hosts_cfg[name] = entry
         try:
             interval = float(f.get("interval_hours") or 0)
             if interval < 0:
@@ -1206,6 +1253,7 @@ def create_app() -> Flask:
                 "enabled": f.get("offline_enabled") == "on",
                 "after_minutes": _num("offline_after", 5, 1, 1440),
             },
+            "hosts": hosts_cfg,
         }
         notify.save(cfg)
         if f.get("action") == "test":
@@ -1253,10 +1301,13 @@ def create_app() -> Flask:
     # offline_alerts.after_minutes; a successful sample clears the clock.
     _offline_since: dict[str, float] = {}
 
-    def _offline_threshold_s() -> float:
+    def _offline_threshold_s(host_name: str | None = None) -> float:
+        """Offline-alert threshold in seconds — the fleet default, or a
+        host's own override when host_name is given."""
+        oa = (notify.effective_offline(host_name) if host_name is not None
+              else notify.config().get("offline_alerts", {}))
         try:
-            return float(notify.config().get("offline_alerts", {})
-                         .get("after_minutes", 5)) * 60
+            return float(oa.get("after_minutes", 5)) * 60
         except (TypeError, ValueError):
             return 300.0
 
@@ -1269,7 +1320,6 @@ def create_app() -> Flask:
         # the updata host is sampled too — it runs locally, no SSH needed
         sampled = [self_host] + [x for x in store.all()
                                  if not getattr(x, "self", False)]
-        threshold = _offline_threshold_s()
         for h in sampled:
             if getattr(h, "type", "apt") == "ha" and not ha_wants_stats(h):
                 continue  # API-monitored; stats need SSH credentials
@@ -1282,7 +1332,7 @@ def create_app() -> Flask:
                 # unreachable: start (or continue) the outage clock and
                 # alert once it has been down for at least the threshold
                 since = _offline_since.setdefault(h.name, now)
-                if now - since >= threshold:
+                if now - since >= _offline_threshold_s(h.name):
                     try:
                         notify.notify_offline(h.name, now - since)
                     except Exception:  # noqa: BLE001
@@ -1299,9 +1349,7 @@ def create_app() -> Flask:
             try:
                 states[h.name].system = snap
                 viols = sampler.violations(
-                    h.name, snap,
-                    alert_thresholds(
-                        h, notify.config().get("system_alerts", {})))
+                    h.name, snap, notify.effective_thresholds(h))
                 notify.notify_system(h.name, viols)
             except Exception:  # noqa: BLE001
                 pass

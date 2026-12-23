@@ -1010,6 +1010,49 @@ def test_notify():
     before_o = len(sent_o)
     nmo.notify_offline("downhost2", 320)
     check("offline alerts disabled", len(sent_o) == before_o)
+
+    # per-host notification overrides: the effective_* helpers merge a host's
+    # overrides over the fleet defaults (categories / thresholds / offline)
+    from updata.hosts import Host
+    nfh = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nfh.close()
+    nmh = NotifyManager(nfh.name)
+    nmh.save({
+        "enabled": True, "interval_hours": 0,
+        "categories": {c: True for c in ("security", "kernel", "reboot",
+                                         "firmware", "qpkg", "ha")},
+        "system_alerts": {"enabled": True, "disk_pct": 90, "cpu_pct": 85,
+                          "cpu_minutes": 5, "mem_pct": 90},
+        "offline_alerts": {"enabled": True, "after_minutes": 5},
+        "hosts": {"qnap1": {
+            "categories": {"kernel": False},
+            "system_alerts": {"disk_pct": 70},
+            "offline_alerts": {"after_minutes": 15},
+        }},
+    })
+    check("host_overrides: empty for an untouched host",
+          nmh.host_overrides("fake") == {}, str(nmh.host_overrides("fake")))
+    ec = nmh.effective_categories("qnap1")
+    check("effective_categories: host override merges over fleet",
+          ec.get("kernel") is False and ec.get("security") is True, str(ec))
+    check("effective_categories: untouched host inherits fleet",
+          nmh.effective_categories("fake") == nmh.config()["categories"])
+    check("effective_thresholds: plain host inherits fleet",
+          nmh.effective_thresholds(Host(name="fake", host="10.0.0.1"))
+          ["disk_pct"] == 90)
+    check("effective_thresholds: host-form alerts apply",
+          nmh.effective_thresholds(
+              Host(name="fake", host="10.0.0.1", alerts={"disk_pct": 80}))
+          ["disk_pct"] == 80)
+    check("effective_thresholds: per-host override wins over both",
+          nmh.effective_thresholds(Host(name="qnap1", host="10.0.0.2"))
+          ["disk_pct"] == 70)
+    check("effective_offline: host override merges",
+          nmh.effective_offline("qnap1").get("after_minutes") == 15
+          and nmh.effective_offline("qnap1").get("enabled") is True)
+    check("effective_offline: untouched host inherits fleet",
+          nmh.effective_offline("fake").get("after_minutes") == 5)
+    Path(nfh.name).unlink()
     Path(nfile2.name).unlink()
     Path(nfo.name).unlink()
     Path(nfile.name).unlink()
@@ -2040,6 +2083,42 @@ def test_app():
     check("offline alerts round-trip",
           'value="7' in body
           and 'name="offline_enabled" checked' in body)
+
+    # -- per-host notification tabs: every host gets a tab after the enabled
+    #    checkbox, overriding the fleet defaults for that host alone --
+    r = client.get("/settings")
+    body = r.get_data(as_text=True)
+    check("notifications: per-host tab strip renders",
+          "notify-tabs" in body and 'data-tab="fleet"' in body
+          and 'data-tab="host-fake"' in body and 'data-tab="host-qnap1"' in body)
+    check("notifications: per-host fields + submitted marker",
+          'name="h_fake_cat_security"' in body
+          and 'name="h_fake_submitted"' in body
+          and 'name="h_qnap1_sys_disk"' in body)
+    # a per-host override: fake's disk threshold differs from the fleet's 90;
+    # everything else stays at the fleet effective values, so only the
+    # system_alerts group should be stored for fake
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "offline_enabled": "on", "offline_after": "7",
+        "h_fake_submitted": "1",
+        "h_fake_cat_security": "on", "h_fake_cat_kernel": "on",
+        "h_fake_cat_reboot": "on", "h_fake_cat_firmware": "on",
+        "h_fake_cat_qpkg": "on",
+        "h_fake_sys_disk": "42",
+        "h_fake_sys_mem": "90", "h_fake_sys_cpu": "85",
+        "h_fake_sys_cpu_min": "5",
+        "h_fake_offline_enabled": "on", "h_fake_offline_after": "7",
+    }, follow_redirects=True)
+    check("per-host override saved", "saved" in r.get_data(as_text=True))
+    hosts_cfg = _json.loads(Path(notifyfile.name).read_text()).get("hosts", {})
+    check("per-host: only the changed group is stored",
+          hosts_cfg.get("fake") == {"system_alerts": {
+              "enabled": False, "disk_pct": 42, "cpu_pct": 85,
+              "cpu_minutes": 5, "mem_pct": 90}}, str(hosts_cfg.get("fake")))
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)
     r = client.get("/api/ping")
