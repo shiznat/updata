@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (692 checks), but it
+> progresses — the code is complete and smoke-tested (728 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -198,21 +198,25 @@ upgrade selects `--only-upgrade install …` or full `dist-upgrade`.
 ### QNAP (type: qnap)
 
 - **Check** reads the current firmware (`getcfg system version`, with
-  uLinux.conf fallbacks for QuTS hero h5.3+), finds the latest release in the
-  same series from QNAP's live-update XML (URL read from the NAS's own
-  config).
+  uLinux.conf fallbacks for QuTS hero h5.3+), finds the latest release for
+  the model from QNAP's live-update XML (URL read from the NAS's own
+  config) — the XML is a per-model catalog, so each NAS gets its own
+  release line (matched through the marketing/internal name mapping),
+  not the series maximum.
 - **Update** flashes firmware using the official QNAP SSH procedure:
 
 ```sh
 ln -sf /mnt/HDA_ROOT/update /mnt/update
-/etc/init.d/update.sh /share/Public/<firmware>.img
+/etc/init.d/update.sh <firmware>.img
 reboot
 ```
 
-  The `.img` must already be on the NAS (QNAP Download Center → upload), and
-  its path goes in `firmware_image:` in hosts.yaml. If the image is missing,
-  the job tells you instead of guessing. The NAS reboots after flashing —
-  the job flags `reboot required`.
+  A staged image (`firmware_image:` in hosts.yaml) is flashed as-is; with
+  nothing staged the backend **downloads it itself** — the live-update XML
+  carries per-model download mirrors, `wget` on the NAS stages the zip
+  under `<volume>/.updata`, `unzip` extracts the `.img`, and a successful
+  flash cleans both up. The NAS reboots after flashing — the job flags
+  `reboot required`.
 
 ## Endpoint access
 
@@ -538,7 +542,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (692 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (728 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
@@ -577,9 +581,6 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 Still to build — the iteration candidates that haven't landed:
 
-- **QNAP: automatic firmware image download** — the `.img` still has to be
-  uploaded to the NAS by hand (Download Center → upload); updata could pull
-  it from QNAP's update source and stage it
 - **HACS (marketplace) + custom-integration updates** — HACS repos and
   custom integrations update through HACS's own mechanism, separate from the
   Supervisor's `update.*` entities; not yet wired
@@ -594,9 +595,9 @@ Still to build — the iteration candidates that haven't landed:
 
 - Jobs are in-memory: a restart drops any job mid-flight, but the persistent
   history (SQLite) and config survive.
-- The QNAP live-update XML is parsed defensively (regex for versions in the
-  current series); if QNAP changes it, the check degrades to "latest:
-  unknown" rather than failing.
+- The QNAP live-update XML is parsed defensively (model blocks first,
+  regex for versions in the current series as fallback); if QNAP changes
+  it, the check degrades to "latest: unknown" rather than failing.
 - Smoke tests: `.venv/bin/python tests/test_smoke.py` (no pytest needed).
 - **Public-repo sweep** — `scripts/sweep.sh` checks every commit's blobs +
   messages against the sensitive-pattern list (real LAN IPs, handle, model,

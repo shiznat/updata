@@ -173,6 +173,8 @@ QNAP_RESPONSES = [
     ("uname -m", (0, "armv7l\n", "")),
     ("platform.conf", (0, "ARM_MS\n", "")),
     ("rssdoc/qpkgcenter", (0, QPKG_CATALOG_XML, "")),
+    ("unzip -o -q", (0, "EX_OK\n", "")),
+    ("*.img", (0, "/share/CACHEDEV1_DATA/.updata/TS-X53E_20260101-h5.2.12.3600.img\n", "")),
     ("Install_Path", (0, "", "")),  # stateful listing, handled in _match
 ]
 
@@ -426,6 +428,56 @@ def test_qnap_backend():
     backend2.upgrade(job, ["QTS firmware"])
     check("no-image rc 2", job.rc == 2, str(job.rc))
     check("no-image instructions", any("firmware_image" in l for l in job.lines))
+
+    # auto-download (v0.64): the live-update XML is a per-model catalog
+    # with downloadURL mirrors — nothing staged, nothing to upload
+    FW_XML = """<docRoot><storage>
+      <model><productName>TS-253E,TS-253B</productName>
+        <modelName>TS-X53E</modelName><internalModelName>TS-X53E</internalModelName>
+        <firmware><version>5.2.12</version><number>3600</number>
+          <buildNumber>20260101</buildNumber>
+          <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
+          <downloadURL>https://eu1.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
+        </firmware></model>
+      <model><modelName>TS-X64</modelName>
+        <firmware><version>5.2.13</version><buildNumber>20261114</buildNumber>
+          <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X64/b.zip</downloadURL>
+        </firmware></model>
+    </storage></docRoot>"""
+    from updata.backends.qnap import firmware_release
+    rel = firmware_release(FW_XML, "TS-X53E")
+    check("firmware_release: model match",
+          rel is not None and rel["version"] == "5.2.12"
+          and len(rel["urls"]) == 2, str(rel))
+    check("firmware_release: productName token match",
+          firmware_release(FW_XML, "TS-253B") is not None)
+    check("firmware_release: no match",
+          firmware_release(FW_XML, "TS-999") is None)
+    check("firmware_release: legacy XML (no model blocks)",
+          firmware_release(QNAP_XML, "TS-253E") is None)
+
+    # check prefers the model's own block over the series-wide max —
+    # TS-X64's 5.2.13 must not leak into a TS-253E host's latest
+    qnap_mod._fetch = lambda url, timeout=15: FW_XML
+    host3 = Host(name="qnap3", host="10.9.9.53", user="admin", type="qnap")
+    backend3 = get_backend(host3)
+    fw3 = next((i for i in backend3.check(FakeJob()).items
+                if i.kind == "firmware"), None)
+    check("check: model-aware latest",
+          fw3 is not None and fw3.new_version == "5.2.12",
+          fw3 and fw3.new_version)
+
+    # upgrade with nothing staged: download -> extract -> flash -> clean
+    job = FakeJob()
+    backend3.upgrade(job, ["QTS firmware"])
+    check("auto-download: rc 0", job.rc == 0, str(job.rc))
+    check("auto-download: extracted img flashed",
+          any(".updata/" in l and ".img" in l for l in job.lines),
+          "\n".join(job.lines)[:300])
+    check("auto-download: reboot flagged", job.reboot_required is True)
+    check("auto-download: staged files cleaned",
+          any(c[0].startswith("rm -f") for c in FakeSSH.calls))
+    qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
 
     # version comparison
     from updata.backends.qnap import latest_in_series, version_key, version_gt

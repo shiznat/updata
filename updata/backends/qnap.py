@@ -10,9 +10,13 @@ Check:
 
 Upgrade (official QNAP SSH procedure):
     ln -sf /mnt/HDA_ROOT/update /mnt/update
-    /etc/init.d/update.sh /share/Public/<firmware>.img
+    /etc/init.d/update.sh <firmware>.img
     reboot
-The .img must already be on the NAS (QNAP Download Center -> upload).
+A staged image (firmware_image in hosts.yaml) is flashed as-is; with
+nothing staged the backend downloads it itself — the live-update XML
+carries per-model downloadURL mirrors, wget on the NAS stages the zip
+under <volume>/.updata, unzip extracts the .img, and a successful
+flash cleans both up.
 """
 
 import re
@@ -94,6 +98,43 @@ def latest_in_series(xml_text: str, cur_ver: str) -> str | None:
     return max(cands, key=version_key)
 
 
+def firmware_release(xml_text: str, model: str):
+    """The XML's entry for one model: {version, build, urls} or None.
+
+    The live-update XML is a per-model catalog — each <model> block
+    carries the model's current release and its mirror download URLs.
+    Match on modelName / internalModelName, or a token of the comma
+    list in productName (the marketing model number can differ from
+    the internal name the NAS reports). XMLs without model blocks
+    (older formats) return None.
+    """
+    if not model:
+        return None
+    for block in re.findall(r"<model>(.*?)</model>", xml_text, re.S):
+        names = set()
+        for tag in ("modelName", "internalModelName"):
+            m = re.search(rf"<{tag}>(.*?)</{tag}>", block)
+            if m:
+                names.add(m.group(1).strip())
+        pn = re.search(r"<productName>(.*?)</productName>", block)
+        if pn:
+            names |= {t.strip() for t in pn.group(1).split(",")}
+        if model not in names:
+            continue
+        fw = re.search(r"<firmware>(.*?)</firmware>", block, re.S)
+        if not fw:
+            continue
+        body = fw.group(1)
+        ver = re.search(r"<version>(.*?)</version>", body)
+        build = re.search(r"<buildNumber>(.*?)</buildNumber>", body)
+        urls = re.findall(r"<downloadURL>(.*?)</downloadURL>", body)
+        if ver and urls:
+            return {"version": ver.group(1).strip(),
+                    "build": build.group(1).strip() if build else "",
+                    "urls": [u.strip() for u in urls]}
+    return None
+
+
 class QnapBackend(Backend):
     type_name = "qnap"
 
@@ -129,7 +170,14 @@ class QnapBackend(Backend):
         if xml_url and xml_url.startswith("http"):
             job.line(f"fetching live-update XML: {xml_url}")
             try:
-                latest = latest_in_series(_fetch(xml_url), cur or "")
+                xml_text = _fetch(xml_url)
+                # model-aware first: the XML is a per-model catalog and
+                # the model's block carries its release (and, for the
+                # upgrade path, download mirrors); the series-wide scan
+                # is the fallback for XMLs without model blocks
+                rel = firmware_release(xml_text, model or "")
+                latest = (rel["version"] if rel
+                          else latest_in_series(xml_text, cur or ""))
             except Exception as exc:  # noqa: BLE001
                 job.line(f"live-update XML fetch failed: {exc}")
         if latest:
@@ -211,23 +259,104 @@ class QnapBackend(Backend):
         except Exception as exc:  # noqa: BLE001
             job.line(f"ln -sf failed: {exc}")
 
-        if not img:
-            job.line(
-                "no firmware_image set in hosts.yaml — download the .img from the "
-                "QNAP Download Center, upload it to the NAS (e.g. /share/Public/), "
-                "set firmware_image, and re-run"
-            )
+        if img:
+            job.line(f"checking for image at {img}")
+            _, out, _ = h.run(
+                f'[ -f {shlex.quote(img)} ] && echo FOUND || echo MISSING')
+            if "FOUND" in out:
+                return self._flash(job, h, img)
+            job.line(f"image not found at {img} — fetching from QNAP instead")
+        else:
+            job.line("no firmware_image staged — fetching from QNAP")
+
+        # auto-download: the live-update XML carries per-model download
+        # mirrors — wget on the NAS stages the zip, unzip extracts the
+        # .img, and the flash consumes both (same pattern as the qpkg
+        # downloads)
+        model = self._first(h, MODEL_CMDS, job)
+        cur = self._first(h, VERSION_CMDS, job)
+        xml_url = self._first(h, XML_CMDS, job)
+        if not xml_url:
+            series = self._first(h, [SERIES_BUILD], job)
+            if series:
+                xml_url = f"https://update.qnap.com/QTS_FW_{series}.0.xml"
+        if not (xml_url and xml_url.startswith("http")):
+            job.line("no live-update XML URL on the NAS — download the "
+                     ".img from the QNAP Download Center, upload it, set "
+                     "firmware_image, and re-run")
+            return 2
+        try:
+            xml_text = _fetch(xml_url)
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"live-update XML fetch failed: {exc}")
+            return 2
+        rel = firmware_release(xml_text, model or "")
+        if not rel:
+            job.line(f"model {model or '?'} not in the live-update XML — "
+                     "download the .img from the QNAP Download Center, "
+                     "upload it, set firmware_image, and re-run")
+            return 2
+        if cur and not version_gt(rel["version"], cur):
+            job.line(f"firmware already current ({cur}) — nothing to flash")
+            return 0
+
+        _, volout, _ = h.run(
+            "ls -d /share/CACHEDEV*_DATA 2>/dev/null | head -1")
+        vol = volout.strip() or "/share/CACHEDEV1_DATA"
+        dl = f"{vol}/.updata"
+        base = (f"{model or 'qnap'}_{rel['build']}-h{rel['version']}"
+                if rel["build"] else f"{model or 'qnap'}_h{rel['version']}")
+        fpath = f"{dl}/{base}.zip"
+        build_note = f" (build {rel['build']})" if rel["build"] else ""
+        job.line(f"downloading {rel['version']}{build_note} -> {fpath}")
+        ok = False
+        for url in rel["urls"]:
+            try:
+                _, out, _ = h.run(
+                    f"mkdir -p {shlex.quote(dl)} && "
+                    f"wget -q -O {shlex.quote(fpath)} {shlex.quote(url)} "
+                    "&& echo DL_OK || echo DL_FAIL",
+                    timeout=1800,
+                )
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"mirror failed: {url} ({exc})")
+                continue
+            if "DL_OK" in out:
+                ok = True
+                break
+            job.line(f"mirror failed: {url}")
+        if not ok:
+            job.line("download failed — stage the .img manually "
+                     "(firmware_image) and re-run")
             return 2
 
-        job.line(f"checking for image at {img}")
-        _, out, _ = h.run(f'[ -f {shlex.quote(img)} ] && echo FOUND || echo MISSING')
-        if "MISSING" in out:
-            job.line(
-                f"image not found at {img} — download from the QNAP Download Center, "
-                "upload it to the NAS, then re-run"
+        # the zip wraps the .img — extract when unzip is available, else
+        # hand the zip to update.sh as-is
+        img_path = fpath
+        try:
+            _, ex, _ = h.run(
+                f"command -v unzip >/dev/null 2>&1 && "
+                f"unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)} "
+                "&& echo EX_OK || echo EX_FAIL",
+                timeout=300,
             )
-            return 2
+            if "EX_OK" in ex:
+                _, ls, _ = h.run(
+                    f"ls {shlex.quote(dl)}/*.img 2>/dev/null | head -1")
+                found = ls.strip()
+                if found:
+                    img_path = found
+                    job.line(f"extracted {found}")
+                else:
+                    job.line("no .img inside the zip — flashing the zip as-is")
+            else:
+                job.line("unzip unavailable — flashing the zip as-is")
+        except Exception:  # noqa: BLE001
+            pass
+        return self._flash(job, h, img_path, cleanup=(fpath, img_path))
 
+    def _flash(self, job, h, img, cleanup=()) -> int:
+        """update.sh + the reboot flag; cleanup removes staged downloads."""
         job.line(f"flashing: /etc/init.d/update.sh {img}")
         rc = h.stream(f"/etc/init.d/update.sh {shlex.quote(img)}", job.line)
         job.line(f"update.sh exited with {rc}")
@@ -237,6 +366,11 @@ class QnapBackend(Backend):
                 "flash complete — the NAS needs a reboot "
                 "(run `reboot` over SSH, or use the reboot button once it lands)"
             )
+            for p in dict.fromkeys(cleanup):
+                try:
+                    h.run(f"rm -f {shlex.quote(p)}", timeout=30)
+                except Exception:  # noqa: BLE001
+                    pass
         return rc
 
     def _upgrade_qpkgs(self, job, h, all_mode: bool, selected: list[str]) -> int:
