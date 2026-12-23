@@ -127,6 +127,30 @@ efivarfs 256 108 144 43% /sys/firmware/efi/efivars
 123456.78 999999.00
 """
 
+# the real QNAP df -P shape — QTS system mounts under /mnt/, the tmpfs
+# root on "none", an NFS root export (host:/), and the two real volumes
+QNAP_STATS_OUTPUT = """\
+UPDATA_STATS_V1
+cpu  1000 50 300 9000 200 10 5 0 0 0
+cpu  1040 52 312 9200 205 10 6 0 0 0
+2.10 1.80 1.50 2/350 12345
+MemTotal:       16384000 kB
+MemAvailable:    8192000 kB
+Filesystem 1024-blocks Used Available Capacity Mounted on
+none 409600 349260 60340 85% /
+/dev/md9 505300 146312 358988 29% /mnt/HDA_ROOT
+/dev/mmcblk0p5 7931 46 7885 1% /mnt/boot_config
+/dev/md13 426660 397968 28692 93% /mnt/ext
+/dev/mapper/vg2-lv1312 2263944 3500 2260444 0% /mnt/pool2
+/dev/loop0 55280 19984 35296 36% /mnt/ext/opt/FileStation5
+/dev/mapper/cachedev1 1647713384 822311368 824861344 50% /share/CACHEDEV1_DATA
+/dev/mapper/cachedev2 23005154644 19866027300 3138586672 86% /share/CACHEDEV2_DATA
+10.0.0.53:/ 202948608 117420032 76748800 60% /share/external/.nd/1000/abc
+tmpfs 16384 0 16384 0% /share/NFSv=4
+
+123456.78 999999.00
+"""
+
 # substring -> (rc, out, err) for qnap-type hosts
 QNAP_RESPONSES = [
     ("UPDATA_STATS_V1", (0, STATS_OUTPUT, "")),
@@ -1081,6 +1105,60 @@ def test_stats():
     nm.notify_system("other", viols)
     check("system alerts disabled", len(sent2) == before)
     Path(nfile.name).unlink()
+
+
+def test_qnap_storage_filter():
+    print("qnap storage filter:")
+    from updata.hosts import Host
+    from updata.stats import (NETWORK_DEVICE_RE, PSEUDO_DEVICE_RE,
+                              StatsSampler, _qnap_system_disk)
+
+    # the network regex must catch an NFS root export (host:/, no path)
+    check("network host:/ caught", bool(NETWORK_DEVICE_RE.match("10.0.0.53:/")))
+    check("network host:/path caught",
+          bool(NETWORK_DEVICE_RE.match("10.0.0.53:/mnt")))
+    check("local device not network",
+          not NETWORK_DEVICE_RE.match("/dev/sda1"))
+
+    # a /dev/-prefixed pseudo block device is caught (loop0 etc.)
+    check("dev/loop0 is pseudo",
+          bool(PSEUDO_DEVICE_RE.match("/dev/loop0".removeprefix("/dev/"))))
+
+    # the qnap system-disk predicate
+    check("qnap /mnt/ext is system",
+          _qnap_system_disk({"mount": "/mnt/ext", "device": "/dev/md13"}))
+    check("qnap none-root is system",
+          _qnap_system_disk({"mount": "/", "device": "none"}))
+    check("qnap volume kept",
+          not _qnap_system_disk({"mount": "/share/CACHEDEV1_DATA",
+                                 "device": "/dev/mapper/cachedev1"}))
+
+    # integration: a qnap-type host sees only the real volumes
+    class QNapSSH:
+        def __init__(self, host):
+            self.host = host
+
+        def run(self, cmd, timeout=300, sudo=None):
+            return (0, QNAP_STATS_OUTPUT, "")
+
+    sampler = StatsSampler(QNapSSH, interval=60)
+    qh = Host(name="qnap1", host="10.9.9.51", type="qnap")
+    qsnap = sampler.sample(qh)
+    check("qnap disks = volumes only",
+          [d["mount"] for d in qsnap["disks"]]
+          == ["/share/CACHEDEV1_DATA", "/share/CACHEDEV2_DATA"],
+          str([d["mount"] for d in qsnap["disks"]]))
+
+    # a non-qnap host keeps the /mnt system mounts (loop0 + NFS still go)
+    ah = Host(name="qnap-plain", host="10.9.9.52")
+    asnap = sampler.sample(ah)
+    mounts = [d["mount"] for d in asnap["disks"]]
+    check("plain host keeps /mnt system mounts",
+          "/mnt/ext" in mounts and "/mnt/HDA_ROOT" in mounts, str(mounts))
+    check("plain host filters loop0 + NFS root",
+          "/mnt/ext/opt/FileStation5" not in mounts
+          and not any(m.startswith("/share/external") for m in mounts),
+          str(mounts))
 
 
 def test_idle_interval():
@@ -2650,6 +2728,7 @@ test_auth()
 test_notify()
 test_settings()
 test_stats()
+test_qnap_storage_filter()
 test_idle_interval()
 test_sessions()
 test_mfa()

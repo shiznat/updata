@@ -30,9 +30,25 @@ PSEUDO_DEVICE_RE = re.compile(
 )
 
 # network filesystems — CIFS/SMB ("//server/share") and NFS
-# ("server:/export") report the share, not the disk behind it, so they
-# are never worth charting or alerting on
-NETWORK_DEVICE_RE = re.compile(r"^(//|[^/]+:/.+)")
+# ("server:/export", and the bare root export "server:/") report the
+# share, not the disk behind it, so they are never worth charting or
+# alerting on
+NETWORK_DEVICE_RE = re.compile(r"^(//|[^/]+:/)")
+
+# QNAP/QTS: the system partitions (md RAID + the mmc boot config) and the
+# small tmpfs root are never storage worth charting or alerting on — the
+# real volumes are the /share/CACHEDEV*_DATA mounts. Applied in sample()
+# for qnap-type hosts only; /mnt/* on other hosts may be a real mount.
+QNAP_SYS_MOUNT_RE = re.compile(r"^/mnt(/|$)")
+QNAP_ROOT_DEVICES = frozenset({"none", "tmpfs", "rootfs"})
+
+
+def _qnap_system_disk(d: dict) -> bool:
+    """True if a parsed df entry is QTS system/pseudo, not a volume."""
+    mount, dev = d["mount"], d["device"]
+    if QNAP_SYS_MOUNT_RE.match(mount):
+        return True
+    return mount == "/" and dev in QNAP_ROOT_DEVICES
 
 LOAD_RE = re.compile(r"^([\d.]+) ([\d.]+) ([\d.]+) \d+/\d+")
 UPTIME_RE = re.compile(r"^([\d.]+) [\d.]+$")
@@ -90,8 +106,12 @@ def parse_stats(out: str) -> dict | None:
             parts = s.split(None, 5)
             if len(parts) == 6:
                 dev, blocks, used, avail, cap, mount = parts
-                if mount != "/" and (PSEUDO_DEVICE_RE.match(dev)
-                                     or NETWORK_DEVICE_RE.match(dev)):
+                # strip a /dev/ prefix before the pseudo match so the
+                # block-device patterns (loop0, sr0, ram…) are caught —
+                # df -P reports them as "/dev/loop0", not "loop0"
+                if mount != "/" and (PSEUDO_DEVICE_RE.match(
+                        dev.removeprefix("/dev/"))
+                        or NETWORK_DEVICE_RE.match(dev)):
                     continue
                 try:
                     blocks, used, avail = int(blocks), int(used), int(avail)
@@ -194,6 +214,11 @@ class StatsSampler:
         snap = parse_stats(out)
         if snap is None:
             return None
+        if getattr(host, "type", None) == "qnap":
+            # QTS system mounts + the tmpfs root aren't storage — keep
+            # only the real volumes (and stop them firing disk alerts)
+            snap["disks"] = [d for d in snap["disks"]
+                             if not _qnap_system_disk(d)]
         if snap["cpu_pct"] is not None:
             hist = self.cpu_history.setdefault(host.name, deque(maxlen=600))
             hist.append((time.time(), snap["cpu_pct"]))
