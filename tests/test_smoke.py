@@ -1843,6 +1843,8 @@ def test_app():
           ".hosts-table td.actions-col { display: flex; width: auto; justify-content: space-between;" in css)
     check("card actions: Open → rides the right edge",
           ".card-actions > a:last-child { margin-left: auto; }" in css)
+    check("card stats centred",
+          ".card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }" in css)
     check("fleet summary compacts on mobile (3-col grid, smaller widgets)",
           ".fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px;" in css
           and ".fwidget .num { font-size: 18px; }" in css)

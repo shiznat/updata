@@ -60,7 +60,7 @@ intervals and system-alert thresholds.*
 - Per-host status cards: a health pill (`ok` / `offline` / `error` /
   `working…`, plus `⟳ reboot` when a reboot is required), label tags
   beside the name (the head row wraps — they drop below only when they
-  don't fit), upgradable + security counts as colour-coded chips, and
+  don't fit), upgradable + security counts as centred colour-coded chips, and
   CPU/mem/disk meters tiered in the same green/amber/red palette
 - Summary widgets (systems / online / offline / upgrades / security /
   reboot-flagged) above the grid, and a fleet toolbar: *Check all*,

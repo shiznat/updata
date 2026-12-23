@@ -124,7 +124,9 @@ h1 { font-size: 22px; margin: 0 0 16px; }
    and the per-host SSH-key headers */
 .host-head h1 { color: var(--accent); }
 .hostkey-head b.mono { color: var(--accent); }
-.card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+/* badges centred in the card (v0.67.9) — the checking/error branches
+   centre with them */
+.card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
 .stat { font-size: 14px; }
 .stat b { font-size: 18px; }
 .stat.sec { color: var(--amber); }
