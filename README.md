@@ -100,7 +100,9 @@ intervals and system-alert thresholds.*
   badges, a per-host *Reboot now* button, and wait-for-recovery (polls SSH
   until the host answers, then re-checks the flag)
 - **Auto-update** — opt-in per host: a check that finds items queues an
-  upgrade automatically; optionally auto-reboot once it applies
+  upgrade automatically; optionally auto-reboot once it applies. The
+  add/edit host form picks the items to apply from the host's last
+  check (a tick-box list; nothing ticked = all updatable)
 - Check state persists across restarts (`data/state.json`); one job per host
   at a time (duplicates rejected with 409)
 

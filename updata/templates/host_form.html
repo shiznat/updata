@@ -4,6 +4,15 @@
    hidden state; the script at the bottom re-toggles live on type change. #}
 {% set cur = host.type if host else (form.get('type', 'apt') if form else 'apt') %}
 {% set cur_sort = host.sort if host else (form.get('sort', 'security') if form else 'security') %}
+{% if host %}
+{% set cur_items = host.auto_items %}
+{% elif form and form.getlist is defined %}
+{% set cur_items = form.getlist("auto_items") %}
+{% else %}
+{% set cur_items = (form.get("auto_items", "") if form else "").split(",") %}
+{% endif %}
+{% set cur_items = cur_items | map("trim") | select | list %}
+{% set all_items = (cur_items + (item_names if item_names is defined else [])) | unique | sort %}
 <form class="hostform" method="post"
       action="{{ '/hosts/' ~ host.name if host else '/hosts' }}">
   {% if errors %}
@@ -78,19 +87,28 @@
       <input type="checkbox" name="auto_update" {% if host and host.auto_update %}checked{% endif %}>
       auto-update — apply updates automatically when a check finds them
     </label>
-    <label>Auto-update items <span class="dim">(blank = all updatable)</span>
-      <input name="auto_items" list="auto-items-list"
-             placeholder="comma-separated item names"
-             value="{{ host.auto_items | join(', ') if host else (form.get('auto_items', '') if form else '') }}">
-      <datalist id="auto-items-list">
-        {% for n in (item_names if item_names is defined else []) %}
-        <option value="{{ n }}">{{ n }}</option>
+    <div class="autoitems-wrap">
+      <span>Auto-update items <span class="dim">(nothing ticked = all updatable)</span></span>
+      {% if all_items %}
+      <div class="autoitems">
+        {% for n in all_items %}
+        <label class="checkline">
+          <input type="checkbox" name="auto_items" value="{{ n }}"
+                 {% if n in cur_items %}checked{% endif %}> {{ n }}
+        </label>
         {% endfor %}
-      </datalist>
-      <span class="dim small">Item names to apply automatically — the
-        dropdown suggests items from the host's last check. QNAP: App
-        Center apps only (a firmware flash stays manual).</span>
-    </label>
+      </div>
+      <span class="dim small">Tick the items to apply automatically —
+        the list comes from the host's last check (QNAP: App Center apps
+        only; a firmware flash stays manual).</span>
+      {% else %}
+      <input name="auto_items" placeholder="comma-separated item names"
+             value="{{ cur_items | join(', ') }}">
+      <span class="dim small">Item names to apply automatically — no
+        suggestions yet: they appear after the host's first check, or
+        type comma-separated names.</span>
+      {% endif %}
+    </div>
     <label class="checkline">
       <input type="checkbox" name="auto_reboot" {% if host and host.auto_reboot %}checked{% endif %}>
       auto-reboot after an update applies

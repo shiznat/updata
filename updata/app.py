@@ -139,8 +139,13 @@ def parse_host_form(f, existing: Host | None = None):
     # synthesized or set in hosts.yaml; preserve the existing host's flag.
     is_self = existing.self if existing is not None else False
     labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
-    auto_items = [s.strip() for s in (f.get("auto_items") or "").split(",")
-                  if s.strip()]
+    # Auto-update item names: the edit form's tick-box list submits
+    # several values under one name; the add form's text field submits
+    # one comma string — both parse into the same list
+    _vals = (f.getlist("auto_items") if hasattr(f, "getlist")
+             else (f.get("auto_items") or "").split(","))
+    auto_items = list(dict.fromkeys(
+        s.strip() for v in _vals for s in v.split(",") if s.strip()))
 
     pw = f.get("password") or None
     spw = f.get("sudo_password") or None

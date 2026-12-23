@@ -2753,7 +2753,7 @@ def test_auto_update():
     import os
     import tempfile
 
-    from updata.app import auto_update_targets
+    from updata.app import auto_update_targets, parse_host_form
     from updata.backends import CheckResult, UpdateItem
     from updata.hosts import Host
     from updata.store import host_to_dict
@@ -2774,6 +2774,16 @@ def test_auto_update():
           str(auto_update_targets(ah2, res)))
     check("apt: non-updatable excluded",
           "libssl3" not in auto_update_targets(ah, res))
+    # the items field: a tick-box list (edit, with check history) or a
+    # text field (add) — both parse into the same list
+    h_txt, _e_txt = parse_host_form({"name": "x", "auto_items": "bash, acl"})
+    check("items parsed from text field", h_txt.auto_items == ["bash", "acl"],
+          str(h_txt.auto_items))
+    from werkzeug.datastructures import MultiDict
+    h_cb, _e_cb = parse_host_form(MultiDict([
+        ("name", "x"), ("auto_items", "bash"), ("auto_items", "acl")]))
+    check("items parsed from checkboxes", h_cb.auto_items == ["bash", "acl"],
+          str(h_cb.auto_items))
 
     qres = CheckResult(items=[
         UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap", kind="firmware"),
@@ -2839,25 +2849,26 @@ def test_auto_update():
           'name="auto_update" checked' in body
           and 'name="auto_reboot" checked' in body
           and 'name="auto_items"' in body)
-    # the items field suggests from the host's last check (v0.59) —
-    # updatable names only; and the checkboxes live in one Options block
-    # with the threshold fields gone (the Notifications tab owns them)
+    # the items field is a tick-box list from the host's last check
+    # (v0.61); and the checkboxes live in one Options block with the
+    # threshold fields gone (the Notifications tab owns them)
     app.extensions["states"].setdefault(
         "autohost", app_mod.HostState()).items = [
         UpdateItem("bash", "1", "2", "x"),
-        UpdateItem("acl", "1", "2", "x", updatable=False),
+        UpdateItem("acl", "1", "2", "x"),
     ]
     body_dl = client.get("/hosts/autohost/edit").get_data(as_text=True)
-    check("edit form: auto-items datalist from last check",
-          'list="auto-items-list"' in body_dl
-          and '<option value="bash">' in body_dl
-          and '<option value="acl">' not in body_dl,
+    check("edit form: auto-items checkbox list from last check",
+          'type="checkbox" name="auto_items" value="bash"' in body_dl
+          and 'type="checkbox" name="auto_items" value="acl"' in body_dl,
           "—")
     body_new = client.get("/hosts/new").get_data(as_text=True)
-    check("add form: options block, threshold fields gone",
+    check("add form: options block, threshold fields gone, items text field",
           'class="hostopts"' in body_new
           and 'name="sudo"' in body_new
-          and 'name="disk_pct"' not in body_new)
+          and 'name="disk_pct"' not in body_new
+          and 'placeholder="comma-separated item names"' in body_new
+          and "first check" in body_new)
 
     # a check chains the upgrade; the upgrade flags a reboot; auto_reboot
     # chains the reboot — wait for the whole chain to settle
@@ -2882,6 +2893,18 @@ def test_auto_update():
     hbody = client.get("/h/autohost").get_data(as_text=True)
     check("auto: host page shows the auto-update tag",
           "⟳ auto-update" in hbody, "tag missing")
+
+    # multi-select round-trip: two ticked items land in hosts.yaml
+    # (after the chain — the chain's host still has no item selection)
+    r = client.post("/hosts/autohost", data={
+        "name": "autohost", "host": "10.9.9.30", "user": "root",
+        "type": "apt", "port": "22", "sort": "security",
+        "auto_update": "on", "auto_reboot": "on",
+        "auto_items": ["bash", "acl"],
+    }, follow_redirects=True)
+    ah = next(h for h in load_hosts(tmp.name) if h.name == "autohost")
+    check("items multi-select round-trip", r.status_code == 200
+          and ah.auto_items == ["bash", "acl"], str(ah.auto_items))
 
     Path(tmp.name).unlink()
 
