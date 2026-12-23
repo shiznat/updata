@@ -579,7 +579,15 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 ## Roadmap
 
-Still to build — the iteration candidates that haven't landed:
+**Landed** — recently shipped:
+
+- **QNAP: automatic firmware image download** (v0.64) — the check reads the
+  model's own block from the live-update XML and Update downloads, stages
+  and flashes it itself: wget on the NAS with mirror fallback, unzip the
+  `.img`, `update.sh`, staged files cleaned up after a successful flash —
+  no manual Download Center upload
+
+**Still to build** — the iteration candidates that haven't landed:
 
 - **HACS (marketplace) + custom-integration updates** — HACS repos and
   custom integrations update through HACS's own mechanism, separate from the
