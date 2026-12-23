@@ -1528,6 +1528,10 @@ def test_app():
           "HDA_DATA" in body and "-p 2022" in body)
     check("ha guide (token note + least-privilege)", "API-monitored" in body
           and "like a password" in body)
+    check("ha guide: optional host stats note",
+          "Optional — host stats" in body and "Advanced SSH" in body)
+    check("README: ha host stats documented",
+          "Host stats (optional)" in (ROOT / "README.md").read_text())
     check("sudoers guide (update user)", "Cmnd_Alias UPDATA" in body)
     check("least-privilege guide names the root operations",
           "--only-upgrade" in body and "autoremove" in body)
