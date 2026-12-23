@@ -1493,6 +1493,34 @@ def test_sessions():
           oct((Path(d) / "sessions.json").stat().st_mode)[-3:] == "600",
           oct((Path(d) / "sessions.json").stat().st_mode))
 
+    # idle timeout: 30 min default — a hit slides the clock, an aged
+    # session expires lazily and is purged from the registry
+    import json as _json
+    import os as _os
+
+    def age(sid, seconds):
+        p = Path(d) / "sessions.json"
+        rec = _json.loads(p.read_text())
+        rec[sid] = time.time() - seconds
+        p.write_text(_json.dumps(rec))
+
+    sm3 = SessionManager(d)
+    s5 = sm3.issue()
+    age(s5, 29 * 60)
+    sm4 = SessionManager(d)  # fresh cache reads the aged file
+    check("idle: 29 min still alive", sm4.active(s5))
+    ts = _json.loads((Path(d) / "sessions.json").read_text())[s5]
+    check("idle: hit slides the clock", ts > time.time() - 60, str(ts))
+    age(s5, 31 * 60)
+    sm5 = SessionManager(d)
+    check("idle: 31 min expired", not sm5.active(s5))
+    check("idle: expired purged", sm5.count() == 0, str(sm5.count()))
+    check("idle: default is 30 min", SessionManager(d).idle_timeout == 1800.0)
+    check("idle: ctor override", SessionManager(d, idle_timeout=45).idle_timeout == 45.0)
+    _os.environ["UPDATA_SESSION_IDLE"] = "42"
+    check("idle: env override", SessionManager(d).idle_timeout == 42.0)
+    del _os.environ["UPDATA_SESSION_IDLE"]
+
 
 def test_mfa():
     print("mfa / totp:")

@@ -123,8 +123,8 @@ wrapping. See **Hosts** and **Endpoint access**
 
 **Auth, 2FA & sessions** — single-admin password gate (pbkdf2-sha256,
 first-run setup page), TOTP two-factor with recovery codes, and a
-server-side session registry (single active session, revocation on logout /
-password change). See **Auth**, **Two-factor authentication**, **Sessions**
+server-side session registry (single active session, 30-min idle expiry,
+revocation on logout / password change). See **Auth**, **Two-factor authentication**, **Sessions**
 
 **Notifications & alerts** — high-priority findings (security / kernel /
 reboot / firmware / qpkg / ha) pushed to a Discord webhook with per-host
@@ -451,6 +451,10 @@ state files live), **Endpoint access**, and **Notifications**:
   restarts.
 - **Single active session** — a new login revokes every other session:
   logging in on your phone kicks the browser (and vice versa).
+- **Idle timeout (30 min)** — every request slides the clock; a session
+  untouched for 30 minutes expires on its next check (lazy purge, same
+  redirect as a revocation). Open pages stay warm via the 30s heartbeat;
+  `UPDATA_SESSION_IDLE` (seconds) overrides.
 - **Logout** revokes that session. **Password change** revokes *all*
   sessions, including the one that changed it — re-login with the new
   password verifies the change took effect.

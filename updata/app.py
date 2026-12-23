@@ -1018,7 +1018,8 @@ def create_app() -> Flask:
         if session.get("auth"):
             if sessions.active(session.get("sid")):
                 return None
-            session.clear()  # revoked: logout elsewhere / password change
+            session.clear()  # revoked or idle-expired: elsewhere-login,
+                             # password change, or 30 min of no requests
         if request.path.startswith("/api/"):
             return jsonify(error="auth required"), 401
         return redirect(url_for("login", next=request.full_path))

@@ -5,6 +5,11 @@ ID that lives here (data/sessions.json, 0600 — revocations survive app
 restarts). Single-active-session policy: issuing a new session revokes
 all others, so a duplicate login kicks the previous one. Logout revokes
 one session; a password change revokes all.
+
+Idle timeout: a session untouched for IDLE_TIMEOUT (30 min) expires on
+its next check — every hit slides the clock, so an open page (the 30s
+heartbeat keeps it warm) never expires, and a closed one forces a fresh
+login 30 minutes later. UPDATA_SESSION_IDLE (seconds) overrides.
 """
 
 import json
@@ -16,13 +21,24 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+IDLE_TIMEOUT = 30 * 60.0  # seconds of inactivity before a session expires
+
 
 class SessionManager:
-    def __init__(self, data_dir: str | None = None):
+    def __init__(self, data_dir: str | None = None,
+                 idle_timeout: float | None = None):
         self.dir = Path(
             data_dir or os.environ.get("UPDATA_DATA") or BASE_DIR / "data"
         )
         self.path = self.dir / "sessions.json"
+        # 30 min idle default; UPDATA_SESSION_IDLE (seconds) overrides
+        try:
+            self.idle_timeout = float(
+                idle_timeout if idle_timeout is not None
+                else os.environ.get("UPDATA_SESSION_IDLE") or IDLE_TIMEOUT
+            )
+        except (TypeError, ValueError):
+            self.idle_timeout = IDLE_TIMEOUT
         self._lock = threading.Lock()
         self._cache: dict | None = None
 
@@ -53,10 +69,24 @@ class SessionManager:
             return sid
 
     def active(self, sid: str | None) -> bool:
+        """Membership + idle check. A live hit slides the clock (sliding
+        window); an expired session is purged lazily — the caller sees the
+        same False as a revocation."""
         if not sid:
             return False
         with self._lock:
-            return sid in self._load()
+            rec = self._load()
+            ts = rec.get(sid)
+            if not isinstance(ts, (int, float)):
+                return False
+            now = time.time()
+            if now - ts > self.idle_timeout:
+                del rec[sid]  # idle too long — lazy expiry
+                self._save()
+                return False
+            rec[sid] = now  # sliding window: every hit resets the clock
+            self._save()
+            return True
 
     def revoke(self, sid: str | None) -> None:
         with self._lock:
