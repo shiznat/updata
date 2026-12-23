@@ -857,6 +857,14 @@ def test_settings():
     body = r.get_data(as_text=True)
     check("settings paths panel", "hosts.yaml" in body
           and "settings.json" in body)
+    # the existence flag: settings.json hasn't been created yet (no save
+    # has run), so its row is marked "not created yet"
+    import re as _re
+    m = _re.search(r"settings\.json</b>\s*(<span|<br)", body)
+    check("settings.json marked not-created",
+          m is not None and m.group(1) == "<span", str(m and m.group(1)))
+    check("footer corrected", "Everything except" in body
+          and "UPDATA_STATE" in body)
     check("settings shows username", 'value="admin"' in body)
 
     # username-only change
@@ -864,6 +872,12 @@ def test_settings():
                follow_redirects=True)
     check("username changed", "account saved" in r.get_data(as_text=True))
     check("username on page", 'value="youruser"' in r.get_data(as_text=True))
+    # the flag flips: the save wrote settings.json, so its row is no
+    # longer marked "not created yet"
+    body_after = c.get("/settings").get_data(as_text=True)
+    m2 = _re.search(r"settings\.json</b>\s*(<span|<br)", body_after)
+    check("settings.json unmarked after save",
+          m2 is not None and m2.group(1) == "<br", str(m2 and m2.group(1)))
 
     # username + password change together — the change revokes ALL sessions,
     # so the actor is bounced to login and must re-authenticate with the new one

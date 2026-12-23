@@ -759,17 +759,21 @@ def create_app() -> Flask:
 
     @app.route("/settings")
     def settings_page():
+        # (label, path, exists) — the panel marks files that haven't been
+        # created yet (notify.json / settings.json appear on first save)
         paths = [
-            ("hosts.yaml", str(store.path)),
-            ("history.db", str(hist.path)),
-            ("state.json", str(statestore.path)),
-            ("ssh keys", str(km.dir)),
-            ("auth.json", str(auth.auth_path)),
-            ("session secret", str(auth.secret_path)),
-            ("notify.json", str(notify.path)),
-            ("sessions.json", str(sessions.path)),
-            ("settings.json", str(settings.path)),
+            ("hosts.yaml", store.path),
+            ("history.db", hist.path),
+            ("state.json", statestore.path),
+            ("ssh keys", km.dir),
+            ("auth.json", auth.auth_path),
+            ("session secret", auth.secret_path),
+            ("notify.json", notify.path),
+            ("sessions.json", sessions.path),
+            ("settings.json", settings.path),
         ]
+        paths = [(label, str(p), Path(str(p)).exists())
+                 for label, p in paths]
         return render_template(
             "settings.html",
             username=settings.username(),

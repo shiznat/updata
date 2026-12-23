@@ -90,16 +90,19 @@
   <div>
     <h2 class="form-title">Where things live</h2>
     <div class="guide small">
-      {% for label, p in paths %}
-      <div style="margin-bottom:6px"><b class="mono">{{ label }}</b><br>
+      {% for label, p, exists in paths %}
+      <div style="margin-bottom:6px"><b class="mono">{{ label }}</b>
+        {% if not exists %}<span class="dim small"> — not created yet</span>{% endif %}<br>
         <span class="mono dim">{{ p }}</span></div>
       {% endfor %}
     </div>
     <p class="dim small" style="margin-top:10px">
-      All under the data dir unless overridden by env
+      Everything except <span class="mono">hosts.yaml</span> lives under the
+      data dir, unless overridden by env
       (<span class="mono">UPDATA_HOSTS</span>, <span class="mono">UPDATA_DB</span>,
       <span class="mono">UPDATA_KEYS</span>, <span class="mono">UPDATA_DATA</span>,
-      <span class="mono">UPDATA_NOTIFY</span>).
+      <span class="mono">UPDATA_STATE</span>, <span class="mono">UPDATA_NOTIFY</span>).
+      Entries marked <em>not created yet</em> appear on first use.
     </p>
   </div>
 </div>
