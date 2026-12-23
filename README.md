@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (648 checks), but it
+> progresses — the code is complete and smoke-tested (651 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -544,7 +544,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (648 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (651 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

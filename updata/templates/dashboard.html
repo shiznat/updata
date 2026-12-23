@@ -49,7 +49,7 @@
       {% else %}<span class="pill pill-ok" title="online, no errors">ok</span>{% endif %}
     </div>
     <div class="card-conn">
-      <span class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</span>
+      <span class="dim mono">{{ host.address }}</span>
       {% if flagged %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>
       {% elif updatable %}<span class="pill pill-pend" title="updates pending">⟳ {{ updatable | length }} update{{ 's' if updatable | length != 1 }}</span>{% endif %}
     </div>
@@ -112,7 +112,7 @@
     {% else %}<span class="pill pill-ok" title="online, no errors">ok</span>{% endif %}
   </div>
   <div class="card-conn">
-    <span class="dim mono">{{ self_host.address }}{% if self_host.sudo %} · sudo{% endif %} · v{{ app_version }}{% if git_head %} · {{ git_head }}{% endif %}</span>
+    <span class="dim mono">{{ self_host.address }} · v{{ app_version }}{% if git_head %} · {{ git_head }}{% endif %}</span>
     {% if st.reboot_required and not st.error %}<span class="pill pill-reboot" title="reboot required">⟳ reboot</span>
     {% elif self_updatable %}<span class="pill pill-pend" title="updates pending">⟳ {{ self_updatable | length }} update{{ 's' if self_updatable | length != 1 }}</span>{% endif %}
   </div>

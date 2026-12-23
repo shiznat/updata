@@ -2148,6 +2148,23 @@ def test_app():
     check("card head keeps only the health pill",
           "pill-ok" in _head and "pill-pend" not in _head
           and "pill-reboot" not in _head, _head[:100])
+    # v0.48.2: the sudo marker leaves the card conn line, stays on the host page
+    _ri = two_body.index('data-host="updata"')
+    _rci = two_body.index('<div class="card-conn">', _ri)
+    _rce = two_body.index('</div>', _rci)
+    _rconn = two_body[_rci:_rce]
+    check("runner card conn line drops the sudo marker",
+          "sudo" not in _rconn and "localhost" in _rconn, _rconn[:120])
+    client.application.extensions["store"].get("fake").sudo = True
+    r = client.get("/")
+    _fb = r.get_data(as_text=True)
+    _gi = _fb.index('data-host="fake"')
+    _gci = _fb.index('<div class="card-conn">', _gi)
+    _gce = _fb.index('</div>', _gci)
+    check("fleet card conn line drops the sudo marker",
+          "sudo" not in _fb[_gci:_gce], _fb[_gci:_gce][:120])
+    check("host page keeps the sudo marker",
+          "· sudo" in client.get("/h/fake").get_data(as_text=True))
     _off.pop("qnap1", None)
 
     # -- PWA: manifest, icons, service worker, base.html wiring --
