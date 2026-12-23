@@ -16,6 +16,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -787,6 +788,15 @@ def create_app() -> Flask:
         connected, so the stats sampler keeps running."""
         return jsonify(ok=True)
 
+    @app.route("/sw.js")
+    def sw_js():
+        """The service worker, served at the root so its scope covers the
+        whole app — a /static/ copy would be scoped to /static/ only.
+        Public like the static files: inert JS with no secrets, and the
+        browser must fetch it before any login."""
+        return send_from_directory(app.static_folder, "sw.js",
+                                   mimetype="application/javascript")
+
     @app.route("/api/check-all", methods=["POST"])
     def check_all():
         submitted = []
@@ -917,7 +927,7 @@ def create_app() -> Flask:
     @app.before_request
     def require_login():
         activity["ts"] = time.time()  # any request counts as "connected"
-        if request.endpoint in ("static", "login"):
+        if request.endpoint in ("static", "login", "sw_js"):
             return None
         if session.get("auth"):
             if sessions.active(session.get("sid")):

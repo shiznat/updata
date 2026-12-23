@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (638 checks), but it
+> progresses — the code is complete and smoke-tested (646 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -70,6 +70,14 @@ intervals and system-alert thresholds.*
   packages are upgradable, and hides on a clean host. The dashboard's online
   count uses the same outage signal, so the summary widgets and the cards
   always agree.
+- **PWA** — installable from the browser: a web app manifest (standalone
+  display, dark `#0e1116` theme), PNG icons rendered from the logo mark
+  (192 + 512, maskable-safe, plus an apple-touch-icon), and a service
+  worker at `/sw.js` (root scope) — network-first for pages with a cached
+  fallback, cache-first for static assets, `/api/` and POSTs never cached.
+  Service workers need a secure context: on the plain-HTTP LAN address the
+  registration stays dormant until updata is reached over HTTPS or
+  localhost; the manifest + icons still power Add-to-Home-Screen either way.
 - **Pluggable backends** (`type:` per host in `hosts.yaml`):
   - `apt` — Debian/Ubuntu/Proxmox VE: package table (current → available,
     origin, security badge), per-package selection → `apt-get --only-upgrade`,
@@ -534,7 +542,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (638 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (646 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

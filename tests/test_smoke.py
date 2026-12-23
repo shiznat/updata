@@ -2137,6 +2137,54 @@ def test_app():
           "pill-pend" in two_body and "2 updates" in two_body)
     _off.pop("qnap1", None)
 
+    # -- PWA: manifest, icons, service worker, base.html wiring --
+    import json as _json
+    import struct as _struct
+
+    def _png_size(p):
+        head = Path(p).read_bytes()[:24]
+        if head[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        return _struct.unpack(">II", head[16:24])
+
+    r = client.get("/static/manifest.webmanifest")
+    man = _json.loads(r.get_data(as_text=True)) if r.status_code == 200 else {}
+    check("pwa manifest: application/manifest+json + install fields",
+          r.status_code == 200
+          and r.headers.get("Content-Type", "").startswith("application/manifest+json")
+          and man.get("name") == "updata"
+          and man.get("start_url") == "/"
+          and man.get("scope") == "/"
+          and man.get("display") == "standalone",
+          r.headers.get("Content-Type", "?"))
+    _icons = {(i.get("sizes"), i.get("purpose", "any"))
+              for i in man.get("icons", [])}
+    check("pwa manifest: 192 + 512 + maskable icons declared",
+          ("192x192", "any") in _icons and ("512x512", "any") in _icons
+          and ("512x512", "maskable") in _icons, str(sorted(_icons)))
+    _sdir = Path(app.static_folder) / "icons"
+    for _fn, _want in (("icon-192.png", (192, 192)),
+                       ("icon-512.png", (512, 512)),
+                       ("apple-touch-icon.png", (180, 180))):
+        check(f"pwa icon: {_fn} is a {_want[0]}px PNG",
+              _png_size(_sdir / _fn) == _want, str(_png_size(_sdir / _fn)))
+    r = client.get("/sw.js")
+    check("pwa service worker: served at the root as JS",
+          r.status_code == 200
+          and "javascript" in r.headers.get("Content-Type", "")
+          and "addEventListener" in r.get_data(as_text=True),
+          str(r.status_code))
+    anon = app.test_client()
+    check("pwa service worker: public (no login wall)",
+          anon.get("/sw.js").status_code == 200)
+    r = client.get("/")
+    pwa_body = r.get_data(as_text=True)
+    check("pwa wiring: base.html links manifest + theme-color + apple-touch-icon + SW",
+          'rel="manifest"' in pwa_body
+          and 'name="theme-color"' in pwa_body
+          and "apple-touch-icon" in pwa_body
+          and 'serviceWorker.register("/sw.js")' in pwa_body)
+
     Path(tmp.name).unlink()
     Path(db.name).unlink()
     import shutil as _shutil

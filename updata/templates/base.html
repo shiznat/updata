@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}updata{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='logo.svg') }}" type="image/svg+xml">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+  <meta name="theme-color" content="#0e1116">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=app_version) }}">
 </head>
 <body>
@@ -30,6 +33,17 @@
     // open-page heartbeat: an open tab counts as "someone connected",
     // keeping the stats sampler running (it pauses when the UI is idle)
     setInterval(() => fetch("/api/ping", {cache: "no-store"}), 30000);
+  </script>
+  <script>
+    // PWA: the service worker lives at /sw.js (root scope — a /static/
+    // copy would only cover /static/). Service workers need a secure
+    // context, so on the plain-HTTP LAN address the registration stays
+    // dormant until updata is reached over HTTPS or localhost.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js");
+      });
+    }
   </script>
 </body>
 </html>
