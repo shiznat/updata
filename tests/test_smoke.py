@@ -1907,6 +1907,18 @@ def test_app():
     check("reboot submitted", r.status_code == 200)
     rid = r.get_json()["job"]["id"]
     check("reboot kind", r.get_json()["job"]["kind"] == "reboot")
+    # v0.68.2: a token-only ha host has no reboot path — the route refuses
+    # and the host page's Reboot host button explains itself
+    r = client.post("/h/ha-box/reboot")
+    check("reboot route refuses a token-only ha host", r.status_code == 400,
+          str(r.status_code))
+    hbox = client.get("/h/ha-box").get_data(as_text=True)
+    check("token-only ha host page: Reboot host disabled with its reason",
+          'id="btn-reboot" disabled' in hbox
+          and "reboot from the HAOS UI" in hbox)
+    fpage = client.get("/h/fake").get_data(as_text=True)
+    check("apt host page: Reboot host stays live",
+          'id="btn-reboot" disabled' not in fpage)
     # the reboot records a marker for the reboot-aware offline alerts
     # (v0.57) — caught while the job runs, before any stats cycle could
     # pop it on recovery
@@ -3637,6 +3649,12 @@ def test_ha():
     check("address: ha no token keeps the ssh form",
           Host(name="h", host="10.0.0.7", type="ha").address
           == "root@10.0.0.7:22")
+    check("ha_token_only: token alone has no reboot path",
+          Host(name="h", host="1.2.3.4", type="ha", token="t").ha_token_only
+          and not Host(name="h", host="1.2.3.4", type="ha", token="t",
+                       user="ops").ha_token_only
+          and not Host(name="h", host="1.2.3.4", type="ha").ha_token_only
+          and not Host(name="h", host="1.2.3.4", type="apt", token="t").ha_token_only)
 
     tkn = "tok-123"
     host, errs = parse_host_form({

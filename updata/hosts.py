@@ -50,6 +50,15 @@ class Host:
             return f"{self.host}:{ha_port(self)} · token"
         return f"{self.user}@{self.host}:{self.port}"
 
+    @property
+    def ha_token_only(self) -> bool:
+        """An ha host monitored by token alone — no SSH user beyond the
+        root default (the address property's convention). It has no
+        reboot path: the reboot job issues `reboot` over SSH, and the
+        Core API can restart Core but not the host."""
+        return (self.type == "ha" and bool(self.token)
+                and (not self.user or self.user == "root"))
+
 
 def load_hosts(path: str | None = None) -> list[Host]:
     """Load hosts from YAML.

@@ -102,7 +102,9 @@ intervals and system-alert thresholds.*
   packages left; reboots are proven via the kernel boot id
 - **Reboot control** — reboot-required detection on every check, amber
   badges, a per-host *Reboot now* button, and wait-for-recovery (polls SSH
-  until the host answers, then re-checks the flag)
+  until the host answers, then re-checks the flag). A token-only HA host
+  has no reboot path — the Core API restarts Core, not the host — so its
+  Reboot host button explains itself and the route refuses with a 400
 - **Auto-update** — opt-in per host: a check that finds items queues an
   upgrade automatically; optionally auto-reboot once it applies (only when
   an installed update requires one). The
