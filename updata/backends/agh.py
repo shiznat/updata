@@ -5,17 +5,23 @@ same HTTP port as the web UI, basic-auth protected by the web users in
 AdGuardHome.yml's ``users:`` list (name + bcrypt hash — there are no API
 tokens and the UI has no user management; users are yml-only):
 
-  * check():   GET /status -> the installed ``version``; POST
-               /version.json {"recheck_now": true} -> VersionInfo
+  * check():   GET /control/status -> the installed ``version``; POST
+               /control/version.json {"recheck_now": true} -> VersionInfo
                {new_version, can_autoupdate, announcement_url}. The
                server caches the version check for a few hours, so the
                flag forces a refresh; an item appears when new_version
                is newer than the installed version.
-  * upgrade(): POST /update -> the in-place auto-upgrade (binary swap +
-               restart; the old executable and config land in a backup
-               directory for rollback). The job polls /status until the
-               version changes — AGH restarts, so DNS blips briefly.
-  * verify():  re-read /status and report the version it landed on.
+  * upgrade(): POST /control/update -> the in-place auto-upgrade (binary
+               swap + restart; the old executable and config land in a
+               backup directory for rollback). The job polls
+               /control/status until the version changes — AGH restarts,
+               so DNS blips briefly.
+  * verify():  re-read /control/status and report the version it landed
+               on.
+
+The API lives under the ``/control`` prefix (the openapi spec's server
+url) — the root paths 404 for an authenticated caller (unauthenticated
+ones 401 before routing, which once made the 404 look like a 401).
 
 Credentials: basic auth with an AGH web user — the host entry's ``user``
 + ``password`` fields (the SSH-less twin of the ha backend's token).
@@ -71,9 +77,9 @@ def _vkey(v: str) -> tuple:
 
 
 def _status_of(base: str, auth, job=None, timeout: int = 15):
-    """GET /status -> ServerStatus dict, or None (job.line on failure)."""
+    """GET /control/status -> ServerStatus dict, or None (job.line on failure)."""
     try:
-        raw = _http_get(base + "/status", auth, timeout=timeout)
+        raw = _http_get(base + "/control/status", auth, timeout=timeout)
         return json.loads(raw)
     except Exception:  # noqa: BLE001
         if job is not None:
@@ -105,7 +111,7 @@ class AghBackend(Backend):
         # so force a refresh
         vi: dict = {}
         try:
-            raw = _http_post(self._base + "/version.json", self._auth,
+            raw = _http_post(self._base + "/control/version.json", self._auth,
                              timeout=20,
                              body=json.dumps({"recheck_now": True}))
             vi = json.loads(raw) or {}
@@ -146,8 +152,8 @@ class AghBackend(Backend):
             # all-mode: only fire when there is actually something to apply
             new = ""
             try:
-                raw = _http_post(self._base + "/version.json", self._auth,
-                                 timeout=20,
+                raw = _http_post(self._base + "/control/version.json",
+                                 self._auth, timeout=20,
                                  body=json.dumps({"recheck_now": False}))
                 vi = json.loads(raw) or {}
                 new = str(vi.get("new_version") or "")
@@ -158,9 +164,9 @@ class AghBackend(Backend):
                 job.rc = 0
                 return
         try:
-            _http_post(self._base + "/update", self._auth, timeout=25)
-            job.line("POST /update accepted — AGH is swapping its binary "
-                     "and restarting (DNS blips briefly)")
+            _http_post(self._base + "/control/update", self._auth, timeout=25)
+            job.line("POST /control/update accepted — AGH is swapping its "
+                     "binary and restarting (DNS blips briefly)")
         except Exception as exc:  # noqa: BLE001
             job.line("update request failed: %s" % exc)
             job.rc = 1

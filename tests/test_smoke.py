@@ -4032,7 +4032,7 @@ def test_agh():
     posted = []
 
     def fake_get(url, auth=None, timeout=12):
-        assert "/status" in url, url
+        assert "/control/status" in url, url
         assert auth == ("updata", "agh-pw"), auth
         return _json.dumps(STATE)
 
