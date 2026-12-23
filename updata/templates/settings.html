@@ -163,7 +163,7 @@
     <span class="dim small">Offline alerts{% if show_intervals %} — when a host stops answering the stats sampler{% else %} — when this host stops answering the stats sampler{% endif %}:</span><br>
     <label class="checkline">
       <input type="checkbox" name="{{ prefix }}offline_enabled" {% if oa.enabled %}checked{% endif %}>
-      notify when {% if not show_intervals %}this host {% endif %}goes offline (and when it comes back)
+      notify when {% if show_intervals %}a host {% else %}this host {% endif %}goes offline (and when it comes back)
     </label>
     <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
       <label>Alert after unreachable for (minutes)
