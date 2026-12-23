@@ -9,6 +9,12 @@ import yaml
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def ha_port(host) -> int:
+    """HA API port: the host's port unless it's the SSH default (22)."""
+    p = getattr(host, "port", None)
+    return p if p and p != 22 else 8123
+
+
 @dataclass
 class Host:
     name: str
@@ -32,6 +38,16 @@ class Host:
 
     @property
     def address(self) -> str:
+        """How the host is actually reached — every card / header /
+        access line renders this. SSH user@host:port for apt/qnap; a
+        token-monitored ha host shows its Core API port + token (the
+        root@host:22 defaults meant nothing there); an ha host that
+        also carries an SSH user (stats) shows the user beside the
+        token."""
+        if self.type == "ha" and self.token:
+            if self.user and self.user != "root":
+                return f"{self.user}@{self.host} · token"
+            return f"{self.host}:{ha_port(self)} · token"
         return f"{self.user}@{self.host}:{self.port}"
 
 

@@ -1590,6 +1590,7 @@ def test_app():
         "  - name: ha-box\n"
         "    host: 10.0.0.50\n"
         "    type: ha\n"
+        "    token: ha-tok-123\n"
         "  - name: pvebox\n"
         "    host: 10.9.9.20\n"
         "    labels:\n"
@@ -1655,6 +1656,8 @@ def test_app():
     check("dashboard 200", r.status_code == 200)
     body = r.get_data(as_text=True)
     check("dashboard lists hosts", all(h in body for h in ("fake", "slow", "qnap1")))
+    check("ha card: token host shows the API port, not root@22",
+          "10.0.0.50:8123 · token" in body)
     check("dashboard meters", 'meter-label">CPU' in body and "21.2%" in body, body[:200])
     check("dashboard meter tiers", "meter-fill ok" in body and "meter-fill hot" in body, body[:200])
     check("card stat chips", "stat-chip" in body and "stat-chip zero" in body, body[:200])
@@ -3550,6 +3553,22 @@ def test_ha():
     check("port default 8123", ha_mod.ha_port(h22) == 8123)
     hset = Host(name="x", host="1.2.3.4", type="ha", port=9582)
     check("port explicit", ha_mod.ha_port(hset) == 9582)
+
+    # address: the conn line reflects how each host is actually reached
+    check("address: apt defaults",
+          Host(name="a", host="10.0.0.9").address == "root@10.0.0.9:22")
+    check("address: qnap with port",
+          Host(name="q", host="10.0.0.8", user="admin", type="qnap",
+               port=2022).address == "admin@10.0.0.8:2022")
+    check("address: ha token-only shows the API port",
+          Host(name="h", host="10.0.0.7", type="ha",
+               token="tok").address == "10.0.0.7:8123 · token")
+    check("address: ha token + ssh user",
+          Host(name="h", host="10.0.0.7", user="youruser", type="ha",
+               token="tok").address == "youruser@10.0.0.7 · token")
+    check("address: ha no token keeps the ssh form",
+          Host(name="h", host="10.0.0.7", type="ha").address
+          == "root@10.0.0.7:22")
 
     tkn = "tok-123"
     host, errs = parse_host_form({

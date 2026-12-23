@@ -30,6 +30,7 @@ import json
 import urllib.request
 
 from . import Backend, CheckResult, UpdateItem
+from updata.hosts import ha_port
 
 # The three supervisor-managed components, by their fixed update entity id.
 CORE_ENTITIES = {
@@ -86,12 +87,6 @@ def _vkey(v: str) -> tuple:
         digits = "".join(ch for ch in chunk if ch.isdigit())
         parts.append(int(digits) if digits else 0)
     return tuple(parts)
-
-
-def ha_port(host) -> int:
-    """HA API port: the host's port unless it's the SSH default (22)."""
-    p = getattr(host, "port", None)
-    return p if p and p != 22 else 8123
 
 
 def ha_current_version(host) -> str | None:
