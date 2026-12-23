@@ -1443,6 +1443,16 @@ def test_app():
     check("syspanel responsive: stacks below 900px",
           "@media (min-width: 900px)" in css
           and ".syscol-storage" in css)
+    # the syspanel bars tier off the same effective thresholds as the
+    # dashboard meters — fake host: cpu/mem ok, / (71%) hot, /var/lib/vz
+    # (50% >= max(40, 70-20)) warn, so all three tiers appear
+    check("syspanel bars tier like the dashboard meters",
+          "statbar-fill ok" in body and "statbar-fill warn" in body
+          and "statbar-fill hot" in body)
+    check("syspanel tier colours in css (dashboard palette)",
+          ".statbar-fill.ok { background: var(--green); }" in css
+          and ".statbar-fill.warn { background: var(--amber); }" in css
+          and ".sysrow .mono.hot { color: var(--red); }" in css)
     import re as _re
     check("mobile table: origin column classed + hidden below 640px",
           'class="col-origin"' in body

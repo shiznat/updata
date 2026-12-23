@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (575 checks), but it
+> progresses — the code is complete and smoke-tested (579 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -154,9 +154,10 @@ intervals and system-alert thresholds.*
 - **Settings hub** — username, password and server port from `/settings`;
   no config-file digging for the UI's own knobs
 - **System info + threshold alerts** — configurable sampler (default 60s;
-  CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages,
-  threshold-coloured CPU/MEM/DISK **meters** on dashboard cards, and
-  Discord alerts on disk/mem/CPU-sustained thresholds
+  CPU/mem/disk/uptime over one SSH round-trip), stat bars on host pages
+  tiered in the same green/amber/red palette as the dashboard's
+  threshold-coloured CPU/MEM/DISK **meters**, and Discord alerts on
+  disk/mem/CPU-sustained thresholds
 - **Mobile layout** — under 640px the package tables stack into cards
   (item + badge, then `current → available` flowing as one line), the
   hosts management table stacks the same way, the settings grid collapses
@@ -483,7 +484,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (575 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (579 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

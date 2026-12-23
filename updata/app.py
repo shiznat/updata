@@ -623,6 +623,15 @@ def create_app() -> Flask:
             for e in history
             if e["kind"] == "upgrade" and e["detail"].get("installed")
         ]
+        # effective alert thresholds drive the syspanel bar colours — the same
+        # tiers the dashboard meters use (the dashboard is canonical)
+        sa = notify.config().get("system_alerts", {})
+        th = alert_thresholds(h, sa)
+        thresholds = {
+            "cpu": th.get("cpu_pct") or 85,
+            "mem": th.get("mem_pct") or 90,
+            "disk": th.get("disk_pct") or 90,
+        }
         return render_template(
             "host.html",
             host=h,
@@ -630,6 +639,7 @@ def create_app() -> Flask:
             active=mgr.active_for_host(name),
             history=history,
             installed_events=installed_events,
+            th=thresholds,
             git_head=git_head,
             now=time.time(),
         )

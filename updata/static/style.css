@@ -347,8 +347,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .sylabel { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statbar { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; height: 12px; overflow: hidden; }
+/* tier colours match the dashboard .meter-fill tiers — the host syspanel and
+   the dashboard meters show the same stats, so they share one palette */
 .statbar-fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.statbar-fill.ok { background: var(--green); }
+.statbar-fill.warn { background: var(--amber); }
 .statbar-fill.hot { background: var(--red); }
+.sysrow .mono.ok { color: var(--green); }
+.sysrow .mono.warn { color: var(--amber); }
+.sysrow .mono.hot { color: var(--red); }
 
 /* -- mfa / totp ---------------------------------------------------------------- */
 .qrbox { background: #fff; padding: 10px; border-radius: 8px; display: inline-block; }
