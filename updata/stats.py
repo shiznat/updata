@@ -143,6 +143,22 @@ def parse_stats(out: str) -> dict | None:
     avail = mem.get("avail")
     mem_pct = (round((1 - avail / total) * 100, 1)
                if total and avail is not None else None)
+    # one row per device: the same block device mounted at several points
+    # (the ASWT addon container df's /dev/sda8 fifteen ways — bind mounts
+    # of the host data partition) is one filesystem, and repeating it would
+    # repeat the card rows and fire the disk alert once per mount.
+    # Representative: skip file-level binds (/etc/*, /run/*), then the
+    # shortest mount — "/" wins on normal hosts, /ssl here.
+    def _rep_key(d: dict) -> tuple:
+        m = d["mount"]
+        return (m.startswith("/etc/") or m.startswith("/run/"), len(m))
+
+    by_dev: dict[str, dict] = {}
+    for d in disks:
+        cur = by_dev.get(d["device"])
+        if cur is None or _rep_key(d) < _rep_key(cur):
+            by_dev[d["device"]] = d
+    disks = list(by_dev.values())
     return {
         "cpu_pct": cpu_pct(cpu_samples),
         "load1": load1,

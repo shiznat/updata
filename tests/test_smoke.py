@@ -1304,6 +1304,20 @@ def test_stats():
     check("network mounts excluded",
           all(d["mount"] not in ("/mnt/ha_config", "/mnt/storage")
               for d in snap["disks"]), str(snap["disks"]))
+    # v0.68.4: one row per device — the ASWT addon container df's one
+    # partition fifteen ways (bind mounts of the host data partition).
+    # Representative: shortest mount, file-level binds (/etc/*, /run/*)
+    # ranked last.
+    BIND_OUT = STATS_OUTPUT.replace(
+        "/dev/sda2 1024000 512000 512000 50% /var/lib/vz",
+        "/dev/sda1 41287680 29000000 12287680 71% /data\n"
+        "/dev/sda1 41287680 29000000 12287680 71% /addons\n"
+        "/dev/sda1 41287680 29000000 12287680 71% /etc/hosts\n"
+        "/dev/sda2 1024000 512000 512000 50% /var/lib/vz")
+    bsnap = parse_stats(BIND_OUT)
+    check("bind mounts collapse per device",
+          [d["mount"] for d in bsnap["disks"]] == ["/", "/var/lib/vz"],
+          str([d["mount"] for d in bsnap["disks"]]))
     check("parse uptime", snap["uptime_s"] == 123456.78)
     check("garbage -> None", parse_stats("hello") is None)
     check("cpu single sample", cpu_pct([[1, 1, 1, 1, 0, 0, 0, 0]]) is None)
