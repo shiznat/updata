@@ -22,7 +22,9 @@ HEADER = """\
 # Fields: name, host, port, user, key_file, password, sudo, sudo_password,
 #         labels, type (apt|qnap|ha), firmware_image (qnap only),
 #         token (ha only), alerts (per-host threshold overrides),
-#         self (the machine updata runs on — off the fleet list).
+#         self (the machine updata runs on — off the fleet list),
+#         auto_update / auto_reboot / auto_items (auto-update opt-in;
+#         auto_items blank = all updatable, qnap auto-updates qpkgs only).
 # Saving from the UI rewrites this file (comments are not preserved).
 """
 
@@ -54,6 +56,12 @@ def host_to_dict(h: Host) -> dict:
         d["alerts"] = h.alerts
     if h.self:
         d["self"] = True
+    if h.auto_update:
+        d["auto_update"] = True
+    if h.auto_reboot:
+        d["auto_reboot"] = True
+    if h.auto_items:
+        d["auto_items"] = list(h.auto_items)
     return d
 
 

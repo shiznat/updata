@@ -7,6 +7,7 @@
     <h1>{{ host.name }} <span class="tag">{{ host.type }}</span></h1>
     <div class="dim mono">{{ host.address }}{% if host.sudo %} · sudo{% endif %}</div>
     {% for label in host.labels %}<span class="tag">{{ label }}</span>{% endfor %}
+    {% if host.auto_update %}<span class="tag" title="{% if host.auto_items %}auto-update: {{ host.auto_items | join(', ') }}{% else %}auto-update: all updatable items{% endif %}{% if host.auto_reboot %}; reboots after applying{% endif %}">⟳ auto-update{% if host.auto_reboot %} + reboot{% endif %}</span>{% endif %}
   </div>
   <div class="host-summary">
     {% if state.error %}

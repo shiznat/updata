@@ -25,6 +25,9 @@ class Host:
     token: str | None = None  # ha only: long-lived access token
     alerts: dict = field(default_factory=dict)  # per-host system-alert overrides
     self: bool = False  # the machine updata runs on — local exec, off the fleet list
+    auto_update: bool = False  # chain an upgrade when a check finds targets
+    auto_reboot: bool = False  # reboot after an auto-update applies
+    auto_items: list[str] = field(default_factory=list)  # item names; empty = all updatable
 
     @property
     def address(self) -> str:
@@ -79,6 +82,10 @@ def load_hosts(path: str | None = None) -> list[Host]:
                 token=h.get("token"),
                 alerts=h.get("alerts") or {},
                 self=bool(h.get("self", False)),
+                auto_update=bool(h.get("auto_update", False)),
+                auto_reboot=bool(h.get("auto_reboot", False)),
+                auto_items=[str(x).strip() for x in (h.get("auto_items") or [])
+                            if str(x).strip()],
             )
         )
     if not hosts:

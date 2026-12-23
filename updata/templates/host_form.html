@@ -79,6 +79,18 @@
       <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
       sudo — user is not root
     </label>
+    <label class="checkline">
+      <input type="checkbox" name="auto_update" {% if host and host.auto_update %}checked{% endif %}>
+      auto-update — apply updates automatically when a check finds them
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="auto_reboot" {% if host and host.auto_reboot %}checked{% endif %}>
+      auto-reboot after an update applies
+    </label>
+    <label>Auto-update items <span class="dim">(blank = all updatable)</span>
+      <input name="auto_items" placeholder="comma-separated item names"
+             value="{{ host.auto_items | join(', ') if host else (form.get('auto_items', '') if form else '') }}">
+    </label>
   </div>
   <div class="form-actions">
     <button class="btn" type="submit">{{ 'Save changes' if host else 'Add host' }}</button>

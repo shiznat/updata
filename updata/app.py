@@ -129,6 +129,8 @@ def parse_host_form(f, existing: Host | None = None):
     # synthesized or set in hosts.yaml; preserve the existing host's flag.
     is_self = existing.self if existing is not None else False
     labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
+    auto_items = [s.strip() for s in (f.get("auto_items") or "").split(",")
+                  if s.strip()]
 
     pw = f.get("password") or None
     spw = f.get("sudo_password") or None
@@ -174,8 +176,27 @@ def parse_host_form(f, existing: Host | None = None):
         token=tok,
         alerts=alerts,
         self=is_self,
+        auto_update=f.get("auto_update") == "on",
+        auto_reboot=f.get("auto_reboot") == "on",
+        auto_items=auto_items,
     )
     return (None if errors else host), errors
+
+
+def auto_update_targets(host, result) -> list[str]:
+    """Item names an auto-update host should apply from a check result.
+
+    Empty auto_items means all updatable items. QNAP auto-updates qpkgs
+    only — "QTS firmware" is a deliberate manual action (it needs the .img
+    staged on the NAS), so it is never auto-flashed.
+    """
+    sel = {s.strip() for s in getattr(host, "auto_items", []) if s and s.strip()}
+    items = [i for i in result.items if i.updatable]
+    if (getattr(host, "type", None) or "apt") == "qnap":
+        items = [i for i in items if i.kind == "qpkg"]
+    if not sel:
+        return [i.name for i in items]
+    return [i.name for i in items if i.name in sel]
 
 
 def create_app() -> Flask:
@@ -338,6 +359,15 @@ def create_app() -> Flask:
                         job.line(line)
                 except Exception as exc:  # noqa: BLE001
                     job.line(f"notify failed: {type(exc).__name__}: {exc}")
+        # auto-update: the host opted in and the check found targets —
+        # chain an upgrade job. The scheduled check is the usual trigger,
+        # but a manual check or check-all chains it too.
+        if getattr(job.host_obj, "auto_update", False):
+            targets = auto_update_targets(job.host_obj, result)
+            if targets:
+                job.line(f"auto-update: {len(targets)} target(s) — queuing upgrade")
+                mgr.submit(job.host, "upgrade", job_upgrade,
+                           host_obj=job.host_obj, packages=targets)
 
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
@@ -365,6 +395,10 @@ def create_app() -> Flask:
                     remaining=len(result.items) if result else None,
                     verified=job.verified,
                     installed=job.installed)
+        # auto-reboot: opted in and a reboot is pending — chain a reboot job
+        if getattr(job.host_obj, "auto_reboot", False) and job.reboot_required:
+            job.line("auto-reboot: reboot required — queuing reboot")
+            mgr.submit(job.host, "reboot", job_reboot, host_obj=job.host_obj)
 
     def job_reboot(job) -> None:
         host = job.host_obj

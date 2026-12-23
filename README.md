@@ -87,6 +87,13 @@ intervals and system-alert thresholds.*
   kernel packages that triggered it), amber badges on the dashboard, a
   per-host *Reboot now* button, and wait-for-recovery: the reboot job polls
   SSH until the host answers again (15 min cap) and re-checks the flag
+- **Auto-update** — opt-in per host from the edit form: when a check finds
+  updatable items, an upgrade is queued automatically (on the scheduled
+  check interval or any manual *Check*). Name specific items (blank = all
+  updatable), or leave it to take everything; on QNAP only App Center qpkgs
+  are auto-applied — a firmware flash needs a staged `.img`, so it stays a
+  deliberate manual action. Optionally **auto-reboot** once an update applies.
+  Opted-in hosts carry a `⟳ auto-update` tag on the dashboard and host page
 - **Update history** — persistent SQLite event log (upgrades with package
   lists, reboots, checks) shown per host; survives restarts. Upgrades also
   capture **what was actually installed** from the apt stream

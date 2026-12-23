@@ -1999,6 +1999,125 @@ def test_hosts():
     Path(db.name).unlink()
 
 
+def test_auto_update():
+    print("auto-update:")
+    import os
+    import tempfile
+
+    from updata.app import auto_update_targets
+    from updata.backends import CheckResult, UpdateItem
+    from updata.hosts import Host
+    from updata.store import host_to_dict
+
+    # -- unit: target selection ------------------------------------------
+    res = CheckResult(items=[
+        UpdateItem("bash", "1", "2", "x"),
+        UpdateItem("acl", "1", "2", "x"),
+        UpdateItem("libssl3", "1", "2", "x", updatable=False),
+    ])
+    ah = Host(name="a", host="10.9.9.1", auto_update=True)
+    check("apt: blank items = all updatable",
+          auto_update_targets(ah, res) == ["bash", "acl"],
+          str(auto_update_targets(ah, res)))
+    ah2 = Host(name="a2", host="10.9.9.2", auto_update=True, auto_items=["bash"])
+    check("apt: selected items only",
+          auto_update_targets(ah2, res) == ["bash"],
+          str(auto_update_targets(ah2, res)))
+    check("apt: non-updatable excluded",
+          "libssl3" not in auto_update_targets(ah, res))
+
+    qres = CheckResult(items=[
+        UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap", kind="firmware"),
+        UpdateItem("Plex Media Server", "1.41", "1.42", "app center", kind="qpkg"),
+        UpdateItem("HBS 3", "5.2.2", "5.2.3", "app center", kind="qpkg"),
+    ])
+    qh = Host(name="q", host="10.9.9.3", type="qnap", auto_update=True)
+    check("qnap: qpkgs only, firmware never auto-flashed",
+          auto_update_targets(qh, qres) == ["Plex Media Server", "HBS 3"],
+          str(auto_update_targets(qh, qres)))
+    qh2 = Host(name="q2", host="10.9.9.4", type="qnap", auto_update=True,
+               auto_items=["Plex Media Server"])
+    check("qnap: selected item only",
+          auto_update_targets(qh2, qres) == ["Plex Media Server"],
+          str(auto_update_targets(qh2, qres)))
+
+    # -- unit: store round-trip ------------------------------------------
+    h = Host(name="au", host="10.9.9.5", auto_update=True, auto_reboot=True,
+             auto_items=["bash", "acl"])
+    d = host_to_dict(h)
+    check("store: auto fields serialized",
+          d.get("auto_update") is True and d.get("auto_reboot") is True
+          and d.get("auto_items") == ["bash", "acl"], str(d))
+    dp = host_to_dict(Host(name="p", host="10.9.9.6"))
+    check("store: auto fields omitted when default",
+          "auto_update" not in dp and "auto_reboot" not in dp
+          and "auto_items" not in dp, str(dp))
+
+    # -- app level: check chains an upgrade; auto_reboot chains a reboot --
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write(
+        "hosts:\n"
+        "  - name: autohost\n"
+        "    host: 10.9.9.30\n"
+        "    user: root\n"
+        "    auto_update: true\n"
+        "    auto_reboot: true\n"
+    )
+    tmp.close()
+    pw = "smoke-test-pass"
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = tempfile.mkdtemp() + "/h.db"
+    os.environ["UPDATA_KEYS"] = tempfile.mkdtemp()
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_PASSWORD"] = pw
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.rebooted.clear()
+    FakeSSH.upgraded.clear()
+    FakeSSH.dist_done.clear()
+    FakeSSH.qpkg_upgraded.clear()
+    import updata.app as app_mod
+    app = app_mod.create_app()
+    app.testing = True
+    client = app.test_client()
+    client.post("/login", data={"password": pw})
+
+    autohost = next(h for h in load_hosts(tmp.name) if h.name == "autohost")
+    check("yaml: auto flags loaded",
+          autohost.auto_update and autohost.auto_reboot,
+          str((autohost.auto_update, autohost.auto_reboot)))
+    body = client.get("/hosts/autohost/edit").get_data(as_text=True)
+    check("edit form: auto checkboxes checked + items field",
+          'name="auto_update" checked' in body
+          and 'name="auto_reboot" checked' in body
+          and 'name="auto_items"' in body)
+
+    # a check chains the upgrade; the upgrade flags a reboot; auto_reboot
+    # chains the reboot — wait for the whole chain to settle
+    r = client.post("/h/autohost/check")
+    check("auto: check submitted", r.status_code == 200)
+    cid = r.get_json()["job"]["id"]
+    for _ in range(150):
+        if "autohost" in FakeSSH.rebooted:
+            break
+        time.sleep(0.1)
+    clog = [l["text"] for l in
+            client.get(f"/api/jobs/{cid}").get_json()["job"]["log"]]
+    check("auto: check queued an upgrade",
+          any("queuing upgrade" in t for t in clog), str(clog[-5:]))
+    check("auto: upgrade applied packages",
+          bool(FakeSSH.upgraded.get("autohost")),
+          str(FakeSSH.upgraded.get("autohost")))
+    check("auto: reboot chained after upgrade",
+          "autohost" in FakeSSH.rebooted, str(FakeSSH.rebooted))
+
+    # the ⟳ auto-update tag marks the host on its page
+    hbody = client.get("/h/autohost").get_data(as_text=True)
+    check("auto: host page shows the auto-update tag",
+          "⟳ auto-update" in hbody, "tag missing")
+
+    Path(tmp.name).unlink()
+
+
 def test_selfreboot():
     print("self-reboot verification:")
     import json
@@ -2759,6 +2878,7 @@ test_sessions()
 test_mfa()
 test_app()
 test_hosts()
+test_auto_update()
 test_selfreboot()
 test_selfupdate()
 test_state()
