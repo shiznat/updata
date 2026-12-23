@@ -1453,6 +1453,15 @@ def test_app():
           origin_cells and all("tag-sec" not in c for c in origin_cells)
           and "tag-sec" in body,
           str(origin_cells[:2]))
+    hosts_body = client.get("/hosts").get_data(as_text=True)
+    settings_body = client.get("/settings").get_data(as_text=True)
+    check("mobile audit: hosts table + settings grid classed for stacking",
+          "hosts-table" in hosts_body and "settings-grid" in settings_body)
+    check("mobile audit: mono wraps, hosts/settings stack, topbar nowrap",
+          "0.92em; overflow-wrap: anywhere" in css
+          and ".hosts-table tbody tr" in css
+          and ".fgrid.settings-grid { grid-template-columns: 1fr !important; }" in css
+          and ".topbar .btn { white-space: nowrap; }" in css)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body

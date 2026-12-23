@@ -159,8 +159,10 @@ intervals and system-alert thresholds.*
   Discord alerts on disk/mem/CPU-sustained thresholds
 - **Mobile layout** — under 640px the package tables stack into cards
   (item + badge, then `current → available` flowing as one line), the
-  Origin/Source column drops, and the topbar sheds its sub-label, so a
-  phone reads the updates without zooming the page out
+  hosts management table stacks the same way, the settings grid collapses
+  to one column, long mono paths and env-var names wrap instead of blowing
+  out a narrow column, and the topbar sheds its sub-label and stops wrapping
+  its buttons — every page fits a phone viewport without zooming out
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)

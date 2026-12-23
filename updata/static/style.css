@@ -22,7 +22,10 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .btn:hover { text-decoration: none; }
-.mono { font-family: var(--mono); font-size: 0.92em; }
+/* overflow-wrap: anywhere lets long mono runs (key paths, env-var names,
+   file paths) break instead of blowing out a narrow column — it only breaks
+   when the content can't fit, so wide layouts are unaffected */
+.mono { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
 .dim { color: var(--dim); }
 .small { font-size: 12px; }
 .spacer { flex: 1; }
@@ -149,6 +152,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .pkgs .tag { white-space: nowrap; }
   .col-check { width: 26px; }
   .brand-sub { display: none; }
+  .topbar .btn { white-space: nowrap; }
   #pkg-table thead, #appcenter-table thead { display: none; }
   #pkg-table tbody tr, #appcenter-table tbody tr {
     display: block; padding: 8px; border-bottom: 1px solid #21262e;
@@ -172,6 +176,20 @@ input[type="checkbox"] { accent-color: var(--accent); }
   }
   #pkg-table .col-origin, #appcenter-table .col-origin { display: none; }
   #pkg-table td[colspan], #appcenter-table td[colspan] { display: block; }
+  /* hosts management table stacks into cards: name + type, address, then
+     labels + actions — the actions column's fixed width plus the other
+     columns' min-content overflowed a phone viewport */
+  .hosts-table thead { display: none; }
+  .hosts-table tbody tr {
+    display: block; padding: 10px 12px; border-bottom: 1px solid #21262e;
+  }
+  .hosts-table tbody tr:last-child { border-bottom: none; }
+  .hosts-table td { display: inline; padding: 0; border-bottom: none; vertical-align: middle; }
+  .hosts-table td:nth-child(2)::after, .hosts-table td:nth-child(3)::after { content: ""; display: block; }
+  .hosts-table td[colspan] { display: block; }
+  /* settings: the Account / Where-things-live grid stacks to one column —
+     !important because the base 1fr 1fr rule sits later in the file */
+  .fgrid.settings-grid { grid-template-columns: 1fr !important; }
 }
 
 /* host info panel */
@@ -192,6 +210,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .form-title { font-size: 17px; margin: 30px 0 12px; }
 .hostform { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 18px; }
+.fgrid.settings-grid { grid-template-columns: 1fr 1fr; }
 .hostform label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
 .hostform label[hidden] { display: none; }
 .hostform input, .hostform select {
