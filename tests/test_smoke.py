@@ -1566,7 +1566,8 @@ def test_app():
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body
-          and body.index('id="btn-shell"') < body.index('id="jobpanel"'))
+          and body.index('id="btn-shell"') < body.index('id="jobpanel"')
+          and ">Live shell<" in body)
     check("css cache-bust", "style.css?v=" in body)
     # logo: the stacked-arrow mark is the favicon AND the topbar brand icon
     check("logo: favicon link + topbar brand icon",

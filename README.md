@@ -80,9 +80,9 @@ intervals and system-alert thresholds.*
     installs; anything pending fires the **ha** notification category
 - Live job logs (background thread per job, polled every 2s) — plus a
   **live shell**: a terminal-style overlay streams the job output as it
-  runs; it opens when an upgrade starts (any backend) and via the job
-  panel's **live shell** button for any running job — closing it just
-  minimizes (the job keeps running)
+  runs; it opens when an upgrade starts (any backend) and via the toolbar's
+  **Live shell** button for any running job — closing it just minimizes
+  (the job keeps running)
 - **Reboot control** — reboot-required detection on every check (with the
   kernel packages that triggered it), amber badges on the dashboard, a
   per-host *Reboot now* button, and wait-for-recovery: the reboot job polls
