@@ -1,5 +1,5 @@
-"""Home Assistant backend — Core, HAOS, Supervisor, add-ons, HACS and device
-firmware via the HA Core REST API's ``update.*`` entities.
+"""Home Assistant backend — Core, HAOS, Supervisor, add-ons, Marketplace
+repos and device firmware via the HA Core REST API's ``update.*`` entities.
 
 HAOS runs a Supervisor that manages everything below HA Core, but the
 Supervisor API is isolated on its internal Docker network and HA Core's
@@ -9,15 +9,19 @@ as an ``update.*`` entity, readable and installable through the Core REST API
 with the same Bearer token:
 
   * check():   ``GET /api/states``, filter the ``update.*`` entities,
-               categorize them (core / addon / hacs / firmware) and list the
-               ones carrying an update (state == "on").
+               categorize them (core / addon / marketplace / firmware /
+               integration) and list the ones carrying an update (state
+               == "on").
   * upgrade(): ``POST /api/services/update/install`` on the selected entities.
   * verify():  re-read and report what is still pending — installs apply
                asynchronously inside Home Assistant.
 
 Categories: the three supervisor-managed components (Supervisor, Core, OS) by
-their fixed entity ids; add-ons (a title, no release_url); HACS repos (a
-release_url); and device firmware (``device_class: firmware``). A Core or
+their fixed entity ids; Marketplace repos (a release_url — the built-in
+Marketplace integration, HACS from HA 2026.11, exposes one update entity per
+installed repo); add-ons (a title, no release_url); device firmware
+(``device_class: firmware``); and anything else — an integration-provided
+update entity, e.g. the Plex server's — as ``integration``. A Core or
 container install without a Supervisor simply exposes fewer entities; the
 running HA version still comes from ``/api/`` for the info panel.
 """
@@ -37,15 +41,17 @@ CORE_ENTITIES = {
 _ORIGIN = {
     "core": "home assistant",
     "addon": "haos add-on",
-    "hacs": "hacs",
+    "marketplace": "marketplace",
     "firmware": "device firmware",
+    "integration": "integration",
 }
 # category -> info-panel label
 _INFO_LABEL = {
     "core": "Core/Supervisor/OS",
     "addon": "Add-ons",
-    "hacs": "HACS",
+    "marketplace": "Marketplace",
     "firmware": "Device firmware",
+    "integration": "Integrations",
 }
 
 
@@ -112,19 +118,24 @@ def ha_current_version(host) -> str | None:
 
 
 def _categorize(entity_id: str, attrs: dict) -> str:
-    """core / addon / hacs / firmware from the entity id + attributes.
+    """core / addon / marketplace / firmware / integration.
 
     Supervisor/Core/OS have fixed entity ids; device firmware carries
-    ``device_class: firmware``; add-ons expose a title and no release_url;
-    everything else with a release_url is a HACS repo.
+    ``device_class: firmware``; a release_url marks a Marketplace repo (the
+    built-in Marketplace integration — HACS from HA 2026.11 — exposes one
+    update entity per installed repo); a title without a release_url is an
+    add-on; anything else is an integration-provided update entity (e.g.
+    the Plex server's).
     """
     if entity_id in CORE_ENTITIES:
         return "core"
     if attrs.get("device_class") == "firmware":
         return "firmware"
-    if attrs.get("release_url") is None and attrs.get("title"):
+    if attrs.get("release_url") is not None:
+        return "marketplace"
+    if attrs.get("title"):
         return "addon"
-    return "hacs"
+    return "integration"
 
 
 class HaBackend(Backend):
@@ -181,7 +192,7 @@ class HaBackend(Backend):
         if cur:
             info["HA version"] = cur
             job.line("running HA %s" % cur)
-        for cat in ("core", "addon", "hacs", "firmware"):
+        for cat in ("core", "addon", "marketplace", "firmware", "integration"):
             if counts.get(cat):
                 info[_INFO_LABEL[cat]] = str(counts[cat])
         if not items:

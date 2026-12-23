@@ -81,8 +81,8 @@ intervals and system-alert thresholds.*
   App Center qpkgs enumerated from `qpkg.conf` with prefix-aware version
   comparison against an external feed (Plex) or the local catalog
 - `ha` — Home Assistant: the whole stack (Core, HAOS, Supervisor, add-ons,
-  HACS, device firmware) over the REST API's `update.*` entities behind a
-  Bearer long-lived token — no SSH. See **Home Assistant**
+  Marketplace repos, device firmware) over the REST API's `update.*`
+  entities behind a Bearer long-lived token — no SSH. See **Home Assistant**
 
 **Updates, jobs & verification**
 
@@ -483,8 +483,8 @@ addressed (127.0.0.1, LAN IP, or hostname).
 ## Home Assistant
 
 updata can watch a Home Assistant instance and check/update the whole stack
-— HA Core, the host OS, the Supervisor, add-ons, HACS repositories and
-device firmware — over the HA Core REST API's `update.*` entities. No SSH
+— HA Core, the host OS, the Supervisor, add-ons, Marketplace repositories
+and device firmware — over the HA Core REST API's `update.*` entities. No SSH
 to the HAOS install and no Supervisor API access: HA Core exposes every
 updatable component as an `update.*` entity, readable and installable
 behind the same Bearer long-lived token (the access method — address, port,
@@ -492,7 +492,8 @@ token, optional host stats — is covered under **Endpoint access**).
 
 The check reads `GET /api/states`, filters the `update.*` entities and
 lists the ones carrying an update, categorised as **Core/Supervisor/OS**,
-**add-ons**, **HACS** or **device firmware**. *Update selected* fires
+**add-ons**, **Marketplace**, **device firmware** or **Integrations**.
+*Update selected* fires
 `POST /api/services/update/install` on the chosen entities; Home Assistant
 applies installs asynchronously, so a re-check right after may still list
 them. (The Supervisor API itself lives on HAOS's internal Docker network
@@ -503,7 +504,18 @@ host).
 
 Device firmware (Shelly, UniFi, Zigbee, …) shows up as its own category,
 so you can update a handful of devices without flashing the whole stack —
-or leave it and update only Core, add-ons and HACS.
+or leave it and update only Core, add-ons and Marketplace.
+
+Community repos ride the same route: since HA 2026.11 HACS is the built-in
+**Marketplace** integration, and it exposes one `update.*` entity per
+installed repo — integrations and cards alike — so Marketplace updates are
+checked and installed like any other category. Two notes: a headless
+`update.install` (a long-lived token carries no user context) needs the
+first-run Marketplace warning to have been accepted by some user in the UI
+at least once; and a batch install attempts every entity and reports the
+first failure — a re-check shows what is still pending. An update entity
+with neither a title nor a release link (the Plex integration's server
+update, for example) is categorised **Integrations**, not Marketplace.
 
 ## Layout
 
@@ -581,6 +593,12 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 **Landed** — recently shipped:
 
+- **Marketplace + custom-integration updates** (v0.65) — HACS became the
+  built-in Marketplace integration in HA 2026.11, exposing one `update.*`
+  entity per installed repo, so the existing HA backend already checks and
+  installs them: the category renames HACS → Marketplace, and
+  integration-provided update entities (no title, no release link — e.g.
+  the Plex server's) get their own bucket instead of falling through to it
 - **QNAP: automatic firmware image download** (v0.64) — the check reads the
   model's own block from the live-update XML and Update downloads, stages
   and flashes it itself: wget on the NAS with mirror fallback, unzip the
@@ -589,9 +607,6 @@ cd deploy && docker compose up -d  # build + start on :8099
 
 **Still to build** — the iteration candidates that haven't landed:
 
-- **HACS (marketplace) + custom-integration updates** — HACS repos and
-  custom integrations update through HACS's own mechanism, separate from the
-  Supervisor's `update.*` entities; not yet wired
 - **Holds / pins + download-size preview** — respect `apt-mark hold` when
   listing and upgrading, and preview the download size (`apt-get -s`) before
   committing

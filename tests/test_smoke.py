@@ -3452,8 +3452,9 @@ def test_ha():
         a.update(attrs)
         return {"entity_id": eid, "state": state, "attributes": a}
 
-    # the update.* entity set: core + addon + hacs + firmware pending, with
-    # supervisor / os / garage-lights up to date alongside them
+    # the update.* entity set: core + addon + marketplace + firmware pending,
+    # with supervisor / os / garage-lights and an integration-provided
+    # update entity up to date alongside them
     PENDING = [
         _st("update.home_assistant_core_update", "on", "2026.12.3", "2026.12.4"),
         _st("update.home_assistant_supervisor_update", "off",
@@ -3468,6 +3469,9 @@ def test_ha():
             device_class="firmware"),
         _st("update.garage_lights_firmware", "off", "2.2.2", "2.2.2",
             device_class="firmware"),
+        # integration-provided (no title, no release_url) — e.g. the Plex
+        # server's update entity; up to date, so it counts but never lists
+        _st("update.stitchbox_update", "off", "1.43.6", "1.43.6"),
     ]
 
     def fake_states(url, token=None, timeout=12):
@@ -3510,7 +3514,7 @@ def test_ha():
               "update.home_assistant_core_update" in names, str(names))
         check("states: addon item",
               "update.samba_share_update" in names, str(names))
-        check("states: hacs item",
+        check("states: marketplace item",
               "update.power_flow_card_plus_update" in names, str(names))
         check("states: firmware item",
               "update.front_door_light_firmware" in names, str(names))
@@ -3521,13 +3525,15 @@ def test_ha():
         check("states: kinds ha", all(i.kind == "ha" for i in res.items))
         check("states: origins",
               {i.origin for i in res.items} == {"home assistant", "haos add-on",
-                                                "hacs", "device firmware"},
+                                                "marketplace", "device firmware"},
               str({i.origin for i in res.items}))
         check("states: info version", res.info.get("HA version") == "2026.12.3")
         check("states: info counts",
               res.info.get("Add-ons") == "1"
               and res.info.get("Device firmware") == "2"
-              and res.info.get("Core/Supervisor/OS") == "3",
+              and res.info.get("Core/Supervisor/OS") == "3"
+              and res.info.get("Marketplace") == "1"
+              and res.info.get("Integrations") == "1",
               str(res.info))
 
         # categorize unit
@@ -3537,8 +3543,15 @@ def test_ha():
               ha_mod._categorize("x", {"device_class": "firmware"}) == "firmware")
         check("categorize addon",
               ha_mod._categorize("x", {"title": "T", "release_url": None}) == "addon")
-        check("categorize hacs",
-              ha_mod._categorize("x", {"release_url": "https://x"}) == "hacs")
+        check("categorize marketplace",
+              ha_mod._categorize("x", {"release_url": "https://x"})
+              == "marketplace")
+        check("categorize title+release_url -> marketplace",
+              ha_mod._categorize("x", {"title": "T",
+                                       "release_url": "https://x"})
+              == "marketplace")
+        check("categorize integration",
+              ha_mod._categorize("x", {}) == "integration")
 
         # classify (notifications)
         findings = NotifyManager.classify(res, {"ha": True})
