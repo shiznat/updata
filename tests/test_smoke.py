@@ -1621,6 +1621,10 @@ def test_app():
           and ".card-title { font-size: 17px; font-weight: 600; color: var(--accent);" in css
           and ".host-head h1 { color: var(--accent); }" in css
           and ".hostkey-head b.mono { color: var(--accent); }" in css)
+    check("topbar: brand + actions ride the 1100px content column",
+          'class="topbar-inner"' in body
+          and ".topbar-inner {" in css
+          and "max-width: 1100px; margin: 0 auto; padding: 10px 20px;" in css)
     dash_body = client.get("/").get_data(as_text=True)
     check("upgrades badge drops orange for blue (host names own accent)",
           'class="num info"' in dash_body

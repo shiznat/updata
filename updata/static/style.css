@@ -34,9 +34,16 @@ a:hover { text-decoration: underline; }
 
 /* topbar */
 .topbar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   background: var(--panel); position: sticky; top: 0; z-index: 10;
+}
+/* the bar's contents ride the same 1100px column as <main> — same
+   border-box, max-width and 20px side padding — so the brand and the
+   action buttons land on the edges of the content column instead of the
+   viewport edges on wide screens */
+.topbar-inner {
+  display: flex; align-items: center; gap: 10px;
+  max-width: 1100px; margin: 0 auto; padding: 10px 20px;
 }
 /* the brand is a lockup: the stacked-arrow mark + the wordmark */
 .brand { display: inline-flex; align-items: center; gap: 7px;
