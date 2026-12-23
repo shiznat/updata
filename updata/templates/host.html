@@ -46,6 +46,7 @@
 {% set sy = state.system %}
 <h2 class="form-title">System</h2>
 <div class="syspanel">
+  <div class="sysgroup">CPU &amp; memory</div>
   <div class="sysrow">
     <span class="sylabel">CPU</span>
     <div class="statbar"><div class="statbar-fill{% if sy.cpu_pct is not none and sy.cpu_pct >= 85 %} hot{% endif %}" style="width:{{ sy.cpu_pct if sy.cpu_pct is not none else 0 }}%"></div></div>
@@ -58,6 +59,8 @@
     <span class="mono">{% if sy.mem_used_pct is not none %}{{ sy.mem_used_pct }}%{% else %}—{% endif %}</span>
     <span class="dim small">{% if sy.mem_total_kb %}{{ (sy.mem_total_kb / 1024 / 1024) | round(0, 'ceil') | int }}G total{% endif %}</span>
   </div>
+  {% if sy.disks %}
+  <div class="sysgroup sysgroup-storage">Storage</div>
   {% for d in sy.disks %}
   <div class="sysrow">
     <span class="sylabel" title="{{ d.device }}">{{ d.mount }}</span>
@@ -66,6 +69,7 @@
     <span class="dim small">{{ d.size_h }}</span>
   </div>
   {% endfor %}
+  {% endif %}
   <div class="dim small" style="margin-top:8px">
     {% if sy.uptime_s %}uptime {{ (sy.uptime_s // 86400) | int }}d {{ ((sy.uptime_s % 86400) // 3600) | int }}h · {% endif %}sampled {{ sy.ts | reltime }}
   </div>

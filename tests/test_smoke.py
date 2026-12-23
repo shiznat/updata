@@ -1433,6 +1433,9 @@ def test_app():
     check("reboot pkgs listed", "linux-image-generic" in body)
     check("host system section", "System" in body and "CPU" in body)
     check("host system values", "21.2%" in body and "/var/lib/vz" in body)
+    check("syspanel groups: cpu/memory vs storage",
+          'class="sysgroup"' in body and "sysgroup-storage" in body
+          and "Storage" in body)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body
