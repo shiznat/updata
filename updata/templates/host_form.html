@@ -76,10 +76,6 @@
       <input type="checkbox" name="sudo" {% if host and host.sudo %}checked{% endif %}>
       sudo — user is not root
     </label>
-    <label class="checkline">
-      <input type="checkbox" name="self" {% if host and host.self %}checked{% endif %}>
-      self — the machine updata runs on (off the fleet list)
-    </label>
   </div>
   <div class="form-actions">
     <button class="btn" type="submit">{{ 'Save changes' if host else 'Add host' }}</button>

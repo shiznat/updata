@@ -125,7 +125,9 @@ def parse_host_form(f, existing: Host | None = None):
 
     user = (f.get("user") or "root").strip() or "root"
     sudo = f.get("sudo") == "on"
-    is_self = f.get("self") == "on"
+    # self isn't toggled from the form — the machine updata runs on is
+    # synthesized or set in hosts.yaml; preserve the existing host's flag.
+    is_self = existing.self if existing is not None else False
     labels = [s.strip() for s in (f.get("labels") or "").split(",") if s.strip()]
 
     pw = f.get("password") or None

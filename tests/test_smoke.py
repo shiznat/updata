@@ -1926,6 +1926,15 @@ def test_selfupdate():
     check("host_to_dict omits self when false",
           "self" not in host_to_dict(Host(name="x", host="y")))
 
+    # -- unit: self is preserved on form edit, not toggled from the form ------
+    _sh_edit, _sh_err = app_mod.parse_host_form(
+        {"name": "x", "host": "y"}, existing=Host(name="x", host="y", self=True))
+    check("parse_host_form preserves self on edit",
+          _sh_edit is not None and _sh_edit.self is True, str(_sh_err))
+    _sh_new, _sh_err2 = app_mod.parse_host_form({"name": "z", "host": "w"})
+    check("parse_host_form self false on new host",
+          _sh_new is not None and _sh_new.self is False, str(_sh_err2))
+
     # -- unit: SSHHost local dispatch (sudo=False so no sudo wrap) ------------
     real_ssh = REAL_SSHHOST
     loc = real_ssh(Host(name="updata", host="localhost", self=True))
