@@ -60,8 +60,11 @@ intervals and system-alert thresholds.*
 - Per-host status cards: a health pill (`ok` / `offline` / `error` /
   `working…`, plus `⟳ reboot` when a reboot is required), label tags
   beside the name (the head row wraps — they drop below only when they
-  don't fit), upgradable + security counts as centred colour-coded chips, and
-  CPU/mem/disk meters tiered in the same green/amber/red palette
+  don't fit), upgradable + security counts as centred colour-coded chips
+  (a pending-updates card also carries an accent bar on its right edge —
+  the reboot-flagged amber bar owns the left — and the upgradable count
+  goes hero: accent number on a dark accent border), and CPU/mem/disk
+  meters tiered in the same green/amber/red palette
 - Summary widgets (systems / online / offline / upgrades / security /
   reboot-flagged) above the grid, and a fleet toolbar: *Check all*,
   *Upgrade all* (every backend's all-mode), *Autoremove all* (apt hosts),

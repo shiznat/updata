@@ -1845,6 +1845,9 @@ def test_app():
           ".card-actions > a:last-child { margin-left: auto; }" in css)
     check("card stats centred",
           ".card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }" in css)
+    check("upgrades are the headline: pending bar + hero chip CSS",
+          ".card.updates-pending { box-shadow: inset -3px 0 0 var(--accent); }" in css
+          and ".stat-chip.pending b { font-size: 20px; color: var(--accent); }" in css)
     check("fleet summary compacts on mobile (3-col grid, smaller widgets)",
           ".fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px;" in css
           and ".fwidget .num { font-size: 18px; }" in css)
@@ -2587,6 +2590,16 @@ def test_app():
     _conn = two_body[_cci:_cce]
     check("card conn row carries no updates pill",
           "pill-pend" not in _conn and "2 updates" not in _conn, _conn[:100])
+    # v0.68.0: upgrades are the headline — fake carries 2 updatable, so its
+    # card opens with updates-pending and the chip gets the hero treatment
+    _ci2 = two_body.rindex('<div class="card', 0, _fi)
+    _card_open = two_body[_ci2:two_body.index('>', _ci2) + 1]
+    check("pending-updates card opens with updates-pending",
+          "updates-pending" in _card_open, _card_open)
+    _fs = two_body.index('<div class="card-stats">', _fi)
+    _fse = two_body.index('</div>', _fs)
+    check("upgradable chip carries the hero treatment",
+          'stat-chip pending' in two_body[_fs:_fse], two_body[_fs:_fse][-120:])
     _hci = two_body.rindex('<div class="card-head">', _fi, _cci)
     _hce = two_body.index('</div>', _hci)
     _head = two_body[_hci:_hce]

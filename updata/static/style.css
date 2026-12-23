@@ -141,6 +141,11 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .stat-chip.sec { border-color: #443518; }
 .stat-chip.sec b { color: var(--amber); }
 .stat-chip.reboot { border-color: #443518; color: var(--amber); }
+/* hero treatment when packages are pending (v0.68.0): accent number +
+   dark accent border (the .tag-feed precedent) + a faint tint; zero
+   keeps the quiet green. Shared with the host-page summary chips. */
+.stat-chip.pending { border-color: #6e4a2a; background: rgba(232, 130, 60, 0.07); }
+.stat-chip.pending b { font-size: 20px; color: var(--accent); }
 .chip-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
 /* updata host (runner) panel */
@@ -432,6 +437,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .fleet-toolbar { display: flex; gap: 10px; margin: 0 0 18px; flex-wrap: wrap; }
 .card.reboot-flagged { box-shadow: inset 3px 0 0 var(--amber); }
+/* upgrades are the headline (v0.68.0): a pending-updates card gets an
+   accent bar on the RIGHT edge — the reboot-flagged amber bar and the
+   runner card's accent bar both own the left, so right keeps the signals
+   from ever colliding. box-shadow doesn't merge across rules, so the
+   combinations get explicit rules. */
+.card.updates-pending { box-shadow: inset -3px 0 0 var(--accent); }
+.card.reboot-flagged.updates-pending { box-shadow: inset 3px 0 0 var(--amber), inset -3px 0 0 var(--accent); }
+.runner-card.updates-pending { box-shadow: inset 3px 0 0 var(--accent), inset -3px 0 0 var(--accent); }
 .syspanel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0 18px; display: grid; grid-template-columns: 1fr; gap: 0 28px; }
 .syscol { min-width: 0; }
 .sysgroup-storage { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }

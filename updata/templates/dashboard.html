@@ -36,8 +36,9 @@
   {% set job = active[host.name] %}
   {% set flagged = st.reboot_required and not st.error %}
   {% set updatable = st.items | selectattr('updatable') | list %}
+  {% set pending = (updatable | length) > 0 and not st.error and not (job and job.kind == 'check') %}
   {% set is_offline = host.name in offline %}
-  <div class="card{% if flagged %} reboot-flagged{% endif %}" data-host="{{ host.name }}">
+  <div class="card{% if flagged %} reboot-flagged{% endif %}{% if pending %} updates-pending{% endif %}" data-host="{{ host.name }}">
     <div class="card-head">
       <span class="card-id">
         <span class="drag-grip" draggable="true" title="drag to reorder">⠿</span>
@@ -61,7 +62,7 @@
         <span class="err-text">{{ st.error }}</span>
       {% else %}
         {% set sec = st.items | selectattr('security') | list | length %}
-        <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
+        <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
       {% endif %}
     </div>
@@ -99,10 +100,11 @@
 </div>
 
 <h2 class="runner-title">updata host <span class="tag">this machine</span>{% if in_container %} <span class="tag" title="updata runs in a container — updates arrive via image pull/rebuild">docker</span>{% endif %}</h2>
-<div class="card runner-card" data-host="{{ self_host.name }}">
   {% set st = states[self_host.name] %}
   {% set job = active[self_host.name] %}
   {% set self_updatable = st.items | selectattr('updatable') | list %}
+  {% set pending = (self_updatable | length) > 0 and not st.error and not (job and job.kind == 'check') and not in_container %}
+  <div class="card runner-card{% if pending %} updates-pending{% endif %}" data-host="{{ self_host.name }}">
   <div class="card-head">
     <a class="card-title" href="/h/{{ self_host.name }}">{{ self_host.name }}</a>
     {% if job %}<span class="pill pill-run" data-active="{{ self_host.name }}">working…</span>
@@ -123,7 +125,7 @@
     {% else %}
       {% set updatable = st.items | selectattr('updatable') | list %}
       {% set sec = st.items | selectattr('security') | list | length %}
-      <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
+      <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
       {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
     {% endif %}
   </div>
