@@ -10,6 +10,13 @@
 {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
 {% if err %}<div class="flash flash-err">{{ err }}</div>{% endif %}
 
+<div class="settings-tabs" role="tablist">
+  <button type="button" class="settings-tab active" data-tab="network">Network</button>
+  <button type="button" class="settings-tab" data-tab="access">Endpoint access</button>
+  <button type="button" class="settings-tab" data-tab="notifications">Notifications</button>
+</div>
+
+<div class="settings-panel" data-panel="network">
 <div class="fgrid settings-grid" style="gap:28px;max-width:960px;align-items:start">
   <div>
     <h2 class="form-title">Account</h2>
@@ -85,12 +92,6 @@
       </div>
     </form>
 
-    <h2 class="form-title" style="margin-top:26px">Endpoint access</h2>
-    <p class="dim small">How updata reaches each host — the runner key,
-      per-host install commands, and the least-privilege update-user setup.</p>
-    <div class="form-actions">
-      <a class="btn" href="/access">Manage endpoint access →</a>
-    </div>
   </div>
 
   <div>
@@ -112,8 +113,19 @@
     </p>
   </div>
 </div>
+</div>
 
-<h2 class="form-title" id="notifications" style="margin-top:34px">Notifications</h2>
+<div class="settings-panel" data-panel="access" hidden>
+  <h2 class="form-title">Endpoint access</h2>
+  <p class="dim small">How updata reaches each host — the runner key,
+    per-host install commands, and the least-privilege update-user setup.</p>
+  <div class="form-actions">
+    <a class="btn" href="/access">Manage endpoint access →</a>
+  </div>
+</div>
+
+<div class="settings-panel" data-panel="notifications" hidden>
+<h2 class="form-title" id="notifications">Notifications</h2>
 <p class="dim small" style="max-width:680px">
   High-priority findings only — security updates, kernel updates, pending reboots,
   QNAP firmware/qpkg updates — plus system threshold alerts and host offline
@@ -263,6 +275,28 @@ document.querySelectorAll(".notify-tab").forEach(function (btn) {
     });
   });
 });
+document.querySelectorAll(".settings-tab").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var key = btn.dataset.tab;
+    document.querySelectorAll(".settings-tab").forEach(function (b) {
+      b.classList.toggle("active", b === btn);
+    });
+    document.querySelectorAll(".settings-panel").forEach(function (p) {
+      p.hidden = p.dataset.panel !== key;
+    });
+    if (history.replaceState) history.replaceState(null, "", "#" + key);
+  });
+});
+(function () {
+  // deep link: /settings#notifications — the notification-save redirect
+  // lands here, and the tab opens before the browser tries to scroll
+  var h = location.hash.slice(1);
+  if (!h) return;
+  var btn = document.querySelector('.settings-tab[data-tab="' + h + '"]');
+  if (btn) btn.click();
+  var el = document.getElementById(h);
+  if (el && el.offsetParent !== null) el.scrollIntoView();
+})();
 </script>
 
 <h2 class="form-title" style="margin-top:26px">Last notified</h2>
@@ -285,4 +319,5 @@ document.querySelectorAll(".notify-tab").forEach(function (btn) {
 {% else %}
 <div class="dim small">No notifications sent yet.</div>
 {% endif %}
+</div>
 {% endblock %}

@@ -369,7 +369,9 @@ High-priority findings go to a Discord webhook — noise-controlled:
 
 ## Settings
 
-`/settings` (⚙ in the topbar) — server-level config, no file digging:
+`/settings` (⚙ in the topbar) — server-level config, no file digging,
+in three tabs: **Network** (account, two-factor, server port, where the
+state files live), **Endpoint access**, and **Notifications**:
 
 - **Account** — username + password change in one form (username lives
   in `data/settings.json`; priority: settings.json → auth.json record →

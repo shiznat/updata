@@ -1157,6 +1157,19 @@ def test_settings():
 
     r = c.get("/settings")
     check("settings page 200", r.status_code == 200)
+    sbody = r.get_data(as_text=True)
+    check("settings tabs", 'data-tab="network"' in sbody
+          and 'data-tab="access"' in sbody
+          and 'data-tab="notifications"' in sbody
+          and 'data-panel="network"' in sbody
+          and 'data-panel="access" hidden' in sbody
+          and 'data-panel="notifications" hidden' in sbody)
+    check("settings tab membership",
+          sbody.index('data-panel="network"')
+          < sbody.index('value="account"')
+          < sbody.index('data-panel="access"')
+          < sbody.index('data-panel="notifications"')
+          < sbody.index('action="/notifications"'))
     body = r.get_data(as_text=True)
     check("settings paths panel", "hosts.yaml" in body
           and "settings.json" in body)
