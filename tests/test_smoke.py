@@ -1875,6 +1875,113 @@ def test_selfreboot():
         Path(db.name).unlink(missing_ok=True)
 
 
+def test_state():
+    print("state persistence:")
+    import json
+    import os
+    import tempfile
+
+    from updata.backends import UpdateItem
+    from updata.state import StateStore
+
+    # unit: round-trip
+    d = tempfile.mkdtemp()
+    ss = StateStore(d + "/state.json")
+    check("load absent -> {}", ss.load() == {})
+
+    class ST:
+        def __init__(self, **kw):
+            self.items = kw.get("items", [])
+            self.info = kw.get("info", {})
+            self.checked_at = kw.get("checked_at")
+            self.error = kw.get("error")
+            self.reboot_required = kw.get("reboot_required", False)
+            self.reboot_pkgs = kw.get("reboot_pkgs", [])
+            self.system = {"cpu_pct": 99}  # must NOT be persisted
+
+    ss.save({"h1": ST(
+        items=[UpdateItem(name="bash", old_version="1", new_version="2",
+                          origin="jammy")],
+        info={"kernel": "6.8"}, checked_at=123.0,
+        reboot_required=True, reboot_pkgs=["linux-image"])})
+    raw = json.loads(Path(d + "/state.json").read_text())
+    check("items serialized", raw["h1"]["items"][0]["name"] == "bash")
+    check("checked_at persisted", raw["h1"]["checked_at"] == 123.0)
+    check("reboot flag persisted", raw["h1"]["reboot_required"] is True)
+    check("reboot pkgs persisted", raw["h1"]["reboot_pkgs"] == ["linux-image"])
+    check("system snapshot not persisted", "system" not in raw["h1"])
+    ss2 = StateStore(d + "/state.json")
+    loaded = ss2.load()
+    check("round-trip", loaded["h1"]["checked_at"] == 123.0
+          and loaded["h1"]["items"][0]["new_version"] == "2")
+    Path(d + "/state.json").write_text("{not json")
+    check("corrupt -> {}", StateStore(d + "/state.json").load() == {})
+
+    # -- restart: the check state survives a fresh create_app --
+    import updata.app as app_mod
+    import updata.ssh as ssh_mod
+
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write("hosts:\n  - name: persist\n    host: 10.9.9.9\n")
+    tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    pw = "smoke-test-pass"
+    os.environ["UPDATA_PASSWORD"] = pw
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.rebooted = set()
+    FakeSSH.upgraded = {}
+    FakeSSH.dist_done = set()
+    FakeSSH.qpkg_upgraded = set()
+
+    app = app_mod.create_app()
+    app.testing = True
+    client = app.test_client()
+    client.post("/login", data={"password": pw})
+    client.post("/h/persist/check")
+    for _ in range(50):
+        r = client.get("/api/host/persist/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.1)
+    spath = Path(datadir) / "state.json"
+    check("state.json written", spath.exists())
+    saved = json.loads(spath.read_text()) if spath.exists() else {}
+    check("persist: items saved",
+          len(saved.get("persist", {}).get("items", [])) == 5,
+          str(len(saved.get("persist", {}).get("items", []))))
+    check("persist: reboot flag saved",
+          saved.get("persist", {}).get("reboot_required") is True)
+    check("persist: checked_at saved",
+          saved.get("persist", {}).get("checked_at") is not None)
+
+    # restart: a fresh app restores the state from state.json
+    app2 = app_mod.create_app()
+    app2.testing = True
+    st2 = app2.extensions["states"]
+    check("restart: checked_at restored",
+          st2["persist"].checked_at is not None)
+    check("restart: items restored",
+          len(st2["persist"].items) == 5, str(len(st2["persist"].items)))
+    check("restart: reboot flag restored",
+          st2["persist"].reboot_required is True)
+    check("restart: items are UpdateItems",
+          all(isinstance(i, UpdateItem) for i in st2["persist"].items))
+    c2 = app2.test_client()
+    c2.post("/login", data={"password": pw})
+    body = c2.get("/h/persist").get_data(as_text=True)
+    check("restart: host page shows items", "libssl3" in body)
+    check("restart: reboot banner", "Reboot required" in body)
+
+    Path(tmp.name).unlink(missing_ok=True)
+    Path(db.name).unlink(missing_ok=True)
+
+
 def test_ha():
     print("home assistant backend:")
     import json
@@ -2224,6 +2331,7 @@ test_mfa()
 test_app()
 test_hosts()
 test_selfreboot()
+test_state()
 test_ha()
 test_qpkg_feeds()
 test_host_alerts()

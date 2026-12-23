@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (480 checks), but it
+> progresses — the code is complete and smoke-tested (498 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -93,6 +93,10 @@ intervals and system-alert thresholds.*
   (`Unpacking <pkg> (new) over (old)` lines) — the host page gets an
   **Installed updates** section listing each upgrade's packages with their
   version transitions
+- **Check state persists** — each host's last check result (items,
+  timestamp, reboot-required flag) is mirrored to `data/state.json` and
+  restored on startup, so a restart — or the self-reboot cycle — keeps the
+  last known picture instead of blanking every card back to "checked never"
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
 - **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
@@ -453,7 +457,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (480 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (498 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

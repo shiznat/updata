@@ -22,13 +22,14 @@ from . import __version__, apt, ssh
 from .auth import (AuthManager, generate_recovery_codes,
                    generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
-from .backends import CheckResult, get_backend
+from .backends import CheckResult, UpdateItem, get_backend
 from .history import History
 from .hosts import Host
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager
 from .sessions import SessionManager
 from .settings import SettingsManager
+from .state import StateStore
 from .stats import StatsSampler, alert_thresholds, idle_interval
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
@@ -169,7 +170,22 @@ def create_app() -> Flask:
     )
     app.extensions["sampler"] = sampler
     app.extensions["activity"] = activity
+    statestore = StateStore()
     states: dict[str, HostState] = {name: HostState() for name in store.hosts}
+    # restore the last known check state + reboot flags across restarts
+    for name, d in statestore.load().items():
+        st = states.get(name)
+        if st is None:
+            continue  # host removed while the process was down
+        try:
+            st.items = [UpdateItem(**i) for i in d.get("items", [])]
+        except (TypeError, KeyError):
+            st.items = []
+        st.info = d.get("info") or {}
+        st.checked_at = d.get("checked_at")
+        st.error = d.get("error")
+        st.reboot_required = bool(d.get("reboot_required"))
+        st.reboot_pkgs = d.get("reboot_pkgs") or []
     app.extensions["states"] = states
     mgr = jobs_mod.JobManager()
 
@@ -207,6 +223,13 @@ def create_app() -> Flask:
             abort(404, f"unknown host: {name}")
         return h
 
+    def persist_states() -> None:
+        """Mirror the live states to data/state.json (best-effort)."""
+        try:
+            statestore.save(states)
+        except Exception:  # noqa: BLE001
+            pass
+
     def store_result(job, host: Host, result: CheckResult) -> None:
         st = states[host.name]
         st.items = result.items
@@ -215,6 +238,7 @@ def create_app() -> Flask:
         st.reboot_required = result.reboot_required
         st.reboot_pkgs = result.reboot_pkgs
         st.checked_at = time.time()
+        persist_states()
 
     # -- job bodies --------------------------------------------------------------
 
@@ -224,6 +248,7 @@ def create_app() -> Flask:
             result = backend.check(job)
         except Exception as exc:  # noqa: BLE001
             states[job.host].error = f"{type(exc).__name__}: {exc}"
+            persist_states()
             raise
         store_result(job, job.host_obj, result)
         job.line(f"{len(result.items)} update item(s) found")
@@ -459,6 +484,7 @@ def create_app() -> Flask:
                 "host_new.html", host=None, errors={"name": str(exc)}, form=f
             ), 400
         states[host.name] = HostState()
+        persist_states()
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
 
     @app.route("/hosts/<name>/edit")
@@ -484,6 +510,7 @@ def create_app() -> Flask:
             ), 400
         store.update(name, host)
         states.setdefault(name, HostState())
+        persist_states()
         return redirect(url_for("hosts_page", msg=f"updated {name}"))
 
     @app.route("/hosts/<name>/delete", methods=["POST"])
@@ -493,6 +520,7 @@ def create_app() -> Flask:
             abort(409, "a job is running on this host")
         store.remove(name)
         states.pop(name, None)
+        persist_states()
         return redirect(url_for("hosts_page", msg=f"removed {name}"))
 
     # -- check / upgrade / reboot ------------------------------------------------------
@@ -734,6 +762,7 @@ def create_app() -> Flask:
         paths = [
             ("hosts.yaml", str(store.path)),
             ("history.db", str(hist.path)),
+            ("state.json", str(statestore.path)),
             ("ssh keys", str(km.dir)),
             ("auth.json", str(auth.auth_path)),
             ("session secret", str(auth.secret_path)),
