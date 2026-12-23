@@ -488,3 +488,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .qrbox svg { width: 220px; height: 220px; display: block; }
 .recovgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-width: 700px; }
 .recovcode { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; text-align: center; letter-spacing: 1px; }
+/* -- host form test button ------------------------------------------------------ */
+.test-result { margin-left: 12px; font-size: 0.92em; }
+.test-result.test-ok { color: var(--green); }
+.test-result.test-err { color: var(--red); }

@@ -118,7 +118,9 @@
   </div>
   <div class="form-actions">
     <button class="btn" type="submit">{{ 'Save changes' if host else 'Add host' }}</button>
+    <button class="btn" type="button" id="btn-test">Test connection</button>
     {% if host %}<a class="btn" href="/hosts">Cancel</a>{% endif %}
+    <span id="test-result" class="test-result" hidden></span>
   </div>
 </form>
 <script>
@@ -142,5 +144,26 @@
   }
   sel.addEventListener('change', apply);
   apply();
+
+  var testBtn = document.getElementById('btn-test');
+  var testOut = document.getElementById('test-result');
+  var formEl = document.querySelector('form.hostform');
+  if (testBtn && testOut && formEl) {
+    testBtn.addEventListener('click', function () {
+      testOut.hidden = false;
+      testOut.textContent = 'Testing\u2026';
+      testOut.className = 'test-result';
+      fetch('/hosts/test', { method: 'POST', body: new FormData(formEl) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          testOut.textContent = (d.ok ? '\u2713 ' : '\u2717 ') + d.detail;
+          testOut.className = 'test-result ' + (d.ok ? 'test-ok' : 'test-err');
+        })
+        .catch(function (e) {
+          testOut.textContent = '\u2717 ' + e;
+          testOut.className = 'test-result test-err';
+        });
+    });
+  }
 })();
 </script>

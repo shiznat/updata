@@ -1746,6 +1746,45 @@ def test_app():
     d = r.get_json()
     check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))
 
+    # -- Test button on the host form (/hosts/test) ------------------------------
+    from updata.backends import agh as agh_tb, ha as ha_tb
+    r = client.post("/hosts/test", data={"name": "", "type": "agh"})
+    d = r.get_json()
+    check("hosts/test: empty name rejected", d["ok"] is False
+          and "required" in d["detail"], str(d))
+    agh_tb._http_get = lambda url, auth=None, timeout=12: _json.dumps(
+        {"version": "v1.0.2"})
+    r = client.post("/hosts/test", data={"name": "agh-btn", "host": "10.9.9.77",
+                                          "port": "80", "type": "agh",
+                                          "user": "admin", "password": "agh-pw"})
+    d = r.get_json()
+    check("hosts/test: agh ok", d["ok"] is True and "v1.0.2" in d["detail"], str(d))
+
+    def agh_401(url, auth=None, timeout=12):
+        raise OSError("HTTP Error 401: Unauthorized")
+
+    agh_tb._http_get = agh_401
+    r = client.post("/hosts/test", data={"name": "agh-btn", "host": "10.9.9.77",
+                                          "port": "80", "type": "agh",
+                                          "user": "admin", "password": "agh-pw"})
+    d = r.get_json()
+    check("hosts/test: agh 401 detail", d["ok"] is False
+          and "401" in d["detail"], str(d))
+    ha_tb._http_get = lambda url, token=None, timeout=12: _json.dumps({"name": "HA"})
+    r = client.post("/hosts/test", data={"name": "ha-btn", "host": "10.9.9.78",
+                                          "type": "ha", "token": "ha-tok-123"})
+    d = r.get_json()
+    check("hosts/test: ha ok", d["ok"] is True and "token accepted" in d["detail"], str(d))
+    r = client.post("/hosts/test", data={"name": "ha-box", "host": "10.0.0.50",
+                                          "type": "ha"})
+    d = r.get_json()
+    check("hosts/test: edit form merges stored token", d["ok"] is True, str(d))
+    r = client.post("/hosts/test", data={"name": "fake", "host": "10.9.9.9",
+                                          "user": "root"})
+    d = r.get_json()
+    check("hosts/test: apt ssh ok", d["ok"] is True
+          and d["detail"].startswith("SSH ok"), str(d))
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

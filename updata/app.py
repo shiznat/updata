@@ -27,7 +27,7 @@ from .auth import (AuthManager, generate_recovery_codes,
                    totp_uri, verify_totp)
 from .backends import CheckResult, UpdateItem, get_backend
 from .history import History
-from .hosts import Host
+from .hosts import Host, agh_port, ha_port
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager, relevant_categories
 from .sessions import SessionManager
@@ -206,6 +206,48 @@ def parse_host_form(f, existing: Host | None = None):
         sort=sort,
     )
     return (None if errors else host), errors
+
+
+def _probe_host(h):
+    """(ok, detail) reachability probe for a Host, by type. Never raises.
+
+    Backs the host form's Test button: agh/ha hit the REST API with the
+    entered credentials, apt/qnap run the same echo handshake over SSH as
+    the per-host ssh-test route.
+    """
+    try:
+        if h.type == "agh":
+            from updata.backends import agh as agh_mod
+            base = "http://%s:%d" % (h.host, agh_port(h))
+            auth = (h.user, h.password) if h.user and h.password else None
+            try:
+                raw = agh_mod._http_get(base + "/control/status", auth,
+                                        timeout=10)
+                st = json.loads(raw)
+                return True, "AdGuard Home %s reachable" % st.get("version", "?")
+            except Exception as exc:  # noqa: BLE001
+                if "401" in str(exc):
+                    return False, "401 — AGH user/password rejected"
+                return False, "%s: %s" % (type(exc).__name__, str(exc)[:200])
+        if h.type == "ha":
+            from updata.backends import ha as ha_mod
+            base = "http://%s:%d" % (h.host, ha_port(h))
+            try:
+                raw = ha_mod._http_get(base + "/api/config", h.token,
+                                       timeout=10)
+                json.loads(raw)
+                return True, "Home Assistant API reachable (token accepted)"
+            except Exception as exc:  # noqa: BLE001
+                if "401" in str(exc):
+                    return False, "401 — token rejected by Home Assistant"
+                return False, "%s: %s" % (type(exc).__name__, str(exc)[:200])
+        rc, out, err = ssh.SSHHost(h).run("echo updata-ok; uname -n",
+                                          timeout=20, sudo=False)
+        if rc == 0 and "updata-ok" in out:
+            return True, "SSH ok — %s" % out.strip().splitlines()[-1]
+        return False, ((out.strip() or err.strip())[:300] or "ssh rc=%s" % rc)
+    except Exception as exc:  # noqa: BLE001
+        return False, "%s: %s" % (type(exc).__name__, str(exc)[:250])
 
 
 def _origin_matches(origin: str, sel: set) -> bool:
@@ -996,6 +1038,27 @@ def create_app() -> Flask:
             )
         except Exception as exc:  # noqa: BLE001
             return jsonify(ok=False, detail=f"{type(exc).__name__}: {exc}", rc=None)
+
+    @app.route("/hosts/test", methods=["POST"])
+    def hosts_test():
+        """Test button on the add/edit host form: probe the entered values
+        without saving. Same field names as the host form; on edit a blank
+        password means "use the stored one" (parse_host_form merges)."""
+        f = request.form
+        name = (f.get("name") or "").strip()
+        existing = None
+        if name:
+            # store.get, not get_host: an unknown name is the normal case
+            # on the add form (get_host aborts 404)
+            existing = store.get(name)
+            if existing is None and name == self_host.name:
+                existing = self_host
+        h, errors = parse_host_form(f, existing=existing)
+        if h is None:
+            first = next(iter(errors.values())) if errors else "invalid form"
+            return jsonify(ok=False, detail="form: %s" % first)
+        ok, detail = _probe_host(h)
+        return jsonify(ok=ok, detail=detail)
 
     # -- auth ---------------------------------------------------------------------
 

@@ -204,6 +204,12 @@ YAML dumps drop comments, saves regenerate a fixed header documenting
 the fields. Host names are immutable (remove + re-add to rename); blank
 password fields on edit mean "keep".
 
+Both the add and edit forms carry a **Test connection** button that
+probes the entered values without saving: `agh`/`ha` hosts hit their
+REST API with the typed credentials (a 401 is reported as a credential
+problem, not a connection one), `apt`/`qnap` hosts run the same SSH
+echo handshake as the per-host ssh-test route.
+
 ### apt hosts (Debian / Ubuntu / Proxmox VE)
 
 Default `type: apt`. Check runs `apt-get update` then lists upgradables;
