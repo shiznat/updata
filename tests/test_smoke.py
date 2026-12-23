@@ -900,11 +900,14 @@ def test_notify():
                        kind="firmware"),
             UpdateItem("Plex Media Server", "1.41", "1.42", "app center",
                        kind="qpkg"),
+            UpdateItem("Plex Media Server", "1.42", "1.43", "plex feed",
+                       kind="qpkg"),
         ],
         reboot_required=True,
         reboot_pkgs=["linux-image-6.8.0"],
     )
-    cats = {c: True for c in ("security", "kernel", "reboot", "firmware", "qpkg")}
+    cats = {c: True for c in ("security", "kernel", "reboot", "firmware",
+                              "qpkg", "plex")}
     f = NotifyManager.classify(result, cats)
     check("classify security", f.get("security") == ["bash", "openssl"],
           str(f.get("security")))
@@ -913,11 +916,14 @@ def test_notify():
     check("classify reboot", f.get("reboot") == ["linux-image-6.8.0"])
     check("classify firmware", len(f.get("firmware", [])) == 1)
     check("classify qpkg", len(f.get("qpkg", [])) == 1)
+    check("classify plex (own source, own category)",
+          len(f.get("plex", [])) == 1, str(f.get("plex")))
     check("pve-manager not kernel", "pve-manager" not in f.get("kernel", []))
     cats2 = {"security": False, "kernel": False, "reboot": False,
-             "firmware": True, "qpkg": True}
+             "firmware": True, "qpkg": True, "plex": True}
     f2 = NotifyManager.classify(result, cats2)
-    check("category toggles", set(f2) == {"firmware", "qpkg"}, str(set(f2)))
+    check("category toggles", set(f2) == {"firmware", "qpkg", "plex"},
+          str(set(f2)))
     fp1 = NotifyManager.fingerprint("h", f)
     check("fingerprint stable", fp1 == NotifyManager.fingerprint("h", dict(f)))
     check("fingerprint varies", fp1 != NotifyManager.fingerprint("h", f2))
@@ -1038,7 +1044,8 @@ def test_notify():
     from updata.notify import CATEGORIES as _CATS, relevant_categories
     check("relevant categories per host type",
           relevant_categories("apt") == ("security", "kernel", "reboot")
-          and relevant_categories("qnap") == ("firmware", "qpkg", "reboot")
+          and relevant_categories("qnap") == ("firmware", "qpkg", "plex",
+                                              "reboot")
           and relevant_categories("ha") == ("ha",)
           and relevant_categories("weird") == _CATS,
           str(relevant_categories("apt")))
@@ -1923,7 +1930,9 @@ def test_app():
     check("discord notified (qnap1)", "updata — qnap1" in titles, str(titles))
     qnap_emb = next(e for e in sent_embeds if e.get("title") == "updata — qnap1")
     check("qnap embed content", "1 firmware" in qnap_emb["description"]
-          and "2 qpkg" in qnap_emb["description"], qnap_emb["description"][:120])
+          and "1 qpkg" in qnap_emb["description"]
+          and "1 plex" in qnap_emb["description"],
+          qnap_emb["description"][:120])
     # fake's high-priority set changed (bash upgraded, reboot done) -> re-notify;
     # an identical set right after -> silent
     n0 = len(sent_embeds)
@@ -2202,10 +2211,11 @@ def test_app():
           and 'name="h_fake_submitted"' in body
           and 'name="h_qnap1_sys_disk"' in body)
     # category checkboxes filtered per host type (v0.58): qnap1 carries
-    # firmware/qpkg/reboot only, ha-box only ha, apt hosts security/
-    # kernel/reboot — the fleet tab keeps all six
+    # firmware/qpkg/plex/reboot only, ha-box only ha, apt hosts security/
+    # kernel/reboot — the fleet tab keeps all seven
     check("host tabs filter categories by type",
           'name="h_qnap1_cat_qpkg"' in body
+          and 'name="h_qnap1_cat_plex"' in body
           and 'name="h_qnap1_cat_firmware"' in body
           and 'name="h_qnap1_cat_reboot"' in body
           and 'name="h_qnap1_cat_security"' not in body
@@ -2258,7 +2268,7 @@ def test_app():
     check("per-host: category toggle stores the inherited set",
           hosts_cfg.get("qnap1", {}).get("categories") == {
               "security": True, "kernel": True, "reboot": True,
-              "firmware": True, "qpkg": False, "ha": False},
+              "firmware": True, "qpkg": False, "plex": False, "ha": False},
           str(hosts_cfg.get("qnap1")))
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)

@@ -41,7 +41,8 @@ from .stats import alert_thresholds
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-CATEGORIES = ("security", "kernel", "reboot", "firmware", "qpkg", "ha")
+CATEGORIES = ("security", "kernel", "reboot", "firmware", "qpkg", "plex",
+              "ha")
 
 KERNEL_RE = re.compile(
     r"^(linux-image|linux-headers|linux-modules|linux-generic|pve-kernel|kernel)"
@@ -54,7 +55,7 @@ KERNEL_RE = re.compile(
 # the fleet tab keeps all of them.
 CATEGORY_TYPES = {
     "apt": ("security", "kernel", "reboot"),
-    "qnap": ("firmware", "qpkg", "reboot"),
+    "qnap": ("firmware", "qpkg", "plex", "reboot"),
     "ha": ("ha",),
 }
 
@@ -300,10 +301,20 @@ class NotifyManager:
                     f"{i.name} {i.old_version} → {i.new_version}" for i in fw
                 ]
         if cats.get("qpkg"):
-            qk = [i for i in result.items if i.kind == "qpkg" and i.updatable]
+            qk = [i for i in result.items if i.kind == "qpkg" and i.updatable
+                  and i.origin != "plex feed"]
             if qk:
                 findings["qpkg"] = [
                     f"{i.name} {i.old_version} → {i.new_version}" for i in qk
+                ]
+        if cats.get("plex"):
+            # Plex ships qpkgs on its own CDN ahead of the App Center
+            # catalog — its own source, its own category
+            pk = [i for i in result.items if i.kind == "qpkg" and i.updatable
+                  and i.origin == "plex feed"]
+            if pk:
+                findings["plex"] = [
+                    f"{i.name} {i.old_version} → {i.new_version}" for i in pk
                 ]
         if cats.get("ha"):
             ha = [i for i in result.items if i.kind == "ha" and i.updatable]
