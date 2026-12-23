@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (584 checks), but it
+> progresses — the code is complete and smoke-tested (586 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -119,9 +119,11 @@ intervals and system-alert thresholds.*
   code loaded. Mark a host `self: true` to make it the runner
 - **Host management in the UI** — add/edit/remove hosts at `/hosts`; every
   change writes `hosts.yaml` back (atomic save, regenerated header)
-- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
+|- **SSH keys from the UI** — generate the runner's ed25519 key at `/keys`,
   per-host install guide (incl. the QNAP authorized_keys location), copy
-  button, and a per-host *Test SSH* connection check
+  button, a per-host *Test SSH* connection check, and a **least-privilege
+  update-user** guide — dedicated user + tight sudoers drop-in, with the
+  QNAP and HA-token notes
 - **Verification** — after an upgrade the listing is re-read to confirm the
   packages actually left it; reboots are proven via the kernel boot id
   (`/proc/sys/kernel/random/boot_id` — changed means it really rebooted) and
@@ -498,7 +500,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (584 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (586 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

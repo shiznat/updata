@@ -42,6 +42,9 @@ chmod 600 ~/.ssh/authorized_keys</pre>
      <span class="mono">~/.ssh/authorized_keys</span> — sudo wrapping is handled by updata.
      Hosts on a non-standard SSH port: add <span class="mono">-p PORT</span> to the
      ssh/ssh-copy-id commands — the per-host snippets below already include it.</p>
+  <p class="dim small">Connecting as <span class="mono">root</span> or an admin
+     account? The <b>Least-privilege update user</b> section below sets up a
+     dedicated user with the minimum required privileges.</p>
 </div>
 
 <h2 class="form-title">Per-host</h2>
@@ -71,7 +74,9 @@ ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-
   <pre class="joblog"># {{ h.name }}: API-monitored — no SSH key needed. The check
 # authenticates with a long-lived access token: HA → profile (bottom-left)
 # → Security → Long-lived access tokens → create, then paste it into the
-# host's Edit form (Access token field). Verify (from the runner):
+# host's Edit form (Access token field). The token grants full HA API
+# access and can't be scoped, so treat it like a password — create it
+# from your own profile. Verify (from the runner):
 curl -s -H "Authorization: Bearer &lt;TOKEN&gt;" http://{{ h.host }}:{{ 8123 if h.port == 22 else h.port }}/api/</pre>
   {% else %}
   <pre class="joblog"># on {{ h.name }} (as {{ h.user }}):
@@ -88,9 +93,12 @@ ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-
 <div class="guide">
   <p>Instead of connecting as <span class="mono">root</span> (or an admin account),
      create a dedicated <span class="mono">updata</span> user on each Linux host.
-     updata runs the read-only work — stats, listings, reboot flags — as that
-     user and only sudo-wraps the four update operations, so a compromised runner
-     can do no more than read stats and update packages.</p>
+     updata runs the read-only work as that user — stats, package listings,
+     reboot flags, boot id — and only sudo-wraps the four root operations:
+     <span class="mono">apt-get update</span>,
+     <span class="mono">dist-upgrade / --only-upgrade</span>,
+     <span class="mono">autoremove</span> and <span class="mono">reboot</span>.
+     A compromised runner can then do no more than read stats and update packages.</p>
   <p><b>1. Create the user + install the key</b> (on the host, as root):</p>
   <pre class="joblog">useradd -m -s /bin/bash updata
 mkdir -p /home/updata/.ssh && chmod 700 /home/updata/.ssh
@@ -107,6 +115,10 @@ updata ALL=(root) NOPASSWD: UPDATA</pre>
      <span class="mono">updata</span> and keep <b>sudo</b> checked. Verify:</p>
   <pre class="joblog">sudo -l -U updata                       # should list only the UPDATA alias
 sudo -u updata sudo -n true && echo SUDO_OK</pre>
+  <p class="dim small"><b>Password auth:</b> a host doesn't have to use the key —
+     set <b>User</b> = <span class="mono">updata</span> with the <b>SSH password</b>
+     (and <b>Sudo password</b> if sudo isn't NOPASSWD) in the edit form instead;
+     the dedicated user needs no extra privileges either way.</p>
   <p class="dim small">The <span class="mono">env_keep</span> line covers the
      <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
      upgrade/autoremove. <b>QNAP:</b> no sudoers file — create the user in QTS and

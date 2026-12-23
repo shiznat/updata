@@ -1394,8 +1394,13 @@ def test_app():
     check("copy button", "Copy public key" in body)
     check("qnap guide (share dir + port)",
           "HDA_DATA" in body and "-p 2022" in body)
-    check("ha guide (token note)", "API-monitored" in body)
+    check("ha guide (token note + least-privilege)", "API-monitored" in body
+          and "like a password" in body)
     check("sudoers guide (update user)", "Cmnd_Alias UPDATA" in body)
+    check("least-privilege guide names the root operations",
+          "--only-upgrade" in body and "autoremove" in body)
+    check("least-privilege guide covers password auth + cross-reference",
+          "Password auth" in body and "minimum required privileges" in body)
     r = client.post("/api/host/fake/ssh-test")
     d = r.get_json()
     check("ssh-test ok", d["ok"] is True and "updata-ok" in d["detail"], str(d))
