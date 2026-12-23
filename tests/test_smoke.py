@@ -1584,6 +1584,9 @@ def test_app():
           and ".hosts-table tbody tr" in css
           and ".fgrid.settings-grid { grid-template-columns: 1fr !important; }" in css
           and ".topbar .btn { white-space: nowrap; }" in css)
+    check("fleet summary compacts on mobile (3-col grid, smaller widgets)",
+          ".fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px;" in css
+          and ".fwidget .num { font-size: 18px; }" in css)
     check("live shell modal", 'id="shelloverlay"' in body and 'id="shelllog"' in body)
     check("shell button in the toolbar (always visible)",
           'id="btn-shell"' in body

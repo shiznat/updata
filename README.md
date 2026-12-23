@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (632 checks), but it
+> progresses — the code is complete and smoke-tested (633 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -197,6 +197,10 @@ intervals and system-alert thresholds.*
   control in the fleet toolbar. The custom order and sort mode persist in
   `settings.json`; dragging always switches back to Custom order, and hosts
   added later append in inventory order.
+- **Compact fleet summary on mobile** — under 640px the dashboard's stat
+  widgets (systems / online / offline / upgrades / reboot flagged) tighten
+  into a 3-column grid with smaller numbers and padding, so they stop eating
+  half the screen; desktop is unchanged.
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -522,7 +526,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (632 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (633 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

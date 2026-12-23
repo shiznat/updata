@@ -355,8 +355,16 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .fwidget .num.info { color: var(--blue); }
 .fwidget .num.warn { color: var(--amber); }
 .fwidget .lbl {
-  font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--dim);
-  white-space: nowrap;
+ font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--dim);
+ white-space: nowrap;
+}
+/* mobile: the fleet summary eats half the screen — compact the widgets into
+  a tight 3-column grid (2 rows) with smaller numbers + padding */
+@media (max-width: 640px) {
+ .fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+ .fwidget { padding: 7px 10px; gap: 1px; border-radius: 8px; }
+ .fwidget .num { font-size: 18px; }
+ .fwidget .lbl { font-size: 9px; letter-spacing: 0.3px; }
 }
 .fleet-toolbar { display: flex; gap: 10px; margin: 0 0 18px; flex-wrap: wrap; }
 .card.reboot-flagged { box-shadow: inset 3px 0 0 var(--amber); }
