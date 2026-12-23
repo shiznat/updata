@@ -1692,18 +1692,19 @@ def test_app():
     check("dashboard topbar: Manage hosts (endpoint access moved to settings)",
           "Manage hosts" in body and "SSH keys" not in body)
 
-    # endpoint access page + generation + ssh-test
+    # endpoint access lives in the settings access tab; /access deep-links in
     r = client.get("/access")
-    check("access page 200", r.status_code == 200)
+    check("/access deep-links into the settings access tab",
+          r.status_code == 302 and r.headers.get("Location") == "/settings#access")
     check("legacy /keys redirects to /access",
           client.get("/keys").headers.get("Location") == "/access")
-    check("endpoint access title", "Endpoint access" in r.get_data(as_text=True))
+    acc_body = client.get("/settings").get_data(as_text=True)
+    check("endpoint access title", "Endpoint access" in acc_body)
     check("endpoint access lead: three methods",
-          "SSH password" in r.get_data(as_text=True)
-          and "API token" in r.get_data(as_text=True))
-    check("keys page empty state", "No key generated yet" in r.get_data(as_text=True))
-    check("keys page back-links to settings",
-          'href="/settings">← settings' in r.get_data(as_text=True))
+          "SSH password" in acc_body and "API token" in acc_body)
+    check("access panel empty state", "No key generated yet" in acc_body)
+    check("access panel holds the guide (runner key + per-host)",
+          "The runner key" in acc_body and "Per-host" in acc_body)
     r = client.post("/access/generate", follow_redirects=True)
     body = r.get_data(as_text=True)
     check("key generated", "ssh-ed25519" in body)
@@ -1831,9 +1832,9 @@ def test_app():
     settings_body = client.get("/settings").get_data(as_text=True)
     check("mobile audit: hosts table + settings grid classed for stacking",
           "hosts-table" in hosts_body and "settings-grid" in settings_body)
-    check("settings: endpoint access entry point (moved off the dashboard)",
-          "Manage endpoint access" in settings_body
-          and 'href="/access"' in settings_body)
+    check("settings: endpoint access guide lives in its tab (no link-out)",
+          "The runner key" in settings_body
+          and 'data-panel="access"' in settings_body)
     check("mobile audit: mono wraps, hosts/settings stack, topbar nowrap",
           "0.92em; overflow-wrap: anywhere" in css
           and ".hosts-table tbody tr" in css

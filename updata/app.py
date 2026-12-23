@@ -976,12 +976,10 @@ def create_app() -> Flask:
 
     @app.route("/access")
     def access_page():
-        return render_template(
-            "keys.html",
-            hosts=store.all(),
-            keyinfo=km.info(),
-            msg=request.args.get("msg"),
-        )
+        # the endpoint-access guide lives in the settings access tab now —
+        # /access (and the legacy /keys chain) deep-link into it, and the
+        # tab JS opens the panel from the hash
+        return redirect(url_for("settings_page") + "#access")
 
     @app.route("/keys")
     def keys_redirect():
@@ -992,7 +990,7 @@ def create_app() -> Flask:
         force = request.form.get("force") == "1"
         result = km.generate(force=force)
         msg = "key generated" if result.get("generated") else "key already existed"
-        return redirect(url_for("access_page", msg=msg))
+        return redirect(url_for("settings_page", msg=msg) + "#access")
 
     @app.route("/api/host/<name>/ssh-test", methods=["POST"])
     def host_ssh_test(name):
@@ -1168,6 +1166,8 @@ def create_app() -> Flask:
             svc_discord=svc_discord,
             notify_hosts=notify_hosts, host_eff=host_eff,
             host_cats=host_cats,
+            # the endpoint-access guide lives in the settings access tab
+            hosts=store.all(), keyinfo=km.info(),
             msg=request.args.get("msg"), err=request.args.get("err"),
         )
 

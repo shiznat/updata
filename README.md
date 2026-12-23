@@ -120,10 +120,10 @@ pulls `origin/main`, resets the checkout and restarts the service. A
 self-reboot is verified by boot id on the next startup. See **Self-hosting**
 
 **Hosts & endpoint access** — add/edit/remove hosts at `/hosts` (writes
-`hosts.yaml` back atomically); the runner's ed25519 key is generated at
-`/access` with a per-host install guide, a *Test SSH* check and a
-least-privilege update-user guide. SSH key or password auth, optional sudo
-wrapping. See **Hosts** and **Endpoint access**
+`hosts.yaml` back atomically); the runner's ed25519 key is generated in
+the settings **Endpoint access** tab with a per-host install guide, a
+*Test SSH* check and a least-privilege update-user guide. SSH key or
+password auth, optional sudo wrapping. See **Hosts** and **Endpoint access**
 
 **Auth, 2FA & sessions** — single-admin password gate (pbkdf2-sha256,
 first-run setup page), TOTP two-factor with recovery codes, and a
@@ -237,13 +237,13 @@ updata reaches each host one of three ways, chosen by endpoint type:
 - **QNAP** — an **SSH password** (admin), or the key.
 - **Home Assistant** — an **API token** (SSH only for optional host stats).
 
-The web UI's **Endpoint access** page (`/access`) generates the runner key,
-shows per-host install commands, and carries the least-privilege setup for
-each type.
+The web UI's **Endpoint access** tab (settings; `/access` deep-links into
+it) generates the runner key, shows per-host install commands, and carries
+the least-privilege setup for each type.
 
 ### The runner key
 
-`/access` generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
+The tab generates the runner's ed25519 keypair (`data/keys/updata_ed25519`,
 gitignored; uses `ssh-keygen` when present, paramiko otherwise) and shows the
 public key with a copy button + fingerprint, a per-host install guide, and a
 **Test SSH** button per host. Set the host's `key_file:` to the generated
@@ -393,11 +393,11 @@ state files live), **Endpoint access**, and **Notifications**:
 - **Server** — web UI port (restart required; priority: `--port` flag →
   settings.json → `UPDATA_PORT` env → 8099) + a read-only panel showing
   exactly where every state file lives
-- **SSH keys** — entry point to the runner's key generation, per-host
-  install commands, and least-privilege setup (the `/access` page)
-- Hosts keeps its own page (Manage hosts); SSH keys and notifications have
-  their entry points on this page; everything else is either in those pages
-  or in `data/settings.json`
+- **Endpoint access** — the runner's key generation, per-host install
+  commands, and least-privilege setup, inline in the tab (`/access` and
+  `/keys` deep-link into it)
+- Hosts keeps its own page (Manage hosts); endpoint access and notifications
+  live on this page; everything else is either here or in `data/settings.json`
 
 ## System info & threshold alerts
 

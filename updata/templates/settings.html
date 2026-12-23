@@ -115,13 +115,235 @@
 </div>
 </div>
 
+<!-- the endpoint-access guide (formerly the /access page) lives here;
+     /access and /keys deep-link in and the tab JS opens this panel -->
 <div class="settings-panel" data-panel="access" hidden>
   <h2 class="form-title">Endpoint access</h2>
-  <p class="dim small">How updata reaches each host — the runner key,
-    per-host install commands, and the least-privilege update-user setup.</p>
-  <div class="form-actions">
-    <a class="btn" href="/access">Manage endpoint access →</a>
+<p class="dim small" style="max-width:760px">
+  updata reaches each host one of three ways, chosen by endpoint type: an
+  <b>SSH key</b> (the runner's ed25519 key — Linux, Proxmox VE, Ubuntu,
+  Debian), an <b>SSH password</b> (handy where the key is awkward, e.g. a
+  QNAP), or an <b>API token</b> (Home Assistant — SSH only if you want host stats). Each type
+  below lists a recommended path and the optional alternatives.
+</p>
+
+<h2 class="form-title">The runner key</h2>
+<div class="hostform">
+  {% if keyinfo.public_key %}
+    <div class="keyrow"><span class="dim">private key</span><span class="mono">{{ keyinfo.private }}</span></div>
+    <div class="keyrow"><span class="dim">fingerprint</span><span class="mono">{{ keyinfo.fingerprint or '—' }}</span></div>
+    <div class="dim small" style="margin-top:12px">Public key — install this on every host you want to update:</div>
+    <pre class="joblog pubkey" id="pubkey">{{ keyinfo.public_key }}</pre>
+    <div class="form-actions">
+      <button class="btn" type="button" id="btn-copy">Copy public key</button>
+      <form method="post" action="/access/generate" style="display:inline"
+            onsubmit="return confirm('Regenerate the key? Hosts using the old public key stop working until you reinstall it.')">
+        <button class="btn btn-danger" type="submit" name="force" value="1">Regenerate</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="dim">No key generated yet — updata will connect to your hosts as <span class="mono">root</span> (or the configured user) using an ed25519 key stored at:</div>
+    <div class="keyrow" style="margin-top:8px"><span class="mono">{{ keyinfo.private }}</span></div>
+    <form method="post" action="/access/generate">
+      <div class="form-actions"><button class="btn" type="submit">Generate ed25519 key</button></div>
+    </form>
+  {% endif %}
+</div>
+
+<h2 class="form-title">Linux · Proxmox VE · Ubuntu · Debian</h2>
+<div class="guide">
+  <p><b>Recommended — a least-privilege <span class="mono">updata</span> user + the key.</b>
+     Instead of connecting as <span class="mono">root</span>, create a dedicated
+     <span class="mono">updata</span> user with the minimum required privileges.
+     updata runs the read-only work as that user — stats, package listings,
+     reboot flags, boot id — and only sudo-wraps the four root operations:
+     <span class="mono">apt-get update</span>,
+     <span class="mono">dist-upgrade / --only-upgrade</span>,
+     <span class="mono">autoremove</span> and <span class="mono">reboot</span>.
+     A compromised runner can then do no more than read stats and update packages.</p>
+  <p><b>1. Create the user + install the key</b> (on the host, as root):</p>
+  <pre class="joblog">useradd -m -s /bin/bash updata
+mkdir -p /home/updata/.ssh && chmod 700 /home/updata/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /home/updata/.ssh/authorized_keys
+chmod 600 /home/updata/.ssh/authorized_keys
+chown -R updata:updata /home/updata/.ssh</pre>
+  <p><b>2. Restrict sudo</b> — save this as
+     <span class="mono">/etc/sudoers.d/90-updata</span>:</p>
+  <pre class="joblog">Cmnd_Alias UPDATA = /usr/bin/apt-get *, /usr/bin/apt *, /usr/sbin/reboot
+Defaults:updata env_keep += "DEBIAN_FRONTEND"
+updata ALL=(root) NOPASSWD: UPDATA</pre>
+  <pre class="joblog">chmod 440 /etc/sudoers.d/90-updata</pre>
+  <p><b>3. Point the host at it</b> — in the edit form set user
+     <span class="mono">updata</span> and keep <b>sudo</b> checked. Verify:</p>
+  <pre class="joblog">sudo -l -U updata                       # should list only the UPDATA alias
+sudo -u updata sudo -n true && echo SUDO_OK</pre>
+  <p class="dim small"><b>Password auth:</b> a host doesn't have to use the key —
+     set <b>User</b> = <span class="mono">updata</span> with the <b>SSH password</b>
+     (and <b>Sudo password</b> if sudo isn't NOPASSWD) in the edit form instead;
+     the dedicated user needs no extra privileges either way.</p>
+  <p class="dim small"><b>Alternative — root or an admin account + the key:</b>
+     install the public key in that account's
+     <span class="mono">~/.ssh/authorized_keys</span>
+     (<span class="mono">ssh-copy-id -i {{ keyinfo.private }}.pub root@HOST</span>,
+     or paste it by hand) and leave <b>sudo</b> off — root needs no wrapper.
+     The <span class="mono">env_keep</span> line covers the
+     <span class="mono">DEBIAN_FRONTEND</span> prefix updata puts on
+     upgrade/autoremove.</p>
+  <p class="dim small"><b>Why not the Proxmox API?</b> PVE has a REST API
+     (:8006) with user/role or API-token auth
+     (<span class="mono">PVEAPIToken=user@pve!token=&lt;UUID&gt;</span>) — no
+     SSH or sudo. It can <b>list</b> upgradable packages
+     (<span class="mono">/nodes/{node}/apt/upgrades</span>) and <b>refresh</b>
+     the index (<span class="mono">POST /nodes/{node}/apt/update</span>), but
+     cannot <b>apply</b> them: there is no apply endpoint, and a
+     <span class="mono">POST /apt/upgrade</span> patch was proposed upstream and
+     rejected — "blindly upgrading can be dangerous… the API only supports the
+     interactive upgrade through an html5 shell to keep a human admin in the
+     loop." So on PVE 9.x the apply is shell-only, and updata's flow is
+     check→upgrade→reboot — the last two need a shell. The API is a cleaner
+     sudo-free <em>read</em> path, but it can't replace the upgrade flow.</p>
+</div>
+
+<h2 class="form-title">QNAP</h2>
+<div class="guide">
+  <p><b>Recommended — admin + password.</b> Enable SSH first
+     (<b>Console Management → telnet/ssh → allow</b>), then in the edit form set
+     <b>User</b> = <span class="mono">admin</span> with the <b>SSH password</b>.
+     There is no sudoers file — the qpkg/firmware tools run on the
+     <em>administrators</em> group's privilege.</p>
+  <p class="dim small"><b>Why password over the key.</b> QTS ships no
+     <span class="mono">AuthorizedKeysFile</span> override, so sshd looks for
+     the admin's key relative to the admin home — which lives in a <b>share</b>
+     directory (<span class="mono">/share/homes/admin</span>), not
+     <span class="mono">/root</span>, and the volume name varies by NAS
+     (<span class="mono">HDA_DATA</span> on classic builds,
+     <span class="mono">CACHEDEV1_DATA</span> on SSD-cached ones), so the usual
+     <span class="mono">/share/HDA_DATA/.ssh</span> path is often a phantom. On
+     the NAS this was set up against, the key was provably in the home
+     <span class="mono">.ssh/authorized_keys</span> and sshd read it, yet still
+     answered <span class="mono">"ED25519 key is not allowed"</span> — an
+     invisible path mismatch (StrictModes passes, and QTS ships no
+     <span class="mono">strace</span> to show which path sshd actually opens).
+     Password sidesteps the whole thing; it lands in
+     <span class="mono">hosts.yaml</span> (0600).</p>
+  <p><b>Alternative — the key.</b> The admin's authorized_keys lives in a share
+     directory, not <span class="mono">/root</span>:</p>
+  <pre class="joblog">mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys
+chmod 600 /share/HDA_DATA/.ssh/authorized_keys</pre>
+  <p class="dim small">Or create a dedicated user in QTS and add it to the
+     <em>administrators</em> group. Non-standard SSH port? The per-host snippets
+     below already carry <span class="mono">-p PORT</span>.</p>
+</div>
+
+<h2 class="form-title">Home Assistant</h2>
+<div class="guide">
+  <p><b>Updates — a long-lived access token.</b> HA hosts are
+     API-monitored: the check authenticates with a long-lived access
+     token. HA → profile (bottom-left) → Security → Long-lived access tokens →
+     create, then paste it into the host's Edit form (Access token field). The
+     token grants full HA API access and can't be scoped, so treat it
+     <b>like a password</b> — create it from your own profile.</p>
+  <pre class="joblog">curl -s -H "Authorization: Bearer $TOKEN" http://HOST:8123/api/</pre>
+  <p class="dim small"><b>Optional — host stats (CPU / memory / disk).</b>
+     The token covers updates, not the box's own stats: the Supervisor's
+     stats endpoint lives on HAOS's internal Docker network, and its
+     <span class="mono">/api/hassio/*</span> proxy 401s external callers.
+     To see stats, give the host SSH access too — install the runner key in
+     the <b>Advanced SSH &amp; Web Terminal</b> add-on (or set the
+     <b>SSH password</b>), then fill in <b>User</b> + the key or password in
+     the edit form. updata samples it with the same POSIX collector as every
+     other host. <b>The tradeoff:</b> stats in exchange for a privileged SSH
+     path into the box — the token stays update-only, but SSH is root-level.
+     CPU and memory are host-wide; the disk list reflects whatever the SSH
+     session sees.</p>
+</div>
+
+<h2 class="form-title">Per-host</h2>
+{% for h in hosts %}
+{% set pflag = '-p ' ~ h.port if h.port != 22 else '' %}
+<div class="hostkey">
+  <div class="hostkey-head">
+    <b class="mono">{{ h.name }}</b>
+    <span class="dim mono small">{{ h.address }}{% if h.sudo %} · sudo{% endif %}</span>
+    <span class="spacer"></span>
+    <span class="testresult small" data-result="{{ h.name }}"></span>
+    <button class="btn btn-sm" type="button" data-test="{{ h.name }}">Test SSH</button>
   </div>
+  {% if h.type == 'qnap' %}
+  <pre class="joblog"># QNAP: the admin's authorized_keys lives in a share directory, not /root:
+#   /share/HDA_DATA/.ssh/authorized_keys   (classic QTS location)
+#   /root/.ssh/authorized_keys             (some newer builds)
+#   the volume name varies — CACHEDEV1_DATA on SSD-cached NAS
+# on the NAS (as admin):
+mkdir -p /share/HDA_DATA/.ssh && chmod 700 /share/HDA_DATA/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> /share/HDA_DATA/.ssh/authorized_keys
+chmod 600 /share/HDA_DATA/.ssh/authorized_keys
+# or from the runner (if ssh-copy-id is installed):
+ssh-copy-id {{ pflag }} -i {{ keyinfo.private }} {{ h.user }}@{{ h.host }}
+# verify from the runner:
+ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+  {% elif h.type == 'ha' %}
+  <pre class="joblog"># {{ h.name }}: API-monitored — no SSH key needed. The check
+# authenticates with a long-lived access token: HA → profile (bottom-left)
+# → Security → Long-lived access tokens → create, then paste it into the
+# host's Edit form (Access token field). The token grants full HA API
+# access and can't be scoped, so treat it like a password — create it
+# from your own profile. Verify (from the runner):
+curl -s -H "Authorization: Bearer $TOKEN" http://{{ h.host }}:{{ 8123 if h.port == 22 else h.port }}/api/</pre>
+  {% else %}
+  <pre class="joblog"># on {{ h.name }} (as {{ h.user }}):
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo '{{ keyinfo.public_key or '<PASTE PUBLIC KEY>' }}' >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+# verify from the runner:
+ssh -i {{ keyinfo.private }} {{ pflag }} {{ h.user }}@{{ h.host }} 'echo updata-ok'</pre>
+  {% endif %}
+</div>
+{% endfor %}
+
+<script>
+// copy public key (clipboard API needs a secure context; fall back to execCommand)
+const copyBtn = document.getElementById('btn-copy');
+if (copyBtn) copyBtn.addEventListener('click', () => {
+  const t = document.getElementById('pubkey').textContent;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(() => flashCopied());
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    flashCopied();
+  }
+});
+function flashCopied() {
+  copyBtn.textContent = 'Copied ✓';
+  setTimeout(() => { copyBtn.textContent = 'Copy public key'; }, 1500);
+}
+
+// per-host SSH test
+document.querySelectorAll('[data-test]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const name = btn.dataset.test;
+    const span = document.querySelector(`[data-result="${name}"]`);
+    span.textContent = 'testing…';
+    span.className = 'testresult small dim';
+    try {
+      const r = await fetch(`/api/host/${name}/ssh-test`, {method: 'POST'});
+      const d = await r.json();
+      span.textContent = d.ok ? '✓ ' + String(d.detail || '').split('\n')[0]
+                              : '✗ ' + String(d.detail || 'failed').slice(0, 80);
+      span.className = 'testresult small ' + (d.ok ? 'tr-ok' : 'tr-err');
+    } catch (e) {
+      span.textContent = '✗ ' + e;
+      span.className = 'testresult small tr-err';
+    }
+  });
+});
+</script>
 </div>
 
 <div class="settings-panel" data-panel="notifications" hidden>
