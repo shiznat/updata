@@ -151,6 +151,12 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 }
 .selfupdate-panel b { font-size: 14px; }
 .card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
+/* Open → rides the right edge (v0.67.8): the last link in the row gets
+   the auto margin — fleet cards (Check … Open) and the container-mode
+   runner card (Open alone) right-align it; the bare-metal runner card
+   keeps Check/Open/Update grouped left because its last child is the
+   selfupdate slot, not a link */
+.card-actions > a:last-child { margin-left: auto; }
 .card-actions .selfupdate-slot {
   margin-left: auto; padding-left: 14px; border-left: 1px solid var(--border);
   display: flex; align-items: center;

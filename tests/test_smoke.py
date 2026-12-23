@@ -1841,6 +1841,8 @@ def test_app():
           and ".topbar .btn { white-space: nowrap; }" in css)
     check("mobile: hosts-table actions stack — Edit left, Remove right",
           ".hosts-table td.actions-col { display: flex; width: auto; justify-content: space-between;" in css)
+    check("card actions: Open → rides the right edge",
+          ".card-actions > a:last-child { margin-left: auto; }" in css)
     check("fleet summary compacts on mobile (3-col grid, smaller widgets)",
           ".fleet-summary { grid-template-columns: repeat(3, 1fr); gap: 8px;" in css
           and ".fwidget .num { font-size: 18px; }" in css)
