@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (653 checks), but it
+> progresses — the code is complete and smoke-tested (656 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -477,10 +477,12 @@ the host is addressed (127.0.0.1, LAN IP, or hostname).
 
 ## Home Assistant
 
-updata can watch a Home Assistant OS instance and check/update the whole
-stack — HA Core, the host OS, the Supervisor and add-ons — over the HA REST
-API. No SSH to the HAOS install: the HA API proxies the Supervisor at
-`/api/hassio/*` behind the same Bearer long-lived token.
+updata can watch a Home Assistant instance and check/update the whole stack
+— HA Core, the host OS, the Supervisor, add-ons, HACS repositories and device
+firmware — over the HA Core REST API's `update.*` entities. No SSH to the
+HAOS install and no Supervisor API access: HA Core exposes every updatable
+component as an `update.*` entity, readable and installable behind the same
+Bearer long-lived token.
 
 Add it as a host with `type: ha`:
 
@@ -492,22 +494,19 @@ Add it as a host with `type: ha`:
   like the SSH password fields — leave it blank on a re-save to keep
   the stored token.
 
-On a **HAOS / Supervised** install the check queries the Supervisor API
-(`/core/info`, `/os/info`, `/supervisor/info` and `/store`) and reports
-every pending update — Core, HAOS, Supervisor and each add-on — with its
-versions. *Update selected* applies them through the Supervisor
-(`POST /core/update`, `/os/update`, `/supervisor/update`,
-`/store/addons/<slug>/update`); the Supervisor applies them asynchronously,
-so a re-check right after may still list them. Anything pending fires the
+The check reads `GET /api/states`, filters the `update.*` entities and lists
+the ones carrying an update, categorised as **Core/Supervisor/OS**,
+**add-ons**, **HACS** or **device firmware**. *Update selected* fires
+`POST /api/services/update/install` on the chosen entities; Home Assistant
+applies installs asynchronously, so a re-check right after may still list
+them. (The Supervisor API itself lives on HAOS's internal Docker network and
+its `/api/hassio/*` proxy blocks external callers, so the entities route is
+the way in — the same token works for both.) Anything pending fires the
 **ha** Discord notification category (on by default, deduped per host).
 
-If no Supervisor is reachable (e.g. a Core/container install), updata falls
-back to comparing the running version against the latest stable GitHub
-release (cached 6h, to stay inside GitHub's unauthenticated rate limit) —
-detection only; applying stays in Home Assistant.
-
-**Not covered yet:** HACS (the marketplace) and custom integrations update
-through HACS itself, not the Supervisor — a separate source, on the roadmap.
+Device firmware (Shelly, UniFi, Zigbee, …) shows up as its own category, so
+you can update a handful of devices without flashing the whole stack — or
+leave it and update only Core, add-ons and HACS.
 
 ## Layout
 
@@ -546,7 +545,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (653 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (656 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
