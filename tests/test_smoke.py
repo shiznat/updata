@@ -1474,7 +1474,8 @@ def test_app():
     # accent identity: the updata wordmark + every host name render orange;
     # the upgrades badge moves off orange (host names own it now) to blue
     check("accent identity: brand + host names render orange",
-          ".brand { font-weight: 700; font-size: 17px; color: var(--accent);" in css
+          ".brand { display: inline-flex;" in css
+          and "font-weight: 700; font-size: 17px; color: var(--accent);" in css
           and ".card-title { font-size: 17px; font-weight: 600; color: var(--accent);" in css
           and ".host-head h1 { color: var(--accent); }" in css
           and ".hostkey-head b.mono { color: var(--accent); }" in css)
@@ -1507,6 +1508,13 @@ def test_app():
           'id="btn-shell"' in body
           and body.index('id="btn-shell"') < body.index('id="jobpanel"'))
     check("css cache-bust", "style.css?v=" in body)
+    # logo: the stacked-arrow mark is the favicon AND the topbar brand icon
+    check("logo: favicon link + topbar brand icon",
+          'rel="icon"' in body and "logo.svg" in body
+          and 'class="brand-icon"' in body)
+    r = client.get("/static/logo.svg")
+    check("logo.svg served", r.status_code == 200
+          and "M32 5 L48 24" in r.get_data(as_text=True))
     check("host summary chips", "stat-chip" in body and "stat-chip sec" in body
           and "stat-chip reboot" in body, body[:200])
 

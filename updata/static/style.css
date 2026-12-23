@@ -38,7 +38,13 @@ a:hover { text-decoration: underline; }
   padding: 10px 20px; border-bottom: 1px solid var(--border);
   background: var(--panel); position: sticky; top: 0; z-index: 10;
 }
-.brand { font-weight: 700; font-size: 17px; color: var(--accent); text-decoration: none; letter-spacing: 0.5px; }
+/* the brand is a lockup: the stacked-arrow mark + the wordmark */
+.brand { display: inline-flex; align-items: center; gap: 7px;
+         font-weight: 700; font-size: 17px; color: var(--accent); text-decoration: none; letter-spacing: 0.5px; }
+/* the mark's mass is pulled up by the triangle — nudge it down a touch so
+   the lockup is optically, not just geometrically, centered against the
+   lowercase wordmark */
+.brand-icon { display: block; flex: none; transform: translateY(1.5px); }
 .brand-sub { color: var(--dim); font-size: 12px; }
 main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
 h1 { font-size: 22px; margin: 0 0 16px; }
