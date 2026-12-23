@@ -1456,6 +1456,18 @@ def test_app():
     check("mobile syspanel: bar goes full-width (stacked sysrow)",
           ".sysrow { grid-template-columns: 1fr auto;" in css
           and ".sysrow .statbar { grid-column: 1 / -1;" in css)
+    # accent identity: the updata wordmark + every host name render orange;
+    # the upgrades badge moves off orange (host names own it now) to blue
+    check("accent identity: brand + host names render orange",
+          ".brand { font-weight: 700; font-size: 17px; color: var(--accent);" in css
+          and ".card-title { font-size: 17px; font-weight: 600; color: var(--accent);" in css
+          and ".host-head h1 { color: var(--accent); }" in css
+          and ".hostkey-head b.mono { color: var(--accent); }" in css)
+    dash_body = client.get("/").get_data(as_text=True)
+    check("upgrades badge drops orange for blue (host names own accent)",
+          'class="num info"' in dash_body
+          and 'class="num accent"' not in dash_body
+          and ".fwidget .num.info { color: var(--blue); }" in css)
     import re as _re
     check("mobile table: origin column classed + hidden below 640px",
           'class="col-origin"' in body

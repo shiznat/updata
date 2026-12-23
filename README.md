@@ -9,7 +9,7 @@ Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
 > **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (580 checks), but it
+> progresses — the code is complete and smoke-tested (582 checks), but it
 > has not yet been deployed and live-tested against a real fleet. Expect
 > rough edges; try it read-only first and pin a release once you've
 > exercised it on your own hosts.
@@ -165,6 +165,10 @@ intervals and system-alert thresholds.*
   to one column, long mono paths and env-var names wrap instead of blowing
   out a narrow column, and the topbar sheds its sub-label and stops wrapping
   its buttons — every page fits a phone viewport without zooming out
+- **Accent identity** — the updata wordmark and every host name (dashboard
+  cards, the hosts table, the host page title, the SSH-key headers) render in
+  the accent orange; the fleet **upgrades** badge moves off orange to a cool
+  blue so host identity owns the accent
 - **Self-hosting** — the runner can be its own host; a self-reboot is
   detected by boot id and verified on the next startup
 - Host info panel: distro, kernel, hostname (apt) / model, firmware (qnap)
@@ -485,7 +489,7 @@ updata/
                         # keys, login, account, mfa, recovery,
                         # notifications, settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (580 checks)
+  tests/test_smoke.py   # no-pytest smoke suite (582 checks)
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)

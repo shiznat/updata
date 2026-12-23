@@ -10,6 +10,7 @@
   --green: #3fb950;
   --red: #f0604d;
   --amber: #d9a13b;
+  --blue: #58a6ff;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -37,7 +38,7 @@ a:hover { text-decoration: underline; }
   padding: 10px 20px; border-bottom: 1px solid var(--border);
   background: var(--panel); position: sticky; top: 0; z-index: 10;
 }
-.brand { font-weight: 700; font-size: 17px; color: var(--text); text-decoration: none; letter-spacing: 0.5px; }
+.brand { font-weight: 700; font-size: 17px; color: var(--accent); text-decoration: none; letter-spacing: 0.5px; }
 .brand-sub { color: var(--dim); font-size: 12px; }
 main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
 h1 { font-size: 22px; margin: 0 0 16px; }
@@ -77,8 +78,13 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   padding: 16px; display: flex; flex-direction: column; gap: 6px;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; }
-.card-title { font-size: 17px; font-weight: 600; color: var(--text); text-decoration: none; }
+.card-title { font-size: 17px; font-weight: 600; color: var(--accent); text-decoration: none; }
 .card-title:hover { color: var(--accent); }
+/* host names render in the accent orange wherever they're listed — dashboard
+   cards (.card-title), the /hosts table (plain links), the host page title,
+   and the per-host SSH-key headers */
+.host-head h1 { color: var(--accent); }
+.hostkey-head b.mono { color: var(--accent); }
 .card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .stat { font-size: 14px; }
 .stat b { font-size: 18px; }
@@ -324,6 +330,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .fwidget .num.ok { color: var(--green); }
 .fwidget .num.err { color: var(--red); }
 .fwidget .num.accent { color: var(--accent); }
+/* upgrades badge: host names + the wordmark now own the accent orange, so
+   the count moves to a cool blue to stay distinct */
+.fwidget .num.info { color: var(--blue); }
 .fwidget .num.warn { color: var(--amber); }
 .fwidget .lbl {
   font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--dim);
