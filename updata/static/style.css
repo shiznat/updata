@@ -338,6 +338,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   background: #241d10; border: 1px solid #5a4a26; color: var(--amber); font-size: 14px;
 }
 .tag-reboot { color: var(--amber); border-color: #5a4a26; }
+.banner-actions { display: flex; gap: 8px; align-items: center; }
 
 /* ssh keys page */
 .keyrow { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }

@@ -3910,6 +3910,8 @@ def test_state():
             self.error = kw.get("error")
             self.reboot_required = kw.get("reboot_required", False)
             self.reboot_pkgs = kw.get("reboot_pkgs", [])
+            self.restart_pending = kw.get("restart_pending", False)
+            self.restart_kind = kw.get("restart_kind", "host")
             self.seen = kw.get("seen", [])
             self.system = {"cpu_pct": 99}  # must NOT be persisted
 
@@ -3918,12 +3920,15 @@ def test_state():
                           origin="jammy")],
         info={"kernel": "6.8"}, checked_at=123.0,
         reboot_required=True, reboot_pkgs=["linux-image"],
+        restart_pending=True, restart_kind="core",
         seen=[["bash", "package"]])})
     raw = json.loads(Path(d + "/state.json").read_text())
     check("items serialized", raw["h1"]["items"][0]["name"] == "bash")
     check("checked_at persisted", raw["h1"]["checked_at"] == 123.0)
     check("reboot flag persisted", raw["h1"]["reboot_required"] is True)
     check("reboot pkgs persisted", raw["h1"]["reboot_pkgs"] == ["linux-image"])
+    check("restart flag persisted", raw["h1"]["restart_pending"] is True
+          and raw["h1"]["restart_kind"] == "core")
     check("seen memory persisted", raw["h1"]["seen"] == [["bash", "package"]])
     check("system snapshot not persisted", "system" not in raw["h1"])
     ss2 = StateStore(d + "/state.json")
@@ -4540,6 +4545,228 @@ def test_agh():
     Path(hosts_tmp.name).unlink()
 
 
+def test_core_restart():
+    print("core restart + restart-pending detection:")
+    import json
+    import os
+    import tempfile
+    import time
+    import types
+    from pathlib import Path
+
+    import updata.app as app_mod
+    import updata.backends.ha as ha_mod
+    from updata.backends import CheckResult, UpdateItem
+    from updata.backends.ha import HaBackend
+
+    pw = "smoke-test-pass"
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write(
+        "hosts:\n"
+        "  - name: ha-box\n"
+        "    host: 10.0.0.50\n"
+        "    type: ha\n"
+        "    token: tok\n"
+        "  - name: apt-box\n"
+        "    host: 10.0.0.51\n"
+    )
+    tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    os.environ["UPDATA_PASSWORD"] = pw
+
+    app = app_mod.create_app()
+    app.testing = True
+    app.extensions["selfupdate_state"]["behind"] = True
+    c = app.test_client()
+    c.post("/login", data={"password": pw})
+
+    states = app.extensions["states"]
+    store = app.extensions["store"]
+    sr = app.extensions["store_result"]
+    ha_host = store.get("ha-box")
+    apt_host = store.get("apt-box")
+
+    class J:
+        def __init__(self):
+            self.lines = []
+            self.rc = None
+            self.reboot_required = False
+            self.verified = None
+
+        def line(self, t):
+            self.lines.append(t)
+
+    def item(name):
+        return UpdateItem(name=name, old_version="1", new_version="2",
+                          origin="integration", kind="ha", updatable=True)
+
+    # -- drop detection (store_result) ------------------------------------
+    # an item the last check listed updatable that is now gone was applied
+    # between checks -> a core restart is pending
+    states["ha-box"].items = [item("update.foo")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: applied item -> core restart pending",
+          states["ha-box"].restart_pending is True
+          and states["ha-box"].restart_kind == "core",
+          str((states["ha-box"].restart_pending,
+               states["ha-box"].restart_kind)))
+
+    # the OS update is the host-reboot case
+    states["ha-box"].items = [
+        item("update.home_assistant_operating_system_update")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: OS update -> host reboot",
+          states["ha-box"].restart_pending is True
+          and states["ha-box"].restart_kind == "host",
+          str(states["ha-box"].restart_kind))
+
+    # still listed -> nothing applied -> no flag
+    states["ha-box"].items = [item("update.foo")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    sr(J(), ha_host, CheckResult(items=[item("update.foo")]))
+    check("drop: still listed -> no flag",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+
+    # an apt host with the same drop -> ha only, no flag
+    states["apt-box"].items = [item("update.foo")]
+    states["apt-box"].restart_pending = False
+    sr(J(), apt_host, CheckResult(items=[]))
+    check("drop: apt host skipped",
+          states["apt-box"].restart_pending is False,
+          str(states["apt-box"].restart_pending))
+
+    # -- core_restart backend method -------------------------------------
+    orig_get, orig_post = ha_mod._http_get, ha_mod._http_post
+    orig_time = ha_mod.time
+    posted: list = []
+
+    def fake_post(url, token=None, timeout=12, body=None):
+        posted.append(url)
+        return json.dumps({"result": "ok"})
+
+    try:
+        ha_mod.time = types.SimpleNamespace(sleep=lambda s: None)
+        # success: POST ok, the API goes down once then comes back
+        calls = {"n": 0}
+
+        def fake_get(url, token=None, timeout=12):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError("down")
+            return json.dumps({})
+
+        ha_mod._http_get = fake_get
+        ha_mod._http_post = fake_post
+        ok, detail = HaBackend(ha_host).core_restart(J())
+        check("core_restart: verified", ok is True, detail)
+        check("core_restart: posted the service call",
+              any(u.endswith("/api/services/homeassistant/restart")
+                  for u in posted), str(posted))
+
+        # request fails -> not verified
+        def bad_post(url, token=None, timeout=12, body=None):
+            raise OSError("refused")
+
+        ha_mod._http_post = bad_post
+        ok, detail = HaBackend(ha_host).core_restart(J())
+        check("core_restart: request failure", ok is False
+              and "restart request failed" in detail, detail)
+
+        # never goes down -> not verified
+        ha_mod._http_post = fake_post
+        ha_mod._http_get = lambda url, token=None, timeout=12: json.dumps({})
+        ok, detail = HaBackend(ha_host).core_restart(J())
+        check("core_restart: never cycled down", ok is False
+              and "never went down" in detail, detail)
+    finally:
+        ha_mod._http_get = orig_get
+        ha_mod._http_post = orig_post
+        ha_mod.time = orig_time
+
+    # -- host page rendering ----------------------------------------------
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    hbody = c.get("/h/ha-box").get_data(as_text=True)
+    check("host page: core restart chip", "core restart required" in hbody)
+    check("host page: banner offers both paths",
+          "Core restart required" in hbody
+          and 'id="btn-core-restart-banner"' in hbody
+          and 'id="btn-reboot-banner"' in hbody)
+    check("host page: toolbar Restart core on ha hosts",
+          'id="btn-core-restart"' in hbody)
+    abody = c.get("/h/apt-box").get_data(as_text=True)
+    check("host page: no Restart core on apt hosts",
+          'id="btn-core-restart"' not in abody)
+
+    # -- dashboard card flag ----------------------------------------------
+    body = c.get("/").get_data(as_text=True)
+    seg = body.split('data-host="ha-box"')[0][-300:]
+    check("dashboard: card flagged for restart", "reboot-flagged" in seg,
+          seg[-120:])
+
+    # -- route + the job clears the flag ----------------------------------
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    ha_mod.time = types.SimpleNamespace(sleep=lambda s: None)
+    calls = {"n": 0}
+
+    def fake_get2(url, token=None, timeout=12):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("down")
+        return json.dumps({})
+
+    ha_mod._http_get = fake_get2
+    ha_mod._http_post = fake_post
+    r = c.post("/h/ha-box/core-restart")
+    check("core-restart route: ha host submits", r.status_code == 200,
+          str(r.status_code))
+    jid = r.get_json()["job"]["id"]
+    jr = {}
+    for _ in range(200):
+        jr = c.get(f"/api/jobs/{jid}").get_json()["job"]
+        if jr.get("finished") is not None:
+            break
+        time.sleep(0.05)
+    check("core-restart job: verified", jr.get("verified") is True,
+          str(jr.get("verified")))
+    check("core-restart job: cleared the flag",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+    ha_mod._http_get = orig_get
+    ha_mod._http_post = orig_post
+    ha_mod.time = orig_time
+
+    r = c.post("/h/apt-box/core-restart")
+    check("core-restart route: apt host refused", r.status_code == 400,
+          str(r.status_code))
+
+    # -- state round-trip: the flag survives a save ------------------------
+    states["ha-box"].items = []
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    sr(J(), ha_host, CheckResult(items=[]))  # persists
+    saved = json.loads((Path(datadir) / "state.json").read_text())
+    check("state round-trip: restart flag saved",
+          saved["ha-box"]["restart_pending"] is True
+          and saved["ha-box"]["restart_kind"] == "core",
+          str(saved.get("ha-box", {}).get("restart_pending")))
+
+    Path(tmp.name).unlink()
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -4564,6 +4791,7 @@ test_selfreboot()
 test_selfupdate()
 test_state()
 test_ha()
+test_core_restart()
 test_qpkg_feeds()
 test_host_alerts()
 test_agh()

@@ -161,6 +161,8 @@ class HostState:
     error: str | None = None
     reboot_required: bool = False
     reboot_pkgs: list = field(default_factory=list)
+    restart_pending: bool = False  # HA: an applied update needs a restart
+    restart_kind: str = "host"  # "host" | "core" — which restart is pending
     seen: list = field(default_factory=list)  # [name, kind, origin] triples ever seen
     system: dict | None = None  # latest stats snapshot (sampler thread)
 
@@ -376,6 +378,8 @@ def create_app() -> Flask:
         st.error = d.get("error")
         st.reboot_required = bool(d.get("reboot_required"))
         st.reboot_pkgs = d.get("reboot_pkgs") or []
+        st.restart_pending = bool(d.get("restart_pending"))
+        st.restart_kind = d.get("restart_kind") or "host"
         st.seen = [list(p) for p in d.get("seen") or []
                    if isinstance(p, list) and len(p) in (2, 3)]
     app.extensions["states"] = states
@@ -452,11 +456,32 @@ def create_app() -> Flask:
 
     def store_result(job, host: Host, result: CheckResult) -> None:
         st = states[host.name]
+        old_items = st.items  # previous listing — drop detection below
         st.items = result.items
         st.info = result.info
         st.error = result.error
         st.reboot_required = result.reboot_required
         st.reboot_pkgs = result.reboot_pkgs
+        # v0.77.0: restart-pending detection for HA hosts. An item the
+        # last check listed as updatable that is now gone was applied
+        # between checks — HAOS writes integration/add-on updates to disk
+        # but Core only loads them on a restart, so a restart is pending.
+        # The OS update is the host-reboot case; everything else is a core
+        # restart. Persists until a restart job clears it (a host reboot
+        # reloads everything, so it clears both).
+        if getattr(host, "type", "apt") == "ha" and old_items:
+            new_names = {i.name for i in result.items if i.updatable}
+            dropped = [i for i in old_items
+                       if i.updatable and i.name not in new_names]
+            if dropped:
+                os_drop = any(
+                    i.name == "update.home_assistant_operating_system_update"
+                    for i in dropped)
+                if not st.restart_pending:
+                    st.restart_pending = True
+                    st.restart_kind = "host" if os_drop else "core"
+                elif os_drop:
+                    st.restart_kind = "host"  # a host reboot supersedes
         # source memory: the auto-update picker must never shrink, so
         # every origin a check ever found accumulates here (alongside
         # the item name + kind)
@@ -467,6 +492,8 @@ def create_app() -> Flask:
         st.seen = sorted(seen)
         st.checked_at = time.time()
         persist_states()
+
+    app.extensions["store_result"] = store_result
 
     # -- job bodies --------------------------------------------------------------
 
@@ -651,6 +678,12 @@ def create_app() -> Flask:
             hist.record(host.name, "reboot", reason="manual", verified=False)
             return
         job.line("host is back online")
+        # a host reboot reloads everything — clear any pending core restart
+        st = states.get(host.name)
+        if st is not None and st.restart_pending:
+            st.restart_pending = False
+            st.restart_kind = "host"
+            persist_states()
         verified = True
         # 1. did it actually reboot?
         boot_after = None
@@ -692,6 +725,24 @@ def create_app() -> Flask:
             job.line(f"post-reboot refresh failed: {exc}")
         job.verified = verified
         hist.record(host.name, "reboot", reason="manual", verified=verified)
+
+    def job_core_restart(job) -> None:
+        """Restart HA Core (the container) — the light reboot path, for an
+        applied update that needs Core to reload it (integrations, add-ons).
+        The Supervisor brings the container back; the job watches the Core
+        API cycle down and up to prove it, then clears the pending flag."""
+        host = job.host_obj
+        st = states.get(job.host)
+        backend = get_backend(host)
+        job.line("restarting Home Assistant Core…")
+        ok, detail = backend.core_restart(job)
+        job.line(detail)
+        if st is not None and ok:
+            st.restart_pending = False
+            st.restart_kind = "host"
+            persist_states()
+        job.verified = ok
+        hist.record(host.name, "core_restart", verified=ok, detail=detail)
 
     def job_selfupdate(job) -> None:
         """Update updata itself from the public repo, then restart.
@@ -798,7 +849,7 @@ def create_app() -> Flask:
                 online += 1
             upgrades += sum(1 for i in st.items if i.updatable)
             security += sum(1 for i in st.items if i.security and i.updatable)
-            if st.reboot_required and not st.error:
+            if (st.reboot_required or st.restart_pending) and not st.error:
                 reboot_flagged += 1
         summary = {
             "total": len(hosts),
@@ -995,6 +1046,19 @@ def create_app() -> Flask:
         job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
         return jsonify(job=job.to_dict())
 
+    @app.route("/h/<name>/core-restart", methods=["POST"])
+    def host_core_restart(name):
+        """Restart HA Core — the light reboot path (HA hosts only). Goes
+        through the Core API + token, so a token-only host works too."""
+        h = get_host(name)
+        if getattr(h, "type", "apt") != "ha":
+            abort(400, "core restart applies to HA hosts — it restarts the "
+                       "Core container through the Core API")
+        if mgr.active_for_host(h.name):
+            abort(409, "a job is already running on this host")
+        job = mgr.submit(h.name, "core_restart", job_core_restart, host_obj=h)
+        return jsonify(job=job.to_dict())
+
     @app.route("/h/<name>/selfupdate", methods=["POST"])
     def host_selfupdate(name):
         """Pull origin/main + reset + restart — the updata host only."""
@@ -1063,7 +1127,7 @@ def create_app() -> Flask:
             if getattr(h, "self", False):
                 continue
             st = states[h.name]
-            if (st.reboot_required and not st.error
+            if ((st.reboot_required or st.restart_pending) and not st.error
                     and not mgr.active_for_host(h.name)):
                 job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
                 submitted.append(job.to_dict())

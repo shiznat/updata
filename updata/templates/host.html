@@ -18,7 +18,7 @@
       <div class="chip-row">
         <span class="stat-chip{% if not updatable %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
-        {% if state.reboot_required %}<span class="stat-chip reboot" title="reboot required">⟳ reboot required</span>{% endif %}
+        {% if state.restart_pending %}<span class="stat-chip reboot" title="{% if state.restart_kind == 'core' %}an applied update needs Home Assistant Core to reload it{% else %}an applied update needs a host reboot{% endif %}">⟳ {% if state.restart_kind == 'core' %}core restart{% else %}reboot{% endif %} required</span>{% elif state.reboot_required %}<span class="stat-chip reboot" title="reboot required">⟳ reboot required</span>{% endif %}
       </div>
     {% endif %}
     <div class="dim small">{% if state.checked_at %}checked for updates {{ state.checked_at | reltime }}{% else %}never checked for updates{% endif %}</div>
@@ -119,10 +119,18 @@
 </table>
 {% endif %}
 
-{% if state.reboot_required %}
+{% if state.restart_pending or state.reboot_required %}
 <div class="reboot-banner">
+  {% if state.restart_pending and state.restart_kind == 'core' %}
+  <span>⟳ <b>Core restart required</b> — an applied update needs Home Assistant Core to reload it</span>
+  <span class="banner-actions">
+    <button class="btn" id="btn-core-restart-banner">Restart core</button>
+    <button class="btn btn-danger" id="btn-reboot-banner">Reboot host</button>
+  </span>
+  {% else %}
   <span>⟳ <b>Reboot required</b>{% if state.reboot_pkgs %} — kernel packages: <span class="mono">{{ state.reboot_pkgs | join(', ') }}</span>{% endif %}</span>
   <button class="btn btn-danger" id="btn-reboot-banner">Reboot now</button>
+  {% endif %}
 </div>
 {% endif %}
 
@@ -130,6 +138,7 @@
   <button class="btn" id="btn-check">Check for updates</button>
   <button class="btn" id="btn-update-sel" disabled>Update selected</button>
   <button class="btn btn-danger" id="btn-update-all">Update all</button>
+  {% if host.type == 'ha' %}<button class="btn" id="btn-core-restart" title="restart the Home Assistant Core container — the light reboot path">Restart core</button>{% endif %}
   <button class="btn" id="btn-reboot"{% if in_container and host.self %} hidden title="a container reboot isn't something updata can prove — use your container runtime"{% elif host.ha_token_only %} disabled title="token-only host — rebooting runs reboot over SSH; add an SSH key or password, or reboot from the HAOS UI"{% elif host.type == 'agh' %} disabled title="AGH host — the update restarts AGH itself; there is no SSH reboot path"{% endif %}>Reboot host</button>
   <button class="btn" id="btn-shell" title="open the live shell">Live shell</button>
   <span class="spacer"></span>
@@ -377,6 +386,15 @@ function doReboot() {
 $('#btn-reboot').addEventListener('click', doReboot);
 const brb = document.getElementById('btn-reboot-banner');
 if (brb) brb.addEventListener('click', doReboot);
+
+function doCoreRestart() {
+  if (!confirm(`Restart Home Assistant Core on ${HOST}?\n\nThe job waits for Core to come back — about a minute.`)) return;
+  post(`/h/${HOST}/core-restart`).then(startPoll);
+}
+const bcr = document.getElementById('btn-core-restart');
+if (bcr) bcr.addEventListener('click', doCoreRestart);
+const bcrb = document.getElementById('btn-core-restart-banner');
+if (bcrb) bcrb.addEventListener('click', doCoreRestart);
 
 // -- self-update (the updata host only) ---------------------------------------
 const btnSelf = document.getElementById('btn-selfupdate');

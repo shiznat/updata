@@ -27,6 +27,7 @@ running HA version still comes from ``/api/`` for the info panel.
 """
 
 import json
+import time
 import urllib.request
 
 from . import Backend, CheckResult, UpdateItem
@@ -234,3 +235,39 @@ class HaBackend(Backend):
         return (True, "updates requested; Home Assistant applies them "
                       "asynchronously — still pending at re-check: "
                       + ", ".join(i.name for i in remaining))
+
+    # -- core restart (v0.77.0) -------------------------------------------
+    def core_restart(self, job) -> tuple[bool, str]:
+        """Restart the Core container — the light reboot path.
+
+        ``homeassistant.restart`` tells Core to shut down; the Supervisor
+        brings the container back. We prove it happened by watching the
+        API go down and come back. Returns (verified, detail)."""
+        url = self._base + "/api/services/homeassistant/restart"
+        try:
+            _http_post(url, self._token, timeout=25, body="{}")
+        except Exception as exc:  # noqa: BLE001
+            return (False, "restart request failed: %s" % exc)
+        job.line("homeassistant.restart requested — waiting for Core to "
+                 "cycle down")
+        down = False
+        for _ in range(12):  # up to ~60s for the API to stop answering
+            time.sleep(5)
+            try:
+                _http_get(self._base + "/api/", self._token, timeout=5)
+            except Exception:  # noqa: BLE001
+                down = True
+                break
+        if not down:
+            return (False, "the Core API never went down — the restart may "
+                           "not have taken; check Core in HAOS")
+        job.line("Core is cycling — waiting for it to come back")
+        for _ in range(36):  # up to ~3 min for it to return
+            time.sleep(5)
+            try:
+                _http_get(self._base + "/api/", self._token, timeout=5)
+                return (True, "Core is back up")
+            except Exception:  # noqa: BLE001
+                continue
+        return (False, "Core did not come back within 3 minutes — check it "
+                       "manually in HAOS")

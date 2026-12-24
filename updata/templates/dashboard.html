@@ -33,7 +33,7 @@
   {% for host in hosts %}
   {% set st = states[host.name] %}
   {% set job = active[host.name] %}
-  {% set flagged = st.reboot_required and not st.error %}
+  {% set flagged = (st.reboot_required or st.restart_pending) and not st.error %}
   {% set updatable = st.items | selectattr('updatable') | list %}
   {% set pending = (updatable | length) > 0 and not st.error and not (job and job.kind == 'check') %}
   {% set is_offline = host.name in offline %}
