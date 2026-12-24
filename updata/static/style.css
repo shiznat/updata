@@ -160,7 +160,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 
 /* updata host (runner) panel */
 .runner-title { margin: 28px 0 12px; }
-.runner-card { box-shadow: inset 3px 0 0 var(--accent); max-width: 760px; }
+.runner-card { box-shadow: inset 3px 0 0 var(--accent); }
 .selfupdate-panel {
   display: flex; align-items: center; justify-content: space-between; gap: 18px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;

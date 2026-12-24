@@ -2565,6 +2565,11 @@ def test_app():
     _css = (ROOT / "updata" / "static" / "style.css").read_text()
     check("card-head wraps; health pill pinned right",
           "flex-wrap: wrap" in _css and ".card-head > .pill" in _css)
+    # v0.76.8: the runner card spans the full grid width — no max-width
+    # cap (the selfupdate-panel keeps its 760px: space-between would
+    # stretch the text and button ~1200px apart at full width)
+    _rc = _css.split(".runner-card {")[1].split("}")[0]
+    check("runner card spans the grid width", "max-width" not in _rc)
 
     # notifications live in the settings page now — /notifications redirects
     # there, and the save round-trip still posts to /notifications
