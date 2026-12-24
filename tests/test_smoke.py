@@ -16,6 +16,7 @@ Covers:
      validation, password-keep semantics, delete-while-running guard.
 """
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -82,6 +83,15 @@ QPKG_CATALOG_XML = """<?xml version="1.0" encoding="UTF-8"?>
     <platform>
       <platformID>TS-NASX86</platformID>
       <location>https://download.qnap.com/QPKG/ContainerStation_3.1.4_x86_64.qpkg</location>
+    </platform>
+  </item>
+  <item>
+    <name><![CDATA[Notification Center]]></name>
+    <internalName>NotificationCenter</internalName>
+    <version>1.10.0.3410</version>
+    <platform>
+      <platformID>TS-X31</platformID>
+      <location>https://download.qnap.com/QPKG/NotificationCenter_1.10.0.3410_20261105_x86_64.zip</location>
     </platform>
   </item>
 </plugins>
@@ -224,6 +234,8 @@ class FakeSSH:
     dist_done: set = set()  # host names that ran dist-upgrade
     qpkg_upgraded: set = set()  # qpkg internalNames upgraded so far
     qpkg_checksum: str = ""     # sha1sum output for the checksum-verify path
+    qpkg_cli: bool = True       # /sbin/qpkg_cli present (QuTS hero 5.2.11+)
+    qpkg_poll_stall: bool = False  # qpkgd still working when the window closes
     restart_rc: int = 0         # rc returned for `systemctl restart` (self-update)
     restart_err: str = ""       # stderr for the restart branch
     calls: list = []            # (cmd, sudo) per run/stream — tagging assertions
@@ -254,12 +266,16 @@ class FakeSSH:
     def _qpkg_listing(self):
         ver = "1.42.0" if "PlexMediaServer" in FakeSSH.qpkg_upgraded else "1.41.0"
         hbs = "5.2.3" if "HBS3" in FakeSSH.qpkg_upgraded else "5.2.2"
+        nc = ("1.10.0.3410" if "NotificationCenter" in FakeSSH.qpkg_upgraded
+              else "1.10.0.3331")
         return ("PlexMediaServer|/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer|"
                 + ver + "|Plex Media Server\n"
                 "HBS3|/share/CACHEDEV1_DATA/.qpkg/HBS3|"
                 + hbs + "|HBS 3\n"
                 "ContainerStation|/share/CACHEDEV1_DATA/.qpkg/container-station|"
-                "3.1.4|Container Station\n")
+                "3.1.4|Container Station\n"
+                "NotificationCenter|/mnt/ext/opt/NotificationCenter|"
+                + nc + "|Notification Center\n")
 
     def _match(self, cmd):
         name = self.host.name
@@ -269,11 +285,26 @@ class FakeSSH:
         if "random/boot_id" in cmd:
             b = "bootid-after-222" if name in FakeSSH.rebooted else "bootid-before-111"
             return (0, b + "\n", "")
+        if "command -v qpkg_cli" in cmd:
+            return (0, ("YES" if FakeSSH.qpkg_cli else "NO") + "\n", "")
+        if cmd.startswith("got=$(/sbin/getcfg") and " Version " in cmd:
+            # version poll probe: got=$(getcfg X Version ...); echo "$got|old|want"
+            m = re.search(r"got=\$\(/sbin/getcfg (\S+) Version", cmd)
+            m2 = re.search(r'echo "\$got\|([^|]*)\|([^"]*)"', cmd)
+            internal = m.group(1) if m else ""
+            old, want = (m2.group(1), m2.group(2)) if m2 else ("", "")
+            if internal in FakeSSH.qpkg_upgraded and not FakeSSH.qpkg_poll_stall:
+                return (0, f"{want}|{old}|{want}\n", "")
+            return (0, f"{old}|{old}|{want}\n", "")
+        if cmd.startswith("ls ") and "_*.qpkg" in cmd:
+            m = re.search(r"/([^/]+)_\*\.qpkg", cmd)
+            if m:
+                return (0, f"/mnt/ext/.updata/{m.group(1)}_9.9.9_x86_64.qpkg\n", "")
         if "qpkg_cli -m" in cmd:
-            for internal in ("PlexMediaServer", "HBS3"):
+            for internal in ("PlexMediaServer", "HBS3", "NotificationCenter"):
                 if f"/{internal}_" in cmd:
                     FakeSSH.qpkg_upgraded.add(internal)
-            return (0, "Installing package...\nDone.\n", "")
+            return (0, "[CLI] QPKG is queuing\n", "")
         if "wget -q -O" in cmd:
             return (0, "DL_OK\n", "")
         if "sha1sum" in cmd:
@@ -554,6 +585,56 @@ def test_qnap_backend():
           "HBS3_5.2.3_arm-x31.qpkg" in texts_hb, texts_hb[:300])
     check("catalog app installed", any("installed 5.2.3" in l for l in job.lines))
 
+    # zip-wrapped catalog download (v0.74.0): the catalog <location> serves
+    # a zip wrapping the real .qpkg — unzip extracts it, qpkg_cli -m gets
+    # the inner file, and the version poll confirms the install
+    FakeSSH.qpkg_upgraded.clear()
+    job = FakeJob()
+    backend.upgrade(job, ["Notification Center"])
+    texts_nc = "\n".join(job.lines)
+    check("zip-wrap upgrade rc 0", job.rc == 0, str(job.rc))
+    check("zip-wrap extracted inner qpkg",
+          any("extracted" in l and "NotificationCenter_9.9.9" in l
+              for l in job.lines), texts_nc[:300])
+    check("zip-wrap installs the inner file",
+          any("qpkg_cli -m" in l and "NotificationCenter_9.9.9" in l
+              for l in job.lines), texts_nc[:300])
+    check("zip-wrap installed line",
+          any("installed 1.10.0.3410" in l for l in job.lines), texts_nc[:300])
+    result_nc = backend.check(FakeJob())
+    nc = next((i for i in result_nc.items
+               if i.kind == "qpkg" and i.name == "Notification Center"), None)
+    check("zip-wrap drops off the list", nc is None,
+          str([i.name for i in result_nc.items]))
+
+    # old QTS without qpkg_cli: the extracted file stays staged for
+    # App Center → Install Manually (rc 2, not a false "not available")
+    FakeSSH.qpkg_cli = False
+    FakeSSH.qpkg_upgraded.clear()
+    job = FakeJob()
+    backend.upgrade(job, ["Notification Center"])
+    texts_nq = "\n".join(job.lines)
+    check("no qpkg_cli rc 2", job.rc == 2, str(job.rc))
+    check("no qpkg_cli message", "qpkg_cli not available" in texts_nq,
+          texts_nq[:300])
+    check("no qpkg_cli file staged",
+          "NotificationCenter_9.9.9_x86_64.qpkg" in texts_nq, texts_nq[:300])
+    FakeSSH.qpkg_cli = True
+
+    # qpkgd still working when the poll window closes — report, don't hang
+    FakeSSH.qpkg_upgraded.clear()
+    FakeSSH.qpkg_poll_stall = True
+    _wt, _wi = qnap_mod.QPKG_WAIT_TIMEOUT, qnap_mod.QPKG_WAIT_INTERVAL
+    qnap_mod.QPKG_WAIT_TIMEOUT, qnap_mod.QPKG_WAIT_INTERVAL = 0.2, 0.05
+    job = FakeJob()
+    backend.upgrade(job, ["HBS 3"])
+    check("poll stall rc 1", job.rc == 1, str(job.rc))
+    check("poll stall reports straggler",
+          any("still" in l and "HBS3" in l for l in job.lines),
+          "\n".join(job.lines)[:300])
+    qnap_mod.QPKG_WAIT_TIMEOUT, qnap_mod.QPKG_WAIT_INTERVAL = _wt, _wi
+    FakeSSH.qpkg_poll_stall = False
+
     # external feed (Plex ships ahead of the App Center catalog)
     qpkg_feeds_mod.reset_cache()
     qpkg_feeds_mod._fetch_json = lambda url, timeout=15: PLEX_FEED_DATA
@@ -583,7 +664,8 @@ def test_qnap_backend():
     from updata.qpkg import detect_arch, parse_catalog, pick_location
     cat = parse_catalog(QPKG_CATALOG_XML)
     check("catalog parsed",
-          set(cat) == {"PlexMediaServer", "HBS3", "ContainerStation"}, str(set(cat)))
+          set(cat) == {"PlexMediaServer", "HBS3", "ContainerStation",
+                       "NotificationCenter"}, str(set(cat)))
     check("catalog version", cat["PlexMediaServer"]["version"] == "1.42.0")
     check("catalog locations", len(cat["PlexMediaServer"]["locations"]) == 2)
     check("pick a31",
@@ -2175,7 +2257,7 @@ def test_app():
     check("discord notified (qnap1)", "updata — qnap1" in titles, str(titles))
     qnap_emb = next(e for e in sent_embeds if e.get("title") == "updata — qnap1")
     check("qnap embed content", "1 firmware" in qnap_emb["description"]
-          and "1 qpkg" in qnap_emb["description"]
+          and "2 qpkg" in qnap_emb["description"]
           and "1 plex" in qnap_emb["description"],
           qnap_emb["description"][:120])
     # fake's high-priority set changed (bash upgraded, reboot done) -> re-notify;

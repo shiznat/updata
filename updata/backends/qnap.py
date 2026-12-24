@@ -17,10 +17,19 @@ nothing staged the backend downloads it itself — the live-update XML
 carries per-model downloadURL mirrors, wget on the NAS stages the zip
 under <volume>/.updata, unzip extracts the .img, and a successful
 flash cleans both up.
+
+qpkg installs run through `qpkg_cli -m` (/sbin/qpkg_cli, present on
+QuTS hero 5.2.11+) — it queues the install in qpkgd and returns at
+once, so the backend polls the registry until the versions move. The
+catalog <location> serves a zip wrapping the real .qpkg; the backend
+extracts it first (a bare .qpkg, e.g. from the Plex feed, installs
+as-is). Without qpkg_cli the file stays staged and the job points at
+App Center → Install Manually.
 """
 
 import re
 import shlex
+import time
 import urllib.request
 
 from .. import qpkg_feeds
@@ -55,6 +64,12 @@ XML_CMDS = [
     'getcfg system "QTS Live Update XML"',
 ]
 SERIES_BUILD = 'getcfg system "FW_VERSION_SERIES"'
+
+# qpkg_cli -m queues the install in qpkgd and returns at once — poll the
+# registry until the versions move (a small app lands in under a minute;
+# the window is generous for big ones)
+QPKG_WAIT_INTERVAL = 10
+QPKG_WAIT_TIMEOUT = 300
 
 VERSION_RE = re.compile(r"\b(\d+\.\d+\.\d+(?:\.\d+)?)\b")
 
@@ -406,7 +421,17 @@ class QnapBackend(Backend):
             job.line("no qpkg updates to apply")
             return 0
 
+        # qpkg_cli probe — the old combined `command -v X && X || echo NO`
+        # form conflated "X failed" with "X missing": a failed install
+        # printed NO_QPKG_CLI and the job misreported it as "not available
+        # on this QTS version" (the QuTS hero 5.2.11 false negative)
+        _, cliout, _ = h.run(
+            "command -v qpkg_cli >/dev/null 2>&1 && echo YES || echo NO",
+            timeout=15)
+        has_cli = "YES" in cliout
+
         rc = 0
+        queued: list[tuple[str, str, str, str]] = []  # (internal, old, want, zip)
         for internal in targets:
             path, qcur, disp = installed[internal]
             src = sources[internal]
@@ -455,34 +480,97 @@ class QnapBackend(Backend):
                         job.line(f"{label}: checksum ok")
                 except Exception:  # noqa: BLE001
                     pass  # no sha1sum on the NAS — proceed
-            job.line(f"{label}: installing with qpkg_cli -m {fpath}")
+            # the catalog <location> serves a zip wrapping the real .qpkg
+            # (verified on QuTS hero 5.2.11) — extract when it is one; a
+            # bare .qpkg (Plex feed) fails the unzip and installs as-is
+            inner = fpath
+            try:
+                _, ex, _ = h.run(
+                    f"command -v unzip >/dev/null 2>&1 && "
+                    f"unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)} "
+                    f"&& echo EX_OK || echo EX_FAIL",
+                    timeout=300,
+                )
+                if "EX_OK" in ex:
+                    _, ls, _ = h.run(
+                        f"ls {shlex.quote(dl)}/{internal}_*.qpkg 2>/dev/null | head -1")
+                    found = ls.strip()
+                    if found:
+                        inner = found
+                        job.line(f"{label}: extracted {found}")
+            except Exception:  # noqa: BLE001
+                pass
+            job.line(f"{label}: installing with qpkg_cli -m {inner}")
+            if not has_cli:
+                job.line(
+                    f"{label}: qpkg_cli not available on this QTS version — "
+                    f"the file is at {inner}; install it via "
+                    "App Center → Install Manually"
+                )
+                rc = rc or 2
+                continue
             try:
                 rcq, outq, errq = h.run(
-                    "command -v qpkg_cli >/dev/null 2>&1 && "
-                    f"qpkg_cli -m {shlex.quote(fpath)} || echo NO_QPKG_CLI",
-                    timeout=1800,
-                )
-                if "NO_QPKG_CLI" in outq:
-                    job.line(
-                        f"{label}: qpkg_cli not available on this QTS version — "
-                        f"the file is at {fpath}; install it via "
-                        "App Center → Install Manually"
-                    )
-                    rc = rc or 2
-                elif rcq != 0:
+                    f"qpkg_cli -m {shlex.quote(inner)}", timeout=1800)
+                if rcq != 0:
                     for ln in (outq + errq).splitlines():
                         if ln.strip():
                             job.line(ln)
                     job.line(f"{label}: qpkg_cli exited {rcq}")
                     rc = rc or rcq
-                else:
-                    for ln in outq.splitlines():
-                        if ln.strip():
-                            job.line(ln)
-                    job.line(f"{label}: installed {src['version']}")
+                    continue
+                for ln in outq.splitlines():
+                    if ln.strip():
+                        job.line(ln)
+                job.line(f"{label}: queued {src['version']}")
+                queued.append((internal, qcur or "", src["version"], fpath))
             except Exception as exc:  # noqa: BLE001
                 job.line(f"{label}: install failed: {exc}")
                 rc = rc or 1
+        if queued:
+            rc = rc or self._wait_qpkg_installs(job, h, queued)
+        return rc
+
+    def _wait_qpkg_installs(self, job, h, queued) -> int:
+        """qpkg_cli -m queues the install in qpkgd and returns at once —
+        poll the registry until each version moves (or the window closes).
+        """
+        pending = list(queued)
+        seen: dict[str, str] = {}
+        deadline = time.monotonic() + QPKG_WAIT_TIMEOUT
+        while True:
+            still = []
+            for internal, old, want, zpath in pending:
+                cmd = (
+                    f"got=$(/sbin/getcfg {internal} Version -d '' "
+                    "-f /etc/config/qpkg.conf 2>/dev/null | head -1); "
+                    f'echo "$got|{old}|{want}"'
+                )
+                _, out, _ = h.run(cmd, timeout=30)
+                parts = out.strip().split("|") if out.strip() else []
+                got = parts[0].strip() if parts else ""
+                if got:
+                    seen[internal] = got
+                if got == want or (got and got != old and version_gt(got, old)):
+                    job.line(f"{internal}: installed {got}")
+                    try:
+                        h.run(f"rm -f {shlex.quote(zpath)}", timeout=30)
+                    except Exception:  # noqa: BLE001
+                        pass
+                else:
+                    still.append((internal, old, want, zpath))
+            pending = still
+            if not pending or time.monotonic() >= deadline:
+                break
+            time.sleep(QPKG_WAIT_INTERVAL)
+        rc = 0
+        for internal, _old, _want, _zpath in pending:
+            job.line(
+                f"{internal}: still {seen.get(internal, '?')} after "
+                f"{QPKG_WAIT_TIMEOUT}s — qpkgd may still be working; "
+                "check App Center"
+            )
+            rc = 1
         return rc
 
     def _catalog(self, h):

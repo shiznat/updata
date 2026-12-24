@@ -58,8 +58,9 @@ hosts:
     labels: [vm]
 
   # QNAP (x86_64 → qpkg platform i64) — firmware + App Center apps:
-  # qpkg_cli exists on QTS 6.x / QuTS hero 6.x; on older QTS the download
-  # still happens and the job points at App Center → Install Manually.
+  # qpkg_cli (/sbin/qpkg_cli) exists on QuTS hero 5.2.11+ and queues the
+  # install in qpkgd; on older QTS the download still happens and the job
+  # points at App Center → Install Manually.
   - name: qnap
     host: 10.0.0.250
     user: admin

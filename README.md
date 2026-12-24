@@ -64,7 +64,11 @@ per-host auto-update sources, and the Test connection button.*
 - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`, latest
   release from QNAP's live-update XML, flash via the official SSH procedure;
   App Center qpkgs enumerated from `qpkg.conf` with prefix-aware version
-  comparison against an external feed (Plex) or the local catalog
+  comparison against an external feed (Plex) or the local catalog. Catalog
+  downloads are zips wrapping the real `.qpkg` — extracted before install;
+  `qpkg_cli -m` (QuTS hero 5.2.11+) queues the install in qpkgd and the job
+  polls the registry until the versions move. Without `qpkg_cli` (older QTS)
+  the file stays staged for App Center → Install Manually
 - `ha` — Home Assistant: the whole stack (Core, HAOS, Supervisor, add-ons,
   Marketplace repos, device firmware) over the REST API's `update.*`
   entities behind a Bearer long-lived token — no SSH. See **Home Assistant**

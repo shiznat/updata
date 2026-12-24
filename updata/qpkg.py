@@ -7,9 +7,12 @@ App Center keeps a local catalog cache at /etc/config/rssdoc/
 qpkgcenter_eng.xml — the same feed it checks for updates — with per-app
 <version> and per-platform download <location> URLs.
 
-Headless install: `qpkg_cli -m <file>.qpkg` (QTS 6.x / QuTS hero 6.x;
-older QTS lacks it, so we fall back to leaving the downloaded file and
-pointing at App Center → Install Manually).
+Headless install: `qpkg_cli -m <file>.qpkg` — present on QuTS hero
+5.2.11+ (/sbin/qpkg_cli); it queues the install in qpkgd and returns at
+once, so the backend polls the registry until the versions move. Older
+QTS lacks it, so we fall back to leaving the downloaded file and pointing
+at App Center → Install Manually. The App Center catalog <location>
+serves a zip wrapping the real .qpkg — extract before installing.
 
 Platform detection follows the sherpa project's convention:
   uname -m  +  getcfg '' Platform -f /etc/platform.conf
