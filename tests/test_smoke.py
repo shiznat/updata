@@ -1797,6 +1797,15 @@ def test_app():
                         "updata.service")))
     check("README: layout lists the agh backend", "agh.py" in rd)
 
+    # -- README screenshots tie to docs/screenshots/ -----------------------------
+    import re
+    refs = set(re.findall(r"docs/screenshots/([A-Za-z0-9._-]+\.png)", rd))
+    have = {f.name for f in (ROOT / "docs" / "screenshots").iterdir()}
+    check("README: every screenshot reference resolves", bool(refs) and refs <= have,
+          f"refs={sorted(refs)} have={sorted(have)}")
+    check("README: no orphan screenshots", refs == have,
+          f"orphans={sorted(have - refs)}")
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

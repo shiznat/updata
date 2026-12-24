@@ -1,57 +1,38 @@
 # updata
 
 Lightweight web UI for updating a small fleet of hosts — **Proxmox VE,
-Linux, QNAP NAS** — driven from an isolated device (optionally the Updata
-host can also be updated). Built to run bare-metal on a **Raspberry Pi 3B**:
-no Docker required, no compiler, ~60 MB RAM, outbound SSH only.
+Debian/Ubuntu, QNAP NAS, Home Assistant, AdGuard Home** — driven from an
+isolated device (optionally the Updata host can also be updated). Built to
+run bare-metal on a **Raspberry Pi 3B**: no Docker required, no compiler,
+~60 MB RAM, outbound connections only.
 
 Lists every upgradable item per host, lets you tick individual ones or hit
 *Update all*, and streams the output live.
 
-> **Status: public, not yet field-tested.** Published as development
-> progresses — the code is complete and smoke-tested (728 checks), but it
-> has not yet been deployed and live-tested against a real fleet. Expect
-> rough edges; try it read-only first and pin a release once you've
-> exercised it on your own hosts.
+> **Status: public, field-tested.** Smoke-tested and running live from a
+> Raspberry Pi 3B against a real fleet — Proxmox VE, Ubuntu, QNAP, HAOS
+> and AdGuard Home. Expect rough edges; try it read-only first and pin a
+> release once you've exercised it on your own hosts.
 
 ## Screenshots
 
 Dark theme with an orange accent, shot from a demo instance with
 placeholder hosts (`10.0.0.x`).
 
-![Dashboard](docs/screenshots/02-dashboard.png)
+![Dashboard](docs/screenshots/01-dashboard.png)
 
-*Dashboard — per-host status pills, upgradable counts, check-all.*
+*Dashboard — per-host status pills, upgradable/security counts, the fleet
+toolbar, and the runner's own card below the grid.*
 
-![Host page](docs/screenshots/03-host-nas.png)
+![Host page](docs/screenshots/02-host.png)
 
-*Host page — update table with per-item selection, history, reboot control.*
+*Host page — update tables with per-item selection, a filter, and the
+reboot control.*
 
-![Host management](docs/screenshots/04-hosts.png)
+![Host edit](docs/screenshots/03-host-edit.png)
 
-*Host management — inventory list + add-host form.*
-
-![Host edit](docs/screenshots/05-host-edit.png)
-
-*Host edit — connection, backend type, key/password, and per-host alert
-threshold overrides (blank = inherit the global set).*
-
-![Notifications](docs/screenshots/06-notifications.png)
-
-*Discord notifications — webhook, high-priority categories, sampling
-intervals and system-alert thresholds.*
-
-![SSH keys](docs/screenshots/08-keys.png)
-
-*SSH keys — runner key generation + per-host install guide.*
-
-![Settings](docs/screenshots/07-settings.png)
-
-*Settings — account password, two-factor authentication, web UI port.*
-
-![Login](docs/screenshots/01-login.png)
-
-*Password-protected sign-in (single admin).*
+*The add/edit-host form — connection, backend type, keys and passwords,
+per-host auto-update sources, and the Test connection button.*
 
 ## Features
 
@@ -180,9 +161,10 @@ Open `http://<pi-ip>:8099`.
 are missing; it wires up `deploy/updata.service` (correct user/paths/python)
 and enables it. `./install.sh --dry-run` shows what it would do.
 
-**Isolation:** the Pi only makes *outbound* SSH connections to your hosts —
-nothing needs to reach the Pi except your browser. It doesn't have to live on
-the same segment as the fleet, and the fleet never calls home.
+**Isolation:** the Pi only makes *outbound* connections to your hosts —
+SSH, or the REST APIs of the token-based backends — nothing needs to reach
+the Pi except your browser. It doesn't have to live on the same segment as
+the fleet, and the fleet never calls home.
 
 ## Run manually (any Linux)
 
@@ -242,13 +224,15 @@ reboot
 
 ### AdGuard Home (type: agh)
 
-- **Check** reads the installed version from `/status` and the latest
-  release from `/version.json` (the server caches that check for a few
-  hours; updata forces a refresh with `recheck_now`).
-- **Update** fires `POST /update` — AGH's own in-place auto-upgrade:
-  binary swap + restart, with the old executable and config kept in a
-  backup directory for rollback. The job polls `/status` until the
-  version changes. DNS blips briefly while AGH restarts.
+- **Check** reads the installed version from `/control/status` and the
+  latest release from `/control/version.json` (the server caches that
+  check for a few hours; updata forces a refresh with `recheck_now`).
+  The REST API is served under `/control` — the OpenAPI spec's server
+  prefix — not at the web UI's root paths.
+- **Update** fires `POST /control/update` — AGH's own in-place
+  auto-upgrade: binary swap + restart, with the old executable and config
+  kept in a backup directory for rollback. The job polls `/control/status`
+  until the version changes. DNS blips briefly while AGH restarts.
 
 ## Endpoint access
 
@@ -602,7 +586,7 @@ updata/
       __init__.py       # Backend interface + registry
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
-      ha.py             # Home Assistant backend (supervisor API + GitHub fallback)
+      ha.py             # Home Assistant backend (Core REST API update.* entities)
       agh.py            # AdGuard Home backend (REST API, basic auth)
     templates/          # dashboard, host, job, hosts, host form/edit,
                         # keys, login, account, mfa, recovery,
@@ -671,8 +655,8 @@ volumes:
   `down -v` (or `docker volume rm deploy_updata-data`) wipes it.
 - **SSH access to your hosts**: the compose mounts `${HOME}/.ssh`
   read-only so the container can use the runner user's existing keys —
-  or drop that mount, generate a dedicated key from the UI (**Keys**
-  page), and install it per host (it then lives in the data volume).
+  or drop that mount, generate a dedicated key from the UI (**Endpoint
+  access** tab), and install it per host (it then lives in the data volume).
 - **Health**: `docker compose ps` shows the container healthy/unhealthy
   — the healthcheck GETs `/login`.
 - **The updata host card adapts** — `/.dockerenv` (or a cgroup marker;
@@ -719,25 +703,18 @@ makes it launch standalone.)
 
 **Landed** — recently shipped:
 
-- **Docker-aware updata host card** (v0.67) — container detection
-  (`/.dockerenv` + cgroup markers) flips the updata host card and panel to
-  container mode: no Check / Update updata (updates arrive via image
-  pull/rebuild), a note instead, and the self-update route guards
-- **Auto-update by source** (v0.66) — the auto-update picker is origin-based:
-  tick sources (the Origin column's vocabulary) instead of item names, so
-  the config no longer depends on check timing; QNAP firmware stays manual
-  unless its source is ticked
-- **Marketplace + custom-integration updates** (v0.65) — HACS became the
-  built-in Marketplace integration in HA 2026.11, exposing one `update.*`
-  entity per installed repo, so the existing HA backend already checks and
-  installs them: the category renames HACS → Marketplace, and
-  integration-provided update entities (no title, no release link — e.g.
-  the Plex server's) get their own bucket instead of falling through to it
-- **QNAP: automatic firmware image download** (v0.64) — the check reads the
-  model's own block from the live-update XML and Update downloads, stages
-  and flashes it itself: wget on the NAS with mirror fallback, unzip the
-  `.img`, `update.sh`, staged files cleaned up after a successful flash —
-  no manual Download Center upload
+- **Docker deployment, tightened** (v0.71) — the compose example lives
+  inline in the README (tied to `deploy/docker-compose.yml` by a smoke
+  check), the container carries a healthcheck (`docker compose ps` shows
+  healthy/unhealthy), and the quickstart is two commands
+- **Test connection** (v0.70) — the add/edit-host form probes the typed
+  credentials before saving: `agh`/`ha` hit their REST API (a 401 is
+  reported as a credential problem, not a connection one), `apt`/`qnap`
+  run the SSH echo handshake
+- **AdGuard Home backend** (v0.69) — version check + in-place auto-upgrade
+  over the AGH REST API (`/control` prefix), basic-auth web user, no SSH
+- **Autoremove folded into Upgrade all** (v0.68) — apt upgrades also
+  autoremove; the standalone fleet button retired into the upgrade job
 
 **Still to build** — the iteration candidates that haven't landed:
 
