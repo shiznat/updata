@@ -57,6 +57,11 @@
     // ping matters for PWAs: a backgrounded window's timers freeze, so a
     // left-open view gets checked the moment it's reopened, not 30s later.
     const offlineOverlay = document.getElementById("offline-overlay");
+    // the state revision this view was rendered with (null on pages that
+    // don't show check state — login, settings): the ping reports the
+    // current one, and a newer revision means a job's verify re-check
+    // landed after this render — reload so the chips are current
+    const RENDERED_REV = {{ states_rev | default(none) | tojson }};
     function updataPing() {
       fetch("/api/ping", {cache: "no-store"})
         .then((r) => {
@@ -66,6 +71,11 @@
             return;
           }
           offlineOverlay.classList.remove("show");
+          return r.json().catch(() => ({}));
+        })
+        .then((d) => {
+          if (RENDERED_REV != null && d && d.rev != null
+              && d.rev > RENDERED_REV) location.reload();
         })
         .catch(() => { offlineOverlay.classList.add("show"); });
     }

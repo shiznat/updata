@@ -2716,6 +2716,14 @@ def test_app():
     r = client.get("/api/ping")
     check("ping authenticated", r.status_code == 200
           and r.get_json().get("ok") is True, str(r.status_code))
+    # v0.76.7: the ping carries the state revision (newest checked_at)
+    check("ping carries the state revision",
+          isinstance(r.get_json().get("rev"), (int, float)),
+          str(r.get_json()))
+    dbody = client.get("/").get_data(as_text=True)
+    check("dashboard embeds a real revision",
+          "const RENDERED_REV =" in dbody
+          and "RENDERED_REV = null" not in dbody, dbody[:200])
     cping = app.test_client()
     r = cping.get("/api/ping")
     check("ping unauthenticated 401", r.status_code == 401, str(r.status_code))
@@ -2729,6 +2737,13 @@ def test_app():
           'r.status === 401' in body
           and 'location.pathname.startsWith("/login")' in body
           and 'location.replace("/login?next="' in body, body[:200])
+    # v0.76.7: the ping compares the revision and reloads a view older
+    # than the state; pages that don't show check state get null and
+    # never compare (the login page is one)
+    check("ping compares the state revision",
+          "const RENDERED_REV =" in body
+          and "d.rev > RENDERED_REV" in body
+          and "RENDERED_REV = null" in body, body[:200])
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()

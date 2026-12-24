@@ -808,6 +808,10 @@ def create_app() -> Flask:
             "security": security,
             "reboot_flagged": reboot_flagged,
         }
+        # the view's revision: the newest checked_at — base.html reloads
+        # the page when the ping reports a newer one
+        states_rev = max((st.checked_at for st in states.values()
+                          if st.checked_at), default=0)
         return render_template(
             "dashboard.html",
             hosts=hosts,
@@ -819,6 +823,7 @@ def create_app() -> Flask:
             offline=offline,
             self_host=self_host,
             selfupdate_available=_selfupdate_state["behind"] is not False,
+            states_rev=states_rev,
             git_head=git_head,
             now=time.time(),
         )
@@ -1007,8 +1012,13 @@ def create_app() -> Flask:
     @app.route("/api/ping")
     def api_ping():
         """Open-page heartbeat (base.html) — an open tab means someone is
-        connected, so the stats sampler keeps running."""
-        return jsonify(ok=True)
+        connected, so the stats sampler keeps running. It also carries the
+        state revision (the newest checked_at across all hosts): base.html
+        reloads the view when it is older than the state, so a job's verify
+        re-check reaches an open dashboard without a manual refresh."""
+        rev = max((st.checked_at for st in states.values() if st.checked_at),
+                  default=0)
+        return jsonify(ok=True, rev=rev)
 
     @app.route("/sw.js")
     def sw_js():
