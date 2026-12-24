@@ -296,8 +296,8 @@ class FakeSSH:
             if internal in FakeSSH.qpkg_upgraded and not FakeSSH.qpkg_poll_stall:
                 return (0, f"{want}|{old}|{want}\n", "")
             return (0, f"{old}|{old}|{want}\n", "")
-        if cmd.startswith("ls ") and "_*.qpkg" in cmd:
-            m = re.search(r"/([^/]+)_\*\.qpkg", cmd)
+        if cmd.startswith("find ") and "_*.qpkg" in cmd:
+            m = re.search(r"-name '([^']+)_", cmd)
             if m:
                 return (0, f"/mnt/ext/.updata/{m.group(1)}_9.9.9_x86_64.qpkg\n", "")
         if "qpkg_cli -m" in cmd:
@@ -561,6 +561,9 @@ def test_qnap_backend():
           'getcfg "$s" Version' in QPKG_LIST_CMD, QPKG_LIST_CMD[:160])
     check("qpkg list reads Display_Name from qpkg.conf",
           'getcfg "$s" Display_Name' in QPKG_LIST_CMD, QPKG_LIST_CMD[:160])
+    import inspect
+    check("inner selection excludes the zip",
+          "grep -vxF" in inspect.getsource(qnap_mod.QnapBackend._upgrade_qpkgs))
 
     job = FakeJob()
     backend.upgrade(job, ["Plex Media Server"])

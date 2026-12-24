@@ -492,14 +492,25 @@ class QnapBackend(Backend):
                     timeout=300,
                 )
                 if "EX_OK" in ex:
+                    # the glob must exclude the downloaded zip itself — it
+                    # shares the {internal}_{version}.qpkg naming and sorts
+                    # first, so head -1 would feed the zip back to qpkg_cli
                     _, ls, _ = h.run(
-                        f"ls {shlex.quote(dl)}/{internal}_*.qpkg 2>/dev/null | head -1")
+                        f"find {shlex.quote(dl)} -maxdepth 2 "
+                        f"-name {shlex.quote(internal + '_*.qpkg')} "
+                        f"2>/dev/null | grep -vxF -e {shlex.quote(fpath)} "
+                        "| head -1")
                     found = ls.strip()
                     if found:
                         inner = found
                         job.line(f"{label}: extracted {found}")
-            except Exception:  # noqa: BLE001
-                pass
+                elif src["origin"].startswith("app center"):
+                    # a catalog download is always a zip — EX_FAIL means it
+                    # isn't one, or the volume ran out of space mid-write
+                    job.line(f"{label}: unzip failed — not a zip, or the "
+                             "volume is full; installing the file as-is")
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"{label}: unzip step skipped: {exc}")
             job.line(f"{label}: installing with qpkg_cli -m {inner}")
             if not has_cli:
                 job.line(
