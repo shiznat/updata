@@ -1785,6 +1785,18 @@ def test_app():
     check("hosts/test: apt ssh ok", d["ok"] is True
           and d["detail"].startswith("SSH ok"), str(d))
 
+    # -- Docker deployment (v0.71.0) ---------------------------------------------
+    rd = (ROOT / "README.md").read_text()
+    compose_file = (ROOT / "deploy" / "docker-compose.yml").read_text()
+    compose_body = compose_file[compose_file.index("services:"):]
+    check("README: compose example mirrors deploy/docker-compose.yml",
+          compose_body.strip() in rd)
+    check("deploy: Dockerfile + compose + Caddyfile + service unit",
+          all((ROOT / "deploy" / f).exists()
+              for f in ("Dockerfile", "docker-compose.yml", "Caddyfile",
+                        "updata.service")))
+    check("README: layout lists the agh backend", "agh.py" in rd)
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

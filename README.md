@@ -67,8 +67,8 @@ intervals and system-alert thresholds.*
   meters tiered in the same green/amber/red palette
 - Summary widgets (systems / online / offline / upgrades / security /
   reboot-flagged) above the grid, and a fleet toolbar: *Check all*,
-  *Upgrade all* (every backend's all-mode), *Autoremove all* (apt hosts),
-  *Reboot flagged*
+  *Upgrade all* (every backend's all-mode — apt upgrades also
+  autoremove), *Reboot flagged*
 - Card ordering — drag by the grip (⠿) for a custom order, or **Name A–Z** /
   **Type** from the Sort control; the order persists. Under 640px the
   summary widgets compact to a 3-column grid
@@ -126,8 +126,10 @@ self-reboot is verified by boot id on the next startup. See **Self-hosting**
 **Hosts & endpoint access** — add/edit/remove hosts at `/hosts` (writes
 `hosts.yaml` back atomically); the runner's ed25519 key is generated in
 the settings **Endpoint access** tab with a per-host install guide, a
-*Test SSH* check and a least-privilege update-user guide. SSH key or
-password auth, optional sudo wrapping. See **Hosts** and **Endpoint access**
+*Test SSH* check, the add/edit form's *Test connection* button (probes
+the typed credentials before saving) and a least-privilege update-user
+guide. SSH key or password auth, optional sudo wrapping. See **Hosts**
+and **Endpoint access**
 
 **Auth, 2FA & sessions** — single-admin password gate (pbkdf2-sha256,
 first-run setup page), TOTP two-factor with recovery codes, and a
@@ -601,11 +603,12 @@ updata/
       apt.py            # Debian/Ubuntu/Proxmox VE backend
       qnap.py           # QTS/QuTS hero firmware backend
       ha.py             # Home Assistant backend (supervisor API + GitHub fallback)
+      agh.py            # AdGuard Home backend (REST API, basic auth)
     templates/          # dashboard, host, job, hosts, host form/edit,
                         # keys, login, account, mfa, recovery,
                         # settings
     static/style.css
-  tests/test_smoke.py   # no-pytest smoke suite (728 checks)
+  tests/test_smoke.py   # no-pytest smoke suite
   scripts/
     sweep.sh            # public-repo sensitive-pattern sweep
     pre-push            # pre-push hook (runs the sweep; core.hooksPath)
@@ -619,17 +622,50 @@ running updata as a container on any Linux host that already has
 Docker + compose. (It works on QNAP Container Station too — nothing
 here is QNAP-specific.)
 
-From a checkout of the repo:
+**Quickstart** — from a checkout of the repo:
 
 ```sh
 cp hosts.yaml.example hosts.yaml   # live inventory (gitignored) — edit hosts
-cd deploy && docker compose up -d  # build + start on :8099
+cd deploy && docker compose up -d --build
+```
+
+Open `http://<host>:8099` — the first visit lands on the **first-run
+setup page** (admin password), exactly like the bare-metal path.
+
+**The compose file** — `deploy/docker-compose.yml`, repeated here so
+you can copy it onto a host without the checkout (adjust the paths to
+wherever your `hosts.yaml` lives):
+
+```yaml
+services:
+  updata:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: updata
+    ports:
+      - "8099:8099"
+    volumes:
+      - ../hosts.yaml:/app/hosts.yaml:ro
+      - ${HOME}/.ssh:/root/.ssh:ro
+      - updata-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/login', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  updata-data:
 ```
 
 - **Create `hosts.yaml` before the first `up`** — it's bind-mounted
   read-only, and Docker would otherwise create a *directory* at that
   path.
-- **State lives in a named volume** (`updata-data`): update history,
+- **State lives in the named volume** (`updata-data`): update history,
   runner SSH keys, the session secret, auth + MFA, notification config,
   and sessions survive rebuilds. `docker compose down` keeps it;
   `down -v` (or `docker volume rm deploy_updata-data`) wipes it.
@@ -637,6 +673,8 @@ cd deploy && docker compose up -d  # build + start on :8099
   read-only so the container can use the runner user's existing keys —
   or drop that mount, generate a dedicated key from the UI (**Keys**
   page), and install it per host (it then lives in the data volume).
+- **Health**: `docker compose ps` shows the container healthy/unhealthy
+  — the healthcheck GETs `/login`.
 - **The updata host card adapts** — `/.dockerenv` (or a cgroup marker;
   `UPDATA_CONTAINER=1/0` forces it) flips the updata host panel into
   container mode: the card drops *Check*
@@ -644,8 +682,6 @@ cd deploy && docker compose up -d  # build + start on :8099
   pull/rebuild, the host page's self-update panel says the same, and the
   self-update route refuses — the image has no checkout to pull and no
   systemd to restart. Bare-metal installs keep everything.
-- First visit lands on the **first-run setup page** (admin password),
-  exactly like the bare-metal path.
 
 ## HTTPS via Caddy (PWA install)
 
