@@ -518,6 +518,17 @@ def test_qnap_backend():
           "QNAP firmware update" in texts_g, texts_g[:200])
     check("all-mode: qpkgs processed", "qpkg_cli" in texts_g, texts_g[:200])
 
+    # a selection that aged (the item is no longer updatable — upgraded
+    # elsewhere, or the list is older than the upgrade) must not
+    # reinstall: the version compare runs in names mode too (v0.76.1).
+    # HBS 3 sits at the catalog version (5.2.3 = 5.2.3), so a check would
+    # never list it — selecting it simulates a stale list.
+    job = FakeJob()
+    backend.upgrade(job, ["HBS 3"])
+    check("stale selection skipped",
+          "no qpkg updates to apply" in "\n".join(job.lines),
+          "\n".join(job.lines)[:200])
+
     # version comparison
     from updata.backends.qnap import latest_in_series, version_key, version_gt
     check("version_key", version_key("5.2.12") > version_key("5.2.10"))

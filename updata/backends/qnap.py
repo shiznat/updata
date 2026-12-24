@@ -405,10 +405,14 @@ class QnapBackend(Backend):
             src = sources.get(internal)
             if not src or not src.get("url"):
                 continue
-            if all_mode:
-                if qcur and version_gt(src["version"], qcur):
-                    targets.append(internal)
-            elif internal in selected or disp in selected:
+            if not all_mode and not (internal in selected or disp in selected):
+                continue
+            # the version compare runs in both modes: a selection that
+            # aged — the app upgraded it elsewhere, or the list is older
+            # than the upgrade — must not reinstall or downgrade. apt's
+            # --only-upgrade and HA's entity-state check self-guard the
+            # same way; names mode was the one backend path that didn't.
+            if qcur and version_gt(src["version"], qcur):
                 targets.append(internal)
         if not targets:
             job.line("no qpkg updates to apply")
