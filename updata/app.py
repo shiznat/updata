@@ -1718,6 +1718,24 @@ def create_app() -> Flask:
             return f"{int(delta // 3600)}h ago"
         return f"{int(delta // 86400)}d ago"
 
+    @app.template_filter("uptime")
+    def uptime_fmt(s):
+        """Seconds since boot -> "5d 3h" / "3h 32m" / "12m"."""
+        if not s:
+            return ""
+        s = int(s)
+        d, rem = divmod(s, 86400)
+        h, rem = divmod(rem, 3600)
+        m = rem // 60
+        parts = []
+        if d:
+            parts.append(f"{d}d")
+        if h:
+            parts.append(f"{h}h")
+        if m or not parts:
+            parts.append(f"{m}m")
+        return " ".join(parts)
+
     @app.template_filter("dt")
     def dt(ts):
         if not ts:

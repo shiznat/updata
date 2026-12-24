@@ -3527,6 +3527,21 @@ def test_container_card():
     check("bare metal: no docker tag", "docker</span>" not in body)
     check("bare metal: self card keeps the chips", "stat-chip" in runner)
 
+    # v0.76.9: uptime chip + the "checked for updates" line
+    uf = c.application.jinja_env.filters["uptime"]
+    check("uptime filter formats",
+          (uf(442800), uf(12720), uf(754), uf(45), uf(None))
+          == ("5d 3h", "3h 32m", "12m", "0m", ""),
+          str((uf(442800), uf(12720))))
+    _st = c.application.extensions["states"]["updata"]
+    _st.system = {"uptime_s": 442800.0, "cpu_pct": None,
+                  "mem_used_pct": None, "disks": [], "ts": time.time()}
+    body = c.get("/").get_data(as_text=True)
+    check("card shows the uptime chip", "up 5d 3h" in body, body[:200])
+    check("checked line says for updates",
+          "never checked for updates" in body
+          or "checked for updates" in body, body[:200])
+
     # v0.76.6: the button only appears when the checkout is behind
     # origin/main (fail-open: shown unless proven current)
     sus = c.application.extensions["selfupdate_state"]

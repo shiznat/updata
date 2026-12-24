@@ -21,7 +21,7 @@
         {% if state.reboot_required %}<span class="stat-chip reboot" title="reboot required">⟳ reboot required</span>{% endif %}
       </div>
     {% endif %}
-    <div class="dim small">checked {{ state.checked_at | reltime }}</div>
+    <div class="dim small">{% if state.checked_at %}checked for updates {{ state.checked_at | reltime }}{% else %}never checked for updates{% endif %}</div>
   </div>
 </div>
 

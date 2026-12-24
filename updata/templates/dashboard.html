@@ -63,6 +63,7 @@
         {% set sec = st.items | selectattr('security') | list | length %}
         <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
+        {% if st.system and st.system.uptime_s %}<span class="stat-chip" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>{% endif %}
       {% endif %}
     </div>
     {% if st.system %}
@@ -89,7 +90,7 @@
       {% endfor %}
     </div>
     {% endif %}
-    <div class="dim small">checked {{ st.checked_at | reltime }}</div>
+    <div class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</div>
     <div class="card-actions">
       <button class="btn btn-sm" data-check="{{ host.name }}">Check</button>
       {% if pending %}
@@ -130,6 +131,7 @@
       {% set sec = st.items | selectattr('security') | list | length %}
       <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
       {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
+      {% if st.system and st.system.uptime_s %}<span class="stat-chip" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>{% endif %}
     {% endif %}
   </div>
   {% endif %}
@@ -160,7 +162,7 @@
   {% if in_container %}
   <div class="dim small">runs in Docker — updates arrive via image pull/rebuild</div>
   {% else %}
-  <div class="dim small">checked {{ st.checked_at | reltime }}</div>
+  <div class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</div>
   {% endif %}
   <div class="card-actions">
     {% if not in_container %}
