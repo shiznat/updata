@@ -92,6 +92,47 @@ def _git_head(repo: str | None = None) -> str | None:
     return out.strip() or None if rc == 0 else None
 
 
+# -- self-update availability: is the checkout behind origin/main? The
+# Update updata button only appears when it has work to do — the same
+# rule as the Update all button. A background fetch keeps the answer
+# fresh; the button fails open (shown unless proven current), so an
+# offline box or a non-git checkout never hides a real update. Module
+# level: one fetch per process, shared across create_app calls (tests).
+_selfupdate_state = {"behind": None, "origin": None, "ts": 0.0}
+
+
+def _selfupdate_refresh() -> None:
+    """Fetch origin and record whether the checkout is behind. Skips a
+    fetch within 240s of the last one; a failed fetch keeps the last
+    known state."""
+    if time.time() - _selfupdate_state["ts"] < 240:
+        return
+    repo = os.environ.get("UPDATA_SELF_REPO") or str(BASE_DIR)
+    try:
+        rc = subprocess.run(["git", "fetch", "origin", "--quiet"], cwd=repo,
+                            capture_output=True, timeout=20).returncode
+        if rc != 0:
+            return
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+                              cwd=repo, capture_output=True, text=True,
+                              timeout=10)
+        org = subprocess.run(["git", "rev-parse", "--short", "origin/main"],
+                             cwd=repo, capture_output=True, text=True,
+                             timeout=10)
+        if head.returncode == 0 and org.returncode == 0:
+            _selfupdate_state.update(
+                behind=head.stdout.strip() != org.stdout.strip(),
+                origin=org.stdout.strip(), ts=time.time())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _selfupdate_poll_loop() -> None:
+    while True:
+        time.sleep(300)
+        _selfupdate_refresh()
+
+
 def _in_container() -> bool:
     """True when updata runs inside a container. Docker/podman/Container
     Station write /.dockerenv; the cgroup markers catch the runtimes that
@@ -777,6 +818,7 @@ def create_app() -> Flask:
             summary=summary,
             offline=offline,
             self_host=self_host,
+            selfupdate_available=_selfupdate_state["behind"] is not False,
             git_head=git_head,
             now=time.time(),
         )
@@ -814,6 +856,7 @@ def create_app() -> Flask:
             history=history,
             installed_events=installed_events,
             th=thresholds,
+            selfupdate_available=_selfupdate_state["behind"] is not False,
             git_head=git_head,
             now=time.time(),
         )
@@ -1504,6 +1547,13 @@ def create_app() -> Flask:
 
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
+
+    # self-update availability: sync first pass so the first render
+    # already knows, then a 5-minute poll
+    _selfupdate_refresh()
+    app.extensions["selfupdate_state"] = _selfupdate_state
+    threading.Thread(target=_selfupdate_poll_loop, daemon=True,
+                     name="updata-selfupdate-poll").start()
 
     # host -> the time it was first seen unreachable in a row. Drives the
     # offline alerts: a host is "down" once it has missed samples for

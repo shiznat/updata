@@ -3489,6 +3489,10 @@ def test_container_card():
         # UPDATA_CONTAINER drives the mode end to end
         os.environ["UPDATA_CONTAINER"] = "1" if flag else "0"
         app = app_mod.create_app()
+        # v0.76.6: the Update updata button is gated on "behind
+        # origin/main" — pin it behind so the button-presence assertions
+        # below are deterministic regardless of the fetch
+        app.extensions["selfupdate_state"]["behind"] = True
         app.testing = True
         client = app.test_client()
         client.post("/login", data={"password": pw})
@@ -3502,6 +3506,21 @@ def test_container_card():
           'data-check="updata"' in body and 'id="btn-selfupdate"' in body)
     check("bare metal: no docker tag", "docker</span>" not in body)
     check("bare metal: self card keeps the chips", "stat-chip" in runner)
+
+    # v0.76.6: the button only appears when the checkout is behind
+    # origin/main (fail-open: shown unless proven current)
+    sus = c.application.extensions["selfupdate_state"]
+    sus["behind"] = False
+    body = c.get("/").get_data(as_text=True)
+    check("self card: no Update updata when current",
+          'id="btn-selfupdate"' not in body)
+    hbody = c.get("/h/updata").get_data(as_text=True)
+    check("host page: button hidden + up to date label when current",
+          'id="btn-selfupdate"' not in hbody and "up to date" in hbody)
+    sus["behind"] = True
+    body = c.get("/").get_data(as_text=True)
+    check("self card: Update updata when behind",
+          'id="btn-selfupdate"' in body)
 
     # container mode: the affordances drop, the note + tag take over
     c = build(True)

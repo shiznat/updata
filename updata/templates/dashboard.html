@@ -173,7 +173,7 @@
     {% else %}
     <a class="btn btn-sm" href="/h/{{ self_host.name }}">Open →</a>
     {% endif %}
-    {% if not in_container %}
+    {% if not in_container and selfupdate_available %}
     <span class="selfupdate-slot" title="updates the updata web ui from the repo and restarts the service — not the host's packages">
       <span class="slot-label">web ui</span>
       <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>

@@ -35,10 +35,10 @@
       container (e.g. docker compose pull && docker compose up -d). The
       data volume, hosts.yaml and keys survive the recreate.</div>
     {% else %}
-    <div class="dim small">running v{{ app_version }}{% if git_head %} · <span class="mono">{{ git_head }}</span>{% endif %} — pulls origin/main from the public repo, resets the checkout, and restarts the service. The UI goes down for a few seconds.</div>
+    <div class="dim small">running v{{ app_version }}{% if git_head %} · <span class="mono">{{ git_head }}</span>{% endif %}{% if not selfupdate_available %} · up to date{% endif %} — pulls origin/main from the public repo, resets the checkout, and restarts the service. The UI goes down for a few seconds.</div>
     {% endif %}
   </div>
-  {% if not in_container %}
+  {% if not in_container and selfupdate_available %}
   <button class="btn" id="btn-selfupdate">Update updata</button>
   {% endif %}
 </div>
