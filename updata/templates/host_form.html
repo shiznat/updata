@@ -70,10 +70,6 @@
              placeholder="{{ 'blank = keep current' if host else 'only if sudo is not NOPASSWD' }}"
              value="{{ host.sudo_password or '' if host else '' }}">
     </label>
-    <label data-types="qnap"{% if cur != 'qnap' %} hidden{% endif %}>Firmware image <span class="dim">(qnap)</span>
-      <input name="firmware_image" placeholder="/share/Public/MODEL.img"
-             value="{{ host.firmware_image or '' if host else (form.get('firmware_image', '') if form else '') }}">
-    </label>
     <label data-types="ha"{% if cur != 'ha' %} hidden{% endif %}>Access token <span class="dim">(ha)</span>
       <input type="password" name="token"
              placeholder="{{ 'blank = keep current' if host else 'HA long-lived access token' }}"

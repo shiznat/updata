@@ -196,7 +196,6 @@ def parse_host_form(f, existing: Host | None = None):
         sudo_password=spw,
         labels=labels,
         type=htype,
-        firmware_image=(f.get("firmware_image") or "").strip() or None,
         token=tok,
         alerts=alerts,
         self=is_self,
@@ -469,6 +468,16 @@ def create_app() -> Flask:
 
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
+        # firmware gate (v0.75.0): in all-mode the qnap backend flashes
+        # firmware only when the last check listed it as updatable — a
+        # release that lands after the check shouldn't surprise an
+        # "Update all" click. No state / never checked: the attribute
+        # stays unset and the backend falls through to always-attempt.
+        st = states.get(job.host)
+        if st is not None:
+            fw = next((i for i in st.items if i.kind == "firmware"), None)
+            if fw is not None:
+                job.fw_updatable = bool(fw.updatable)
         backend.upgrade(job, job.packages)
         # cleanup pass (v0.68.5): orphaned dependencies are a byproduct of
         # the upgrade — the classic case is an old pve-kernel package after

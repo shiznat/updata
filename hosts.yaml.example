@@ -18,10 +18,6 @@
 #                    "qnap" (QTS/QuTS hero firmware), or
 #                    "ha" (Home Assistant — REST API; optional SSH for host stats)
 #
-# qnap-only:
-#   firmware_image — path to the firmware .img ON THE NAS, e.g.
-#                    /share/Public/TS-NAS.img (from QNAP Download Center)
-#
 # ha-only:
 #   token          — Home Assistant long-lived access token
 #                    (Profile → Security → Long-lived access tokens)
@@ -66,5 +62,4 @@ hosts:
     user: admin
     type: qnap
     key_file: ~/.ssh/id_ed25519
-    firmware_image: /share/Public/TS-NAS.img
     labels: [nas]

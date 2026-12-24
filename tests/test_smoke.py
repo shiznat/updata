@@ -6,7 +6,7 @@ Covers:
   1. apt list parser (synthetic + security detection)
   2. upgrade command builders
   3. QNAP backend: firmware check (getcfg + live-update XML), firmware
-     upgrade via update.sh, missing-image path
+     upgrade via update.sh, the check-list firmware gate
   4. History: SQLite record/recent + summaries
   5. Full app flow through Flask's test client with a fake SSH layer:
      dashboard -> check -> items -> reboot-required state -> upgrade ->
@@ -178,7 +178,6 @@ QNAP_RESPONSES = [
     ("Product Model", (0, "TS-253E\n", "")),
     ("Live Update XML", (0, "https://update.qnap.com/QTS_FW_5.2.0.xml\n", "")),
     ("ln -sf", (0, "", "")),
-    ("echo FOUND", (0, "FOUND\n", "")),
     ("update.sh", (0, "Flashing firmware...\nUpdate done.\n", "")),
     ("uname -m", (0, "armv7l\n", "")),
     ("platform.conf", (0, "ARM_MS\n", "")),
@@ -370,6 +369,22 @@ class FakeJob:
         self.lines.append(text)
 
 
+# auto-download (v0.64): the live-update XML is a per-model catalog with
+# downloadURL mirrors — nothing staged, nothing to upload
+FW_XML = """<docRoot><storage>
+  <model><productName>TS-253E,TS-253B</productName>
+    <modelName>TS-X53E</modelName><internalModelName>TS-X53E</internalModelName>
+    <firmware><version>5.2.12</version><number>3600</number>
+      <buildNumber>20260101</buildNumber>
+      <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
+      <downloadURL>https://eu1.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
+    </firmware></model>
+  <model><modelName>TS-X64</modelName>
+    <firmware><version>5.2.13</version><buildNumber>20261114</buildNumber>
+      <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X64/b.zip</downloadURL>
+    </firmware></model>
+</storage></docRoot>"""
+
 # ------------------------------------------------------------------- tests ---
 
 failures = []
@@ -429,8 +444,7 @@ def test_qnap_backend():
     qpkg_feeds_mod.reset_cache()
     ssh_mod.SSHHost = FakeSSH
 
-    host = Host(name="qnap1", host="10.9.9.50", user="admin", type="qnap",
-                firmware_image="/share/Public/TS-253E.img")
+    host = Host(name="qnap1", host="10.9.9.50", user="admin", type="qnap")
     backend = get_backend(host)
     check("registry picks qnap", backend.type_name == "qnap")
 
@@ -445,36 +459,17 @@ def test_qnap_backend():
     check("firmware info", result.info.get("firmware") == "5.2.10 (build 20240601)")
     check("latest info", result.info.get("latest firmware") == "5.2.12")
 
-    # upgrade: image present -> update.sh runs, reboot flagged
+    # upgrade: explicit selection, nothing staged — the manual image path
+    # is gone (auto-download is the only method). QNAP_XML is a legacy XML
+    # with no model blocks -> release unresolvable -> rc 2 with the
+    # web-UI fallback note.
     job = FakeJob()
     backend.upgrade(job, ["QTS firmware"])
-    check("upgrade rc 0", job.rc == 0, str(job.rc))
-    check("reboot flagged", job.reboot_required is True)
-    check("update.sh ran", any("update.sh" in l for l in job.lines))
+    check("unresolvable model: rc 2", job.rc == 2, str(job.rc))
+    check("unresolvable model: explains",
+          any("not in the live-update XML" in l for l in job.lines),
+          "\n".join(job.lines)[:300])
 
-    # upgrade: no image configured -> rc 2 with instructions
-    host2 = Host(name="qnap2", host="10.9.9.51", user="admin", type="qnap")
-    backend2 = get_backend(host2)
-    job = FakeJob()
-    backend2.upgrade(job, ["QTS firmware"])
-    check("no-image rc 2", job.rc == 2, str(job.rc))
-    check("no-image instructions", any("firmware_image" in l for l in job.lines))
-
-    # auto-download (v0.64): the live-update XML is a per-model catalog
-    # with downloadURL mirrors — nothing staged, nothing to upload
-    FW_XML = """<docRoot><storage>
-      <model><productName>TS-253E,TS-253B</productName>
-        <modelName>TS-X53E</modelName><internalModelName>TS-X53E</internalModelName>
-        <firmware><version>5.2.12</version><number>3600</number>
-          <buildNumber>20260101</buildNumber>
-          <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
-          <downloadURL>https://eu1.qnap.com/Storage/QuTShero/TS-X53E/a.zip</downloadURL>
-        </firmware></model>
-      <model><modelName>TS-X64</modelName>
-        <firmware><version>5.2.13</version><buildNumber>20261114</buildNumber>
-          <downloadURL>https://download.qnap.com/Storage/QuTShero/TS-X64/b.zip</downloadURL>
-        </firmware></model>
-    </storage></docRoot>"""
     from updata.backends.qnap import firmware_release
     rel = firmware_release(FW_XML, "TS-X53E")
     check("firmware_release: model match",
@@ -509,6 +504,32 @@ def test_qnap_backend():
     check("auto-download: staged files cleaned",
           any(c[0].startswith("rm -f") for c in FakeSSH.calls))
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
+
+    # the firmware gate (v0.75.0): all-mode flashes firmware only when the
+    # last check listed it as updatable — job.fw_updatable is set by the
+    # app from the stored state; None (never checked / direct call) falls
+    # through to the old always-attempt behavior
+    FakeSSH.qpkg_upgraded.clear()
+    job = FakeJob()
+    job.fw_updatable = False
+    backend3.upgrade(job, [])  # all-mode, gate closed
+    texts_g = "\n".join(job.lines)
+    check("gate: firmware skipped in all-mode",
+          "QNAP firmware update" not in texts_g, texts_g[:200])
+    check("gate: skip explained", "not listed as an update" in texts_g,
+          texts_g[:300])
+    check("gate: qpkgs still processed", "qpkg_cli" in texts_g, texts_g[:200])
+    # explicit selection overrides the gate
+    job = FakeJob()
+    job.fw_updatable = False
+    backend3.upgrade(job, ["QTS firmware"])
+    check("gate: explicit selection runs",
+          any("QNAP firmware update" in l for l in job.lines))
+    # gate absent: old behavior
+    job = FakeJob()
+    backend3.upgrade(job, [])
+    check("gate: absent falls through to attempt",
+          any("QNAP firmware update" in l for l in job.lines))
 
     # version comparison
     from updata.backends.qnap import latest_in_series, version_key, version_gt
@@ -1740,7 +1761,6 @@ def test_app():
         "    user: admin\n"
         "    type: qnap\n"
         "    port: 2022\n"
-        "    firmware_image: /share/Public/TS-253E.img\n"
         "  - name: ha-box\n"
         "    host: 10.0.0.50\n"
         "    type: ha\n"
@@ -2176,6 +2196,8 @@ def test_app():
 
     # qnap host end to end — Plex via the feed (badge), HBS3 via the catalog
     import updata.qpkg_feeds as qf_app
+    import updata.backends.qnap as qnap_mod
+    qnap_mod._fetch = lambda url, timeout=15: FW_XML
     qf_app._fetch_json = lambda url, timeout=15: PLEX_FEED_DATA
     qf_app.reset_cache()
     r = client.post("/h/qnap1/check")
@@ -2212,6 +2234,32 @@ def test_app():
     r = client.get(f"/job/{quid}")
     check("job page 200", r.status_code == 200)
     check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
+
+    # firmware gate (v0.75.0): a check that finds firmware current stores
+    # updatable=False — a later "Update all" must not flash firmware the
+    # listing didn't include, even if a release landed after the check
+    qnap_mod._fetch = lambda url, timeout=15: FW_XML.replace("5.2.12", "5.2.10")
+    r = client.post("/h/qnap1/check")
+    for _ in range(50):
+        r = client.get("/api/host/qnap1/active")
+        if r.get_json()["job"] is None:
+            break
+        time.sleep(0.05)
+    r = client.post("/h/qnap1/upgrade", json={"all": True})
+    check("gate upgrade submitted", r.status_code == 200, str(r.status_code))
+    guid = r.get_json()["job"]["id"]
+    for _ in range(50):
+        r = client.get(f"/api/jobs/{guid}")
+        job = r.get_json()["job"]
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    texts_g = [l["text"] for l in job["log"]]
+    check("gate: app-level firmware skipped",
+          not any("QNAP firmware update" in t for t in texts_g), str(texts_g)[:300])
+    check("gate: app-level skip explained",
+          any("not listed as an update" in t for t in texts_g), str(texts_g)[:400])
+    qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
 
     # -- proxmox-aware: pvebox (labels: pve) --
     r = client.post("/h/pvebox/check")
@@ -2933,7 +2981,7 @@ def test_hosts():
     d = host_to_dict(h)
     check("dict omits defaults", d == {"name": "x", "host": "10.0.0.1"}, str(d))
     h2 = Host(name="y", host="10.0.0.2", port=2222, user="u", sudo=True,
-              labels=["a"], type="qnap", firmware_image="/f.img", password="sec")
+              labels=["a"], type="qnap", password="sec")
     d2 = host_to_dict(h2)
     check("dict keeps extras", d2.get("port") == 2222 and d2.get("type") == "qnap"
           and d2.get("password") == "sec" and d2.get("sudo") is True, str(d2))
@@ -3076,22 +3124,24 @@ def test_hosts():
     r = client.get("/")
     check("dashboard drops beta", 'data-host="beta"' not in r.get_data(as_text=True))
 
-    # type-conditional fields: qnap shows firmware (not the ha token);
-    # ha shows the token + optional SSH (user/key/password) for stats,
-    # not firmware/sudo — the port relabels client-side
+    # type-conditional fields: qnap shows sudo (not the ha token); ha shows
+    # the token + optional SSH (user/key/password) for stats, not sudo —
+    # the port relabels client-side; no form carries a firmware field
+    # anymore (v0.75.0: auto-download is the only firmware method)
     client.post("/hosts", data={"name": "qn", "host": "10.9.9.7",
                                 "type": "qnap"})
     hah_tok = "ha-…"
     client.post("/hosts", data={"name": "hah", "host": "10.9.9.8",
                                 "type": "ha", "token": hah_tok})
     qb = client.get("/hosts/qn/edit").get_data(as_text=True)
-    check("qnap form: firmware + ssh shown, ha token hidden",
-          'data-types="qnap">' in qb and 'data-types="apt qnap">' in qb
+    check("qnap form: sudo shown, ha token hidden, no firmware field",
+          'name="firmware_image"' not in qb
+          and 'data-types="apt qnap">' in qb
           and 'data-types="ha" hidden' in qb)
     hb = client.get("/hosts/hah/edit").get_data(as_text=True)
     check("ha form: token + optional ssh (user/key/password) shown, "
-          "firmware + sudo hidden",
-          'data-types="ha">' in hb and 'data-types="qnap" hidden' in hb
+          "sudo hidden, no firmware field",
+          'data-types="ha">' in hb and 'name="firmware_image"' not in hb
           and 'data-types="apt qnap ha">' in hb
           and 'data-types="apt qnap" hidden' in hb)
     check("ha token field is masked", 'type="password" name="token"' in hb)

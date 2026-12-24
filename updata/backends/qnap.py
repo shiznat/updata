@@ -12,11 +12,11 @@ Upgrade (official QNAP SSH procedure):
     ln -sf /mnt/HDA_ROOT/update /mnt/update
     /etc/init.d/update.sh <firmware>.img
     reboot
-A staged image (firmware_image in hosts.yaml) is flashed as-is; with
-nothing staged the backend downloads it itself — the live-update XML
-carries per-model downloadURL mirrors, wget on the NAS stages the zip
-under <volume>/.updata, unzip extracts the .img, and a successful
-flash cleans both up.
+The image is always downloaded by the backend itself — the live-update
+XML carries per-model downloadURL mirrors, wget on the NAS stages the
+zip under <volume>/.updata, unzip extracts the .img, and a successful
+flash cleans both up. In all-mode the step runs only when the last check
+listed firmware as updatable (the app gates it via job.fw_updatable).
 
 qpkg installs run through `qpkg_cli -m` (/sbin/qpkg_cli, present on
 QuTS hero 5.2.11+) — it queues the install in qpkgd and returns at
@@ -257,32 +257,30 @@ class QnapBackend(Backend):
     def upgrade(self, job, names: list[str]) -> None:
         h = ssh_mod.SSHHost(self.host)
         all_mode = not names
-        fw_selected = all_mode or "QTS firmware" in names
+        # the firmware gate (v0.75.0): in all-mode the firmware step runs
+        # only when the last check listed it as updatable — the app sets
+        # job.fw_updatable from the stored state (None = no state: fall
+        # through to the old always-attempt behavior). An explicit
+        # "QTS firmware" selection always runs.
+        gate = getattr(job, "fw_updatable", None)
+        fw_selected = ("QTS firmware" in names) or (all_mode and gate is not False)
         qpkg_selected = [] if all_mode else [n for n in names if n != "QTS firmware"]
         rcs: list[int] = []
         if fw_selected:
             rcs.append(self._upgrade_firmware(job, h))
+        elif all_mode:
+            job.line("QTS firmware: not listed as an update in the last "
+                     "check — skipping (Check again to refresh the listing)")
         if qpkg_selected or all_mode:
             rcs.append(self._upgrade_qpkgs(job, h, all_mode, qpkg_selected))
         job.rc = next((r for r in rcs if r != 0), 0)
 
     def _upgrade_firmware(self, job, h) -> int:
-        img = getattr(self.host, "firmware_image", None) or ""
         job.line("QNAP firmware update (official SSH procedure)")
         try:
             h.stream("ln -sf /mnt/HDA_ROOT/update /mnt/update", job.line)
         except Exception as exc:  # noqa: BLE001
             job.line(f"ln -sf failed: {exc}")
-
-        if img:
-            job.line(f"checking for image at {img}")
-            _, out, _ = h.run(
-                f'[ -f {shlex.quote(img)} ] && echo FOUND || echo MISSING')
-            if "FOUND" in out:
-                return self._flash(job, h, img)
-            job.line(f"image not found at {img} — fetching from QNAP instead")
-        else:
-            job.line("no firmware_image staged — fetching from QNAP")
 
         # auto-download: the live-update XML carries per-model download
         # mirrors — wget on the NAS stages the zip, unzip extracts the
@@ -296,9 +294,8 @@ class QnapBackend(Backend):
             if series:
                 xml_url = f"https://update.qnap.com/QTS_FW_{series}.0.xml"
         if not (xml_url and xml_url.startswith("http")):
-            job.line("no live-update XML URL on the NAS — download the "
-                     ".img from the QNAP Download Center, upload it, set "
-                     "firmware_image, and re-run")
+            job.line("no live-update XML URL on the NAS — update via the "
+                     "QTS web UI")
             return 2
         try:
             xml_text = _fetch(xml_url)
@@ -308,8 +305,8 @@ class QnapBackend(Backend):
         rel = firmware_release(xml_text, model or "")
         if not rel:
             job.line(f"model {model or '?'} not in the live-update XML — "
-                     "download the .img from the QNAP Download Center, "
-                     "upload it, set firmware_image, and re-run")
+                     "no download mirror for this model; update via the "
+                     "QTS web UI")
             return 2
         if cur and not version_gt(rel["version"], cur):
             job.line(f"firmware already current ({cur}) — nothing to flash")
@@ -341,8 +338,8 @@ class QnapBackend(Backend):
                 break
             job.line(f"mirror failed: {url}")
         if not ok:
-            job.line("download failed — stage the .img manually "
-                     "(firmware_image) and re-run")
+            job.line("download failed — every mirror refused; update via "
+                     "the QTS web UI")
             return 2
 
         # the zip wraps the .img — extract when unzip is available, else

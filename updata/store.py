@@ -20,7 +20,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 HEADER = """\
 # updata host inventory — managed from the web UI (/hosts) or by hand.
 # Fields: name, host, port, user, key_file, password, sudo, sudo_password,
-#         labels, type (apt|qnap|ha), firmware_image (qnap only),
+#         labels, type (apt|qnap|ha),
 #         token (ha only), alerts (per-host threshold overrides),
 #         self (the machine updata runs on — off the fleet list),
 #         auto_update / auto_reboot / auto_sources (auto-update opt-in;
@@ -50,8 +50,6 @@ def host_to_dict(h: Host) -> dict:
         d["labels"] = h.labels
     if h.type != "apt":
         d["type"] = h.type
-    if h.firmware_image:
-        d["firmware_image"] = h.firmware_image
     if h.token:
         d["token"] = h.token
     if h.alerts:
