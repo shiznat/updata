@@ -1845,6 +1845,12 @@ def test_app():
           "Can't connect" in swjs and "OFFLINE_PAGE" in swjs
           and swjs.count("caches.match") == 1)
 
+    # -- live shell final render (v0.73.1): fast jobs keep their story -----
+    h = (ROOT / "updata" / "templates" / "host.html").read_text()
+    check("live shell renders the final job for fast upgrades",
+          "lastJid" in h and "shellFinished" in h
+          and "/api/jobs/${lastJid}" in h)
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

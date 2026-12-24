@@ -260,6 +260,8 @@ async function post(url, body) {
 
 let pollTimer = null;
 let wasRunning = false;
+let lastJid = null;         // last seen job — for the final render after it ends
+let shellFinished = false;  // the job ended while the shell was open
 
 function renderJob(job) {
   $('#jobpanel').hidden = false;
@@ -283,7 +285,10 @@ function openShell() {
   $('#shelloverlay').hidden = false;
   pollActive();  // render the current job immediately instead of waiting for the next poll
 }
-function closeShell() { $('#shelloverlay').hidden = true; }
+function closeShell() {
+  $('#shelloverlay').hidden = true;
+  if (shellFinished) location.reload();  // job ended while we watched — refresh underneath
+}
 $('#shellclose').addEventListener('click', closeShell);
 $('#btn-shell').addEventListener('click', openShell);
 $('#shelloverlay').addEventListener('click', (e) => {
@@ -301,7 +306,10 @@ function renderShell(job) {
   $('#shellid').textContent = job.id;
   const log = $('#shelllog');
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  log.textContent = $('#joblog').textContent;
+  log.textContent = job.log.map(l => {
+    const ts = new Date(l.t * 1000).toTimeString().slice(0, 8);
+    return `${ts}  ${l.text}`;
+  }).join('\n');
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
@@ -315,11 +323,29 @@ async function pollActive() {
   }
   if (job) {
     wasRunning = true;
+    lastJid = job.id;
     renderJob(job);
     if (!$('#shelloverlay').hidden) renderShell(job);
   } else if (wasRunning) {
-    clearInterval(pollTimer); pollTimer = null;
-    location.reload();
+    if (lastJid && !$('#shelloverlay').hidden) {
+      // the job ended while the shell was open: fetch its final log and
+      // keep the window. A fast job (ha/agh) would otherwise reload the
+      // page before a single line ever rendered — and a failed fast job
+      // would take its failure reason down with it. Closing the shell
+      // reloads the page underneath.
+      clearInterval(pollTimer); pollTimer = null;
+      try {
+        const r2 = await fetch(`/api/jobs/${lastJid}`);
+        const {job: fin} = await r2.json();
+        renderShell(fin);
+        shellFinished = true;
+      } catch (e) {
+        location.reload();  // job gone (service restart?) — refresh
+      }
+    } else {
+      clearInterval(pollTimer); pollTimer = null;
+      location.reload();
+    }
   }
 }
 

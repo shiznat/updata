@@ -1,3 +1,3 @@
 """updata — web UI for fleet apt updates (Proxmox VE + Ubuntu)."""
 
-__version__ = "0.73.0"
+__version__ = "0.73.1"
