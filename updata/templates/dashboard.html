@@ -62,7 +62,7 @@
       {% else %}
         {% set sec = st.items | selectattr('security') | list | length %}
         <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
-        {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
+        {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
       {% endif %}
     </div>
     {% if st.system %}
@@ -129,7 +129,7 @@
       {% set updatable = st.items | selectattr('updatable') | list %}
       {% set sec = st.items | selectattr('security') | list | length %}
       <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
-      {% if sec %}<span class="stat-chip sec" title="security updates"><b>{{ sec }}</b>security</span>{% endif %}
+      {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
     {% endif %}
   </div>
   {% endif %}

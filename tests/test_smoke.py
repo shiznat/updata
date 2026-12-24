@@ -2097,6 +2097,8 @@ def test_app():
           and "M32 5 L48 24" in r.get_data(as_text=True))
     check("host summary chips", "stat-chip" in body and "stat-chip sec" in body
           and "stat-chip reboot" in body, body[:200])
+    check("host summary security flag is numberless",
+          "from security" not in body)
 
     # dashboard reboot badge
     r = client.get("/")
@@ -2914,6 +2916,12 @@ def test_app():
           'data-upgrade="ha-box"' not in two_body)
     check("Open → gone from the fleet cards",
           "Open →" not in two_body.split("runner-card")[0])
+    # v0.76.5: security is a subset of upgradable, so a second bold count
+    # read as additive ("1 upgradable + 1 security" = two updates?). The
+    # security chip is now a numberless amber flag; the count lives in the
+    # tooltip
+    check("security chip is a numberless flag",
+          'stat-chip sec" title="1 security update(s) among the listed items">security<' in two_body)
     # v0.51.0: the updates pill is gone; the conn row carries only the address
     _fi = two_body.index('data-host="fake"')
     _cci = two_body.index('<div class="card-conn">', _fi)
