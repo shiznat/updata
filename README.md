@@ -105,8 +105,13 @@ per-host auto-update sources, and the Test connection button.*
 
 **Self-update** — the machine updata runs on gets its own **updata host**
 panel below the fleet grid (local exec, off the fleet list): *Update updata*
-pulls `origin/main`, resets the checkout and restarts the service. A
-self-reboot is verified by boot id on the next startup. See **Self-hosting**
+pulls `origin/main`, resets the checkout and restarts the service. The
+restart runs `sudo -n systemctl restart updata` — when the service doesn't
+run as root, the service user needs a tight NOPASSWD sudoers rule for
+exactly that command (one file in `/etc/sudoers.d/`); without it the job
+still lands the checkout, reports the restart failure and leaves a manual
+hint. A self-reboot is verified by boot id on the next startup. See
+**Self-hosting**
 
 **Hosts & endpoint access** — add/edit/remove hosts at `/hosts` (writes
 `hosts.yaml` back atomically); the runner's ed25519 key is generated in
