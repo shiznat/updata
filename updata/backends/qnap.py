@@ -15,8 +15,9 @@ Upgrade (official QNAP SSH procedure):
 The image is always downloaded by the backend itself — the live-update
 XML carries per-model downloadURL mirrors, wget on the NAS stages the
 zip under <volume>/.updata, unzip extracts the .img, and a successful
-flash cleans both up. In all-mode the step runs only when the last check
-listed firmware as updatable (the app gates it via job.fw_updatable).
+flash cleans both up. The app expands *Update all* into the last check's
+listed item names, so the step normally arrives as an explicit selection;
+an empty selection (a host that was never checked) re-derives.
 
 qpkg installs run through `qpkg_cli -m` (/sbin/qpkg_cli, present on
 QuTS hero 5.2.11+) — it queues the install in qpkgd and returns at
@@ -257,20 +258,15 @@ class QnapBackend(Backend):
     def upgrade(self, job, names: list[str]) -> None:
         h = ssh_mod.SSHHost(self.host)
         all_mode = not names
-        # the firmware gate (v0.75.0): in all-mode the firmware step runs
-        # only when the last check listed it as updatable — the app sets
-        # job.fw_updatable from the stored state (None = no state: fall
-        # through to the old always-attempt behavior). An explicit
-        # "QTS firmware" selection always runs.
-        gate = getattr(job, "fw_updatable", None)
-        fw_selected = ("QTS firmware" in names) or (all_mode and gate is not False)
+        # all-mode (empty selection) re-derives everything; the app
+        # expands "Update all" into the last check's listed item names
+        # before it gets here (v0.75.0), so all-mode only happens for a
+        # host that was never checked
+        fw_selected = all_mode or "QTS firmware" in names
         qpkg_selected = [] if all_mode else [n for n in names if n != "QTS firmware"]
         rcs: list[int] = []
         if fw_selected:
             rcs.append(self._upgrade_firmware(job, h))
-        elif all_mode:
-            job.line("QTS firmware: not listed as an update in the last "
-                     "check — skipping (Check again to refresh the listing)")
         if qpkg_selected or all_mode:
             rcs.append(self._upgrade_qpkgs(job, h, all_mode, qpkg_selected))
         job.rc = next((r for r in rcs if r != 0), 0)

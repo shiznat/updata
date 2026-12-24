@@ -6,7 +6,7 @@ Covers:
   1. apt list parser (synthetic + security detection)
   2. upgrade command builders
   3. QNAP backend: firmware check (getcfg + live-update XML), firmware
-     upgrade via update.sh, the check-list firmware gate
+     upgrade via update.sh, the Update-all expansion (listed items only)
   4. History: SQLite record/recent + summaries
   5. Full app flow through Flask's test client with a fake SSH layer:
      dashboard -> check -> items -> reboot-required state -> upgrade ->
@@ -505,31 +505,18 @@ def test_qnap_backend():
           any(c[0].startswith("rm -f") for c in FakeSSH.calls))
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
 
-    # the firmware gate (v0.75.0): all-mode flashes firmware only when the
-    # last check listed it as updatable — job.fw_updatable is set by the
-    # app from the stored state; None (never checked / direct call) falls
-    # through to the old always-attempt behavior
+    # all-mode (empty selection): the backend re-derives — firmware
+    # attempted (the XML compare is the safety net) + every updatable
+    # qpkg. In production the app expands "Update all" into the last
+    # check's listed item names before it gets here (v0.75.0), so
+    # all-mode only happens for a host that was never checked.
     FakeSSH.qpkg_upgraded.clear()
     job = FakeJob()
-    job.fw_updatable = False
-    backend3.upgrade(job, [])  # all-mode, gate closed
-    texts_g = "\n".join(job.lines)
-    check("gate: firmware skipped in all-mode",
-          "QNAP firmware update" not in texts_g, texts_g[:200])
-    check("gate: skip explained", "not listed as an update" in texts_g,
-          texts_g[:300])
-    check("gate: qpkgs still processed", "qpkg_cli" in texts_g, texts_g[:200])
-    # explicit selection overrides the gate
-    job = FakeJob()
-    job.fw_updatable = False
-    backend3.upgrade(job, ["QTS firmware"])
-    check("gate: explicit selection runs",
-          any("QNAP firmware update" in l for l in job.lines))
-    # gate absent: old behavior
-    job = FakeJob()
     backend3.upgrade(job, [])
-    check("gate: absent falls through to attempt",
-          any("QNAP firmware update" in l for l in job.lines))
+    texts_g = "\n".join(job.lines)
+    check("all-mode: firmware attempted",
+          "QNAP firmware update" in texts_g, texts_g[:200])
+    check("all-mode: qpkgs processed", "qpkg_cli" in texts_g, texts_g[:200])
 
     # version comparison
     from updata.backends.qnap import latest_in_series, version_key, version_gt
@@ -2235,9 +2222,9 @@ def test_app():
     check("job page 200", r.status_code == 200)
     check("qnap job verified (deferred)", "✓ verified" in r.get_data(as_text=True))
 
-    # firmware gate (v0.75.0): a check that finds firmware current stores
-    # updatable=False — a later "Update all" must not flash firmware the
-    # listing didn't include, even if a release landed after the check
+    # v0.75.0: "Update all" applies exactly what the last check listed —
+    # a check that finds firmware current stores updatable=False, so the
+    # expansion leaves it out even if a release landed after the check
     qnap_mod._fetch = lambda url, timeout=15: FW_XML.replace("5.2.12", "5.2.10")
     r = client.post("/h/qnap1/check")
     for _ in range(50):
@@ -2246,7 +2233,7 @@ def test_app():
             break
         time.sleep(0.05)
     r = client.post("/h/qnap1/upgrade", json={"all": True})
-    check("gate upgrade submitted", r.status_code == 200, str(r.status_code))
+    check("expansion upgrade submitted", r.status_code == 200, str(r.status_code))
     guid = r.get_json()["job"]["id"]
     for _ in range(50):
         r = client.get(f"/api/jobs/{guid}")
@@ -2255,10 +2242,11 @@ def test_app():
             break
         time.sleep(0.1)
     texts_g = [l["text"] for l in job["log"]]
-    check("gate: app-level firmware skipped",
+    check("expansion: listed items applied",
+          any("applying" in t and "listed item" in t for t in texts_g),
+          str(texts_g)[:300])
+    check("expansion: firmware not listed -> skipped",
           not any("QNAP firmware update" in t for t in texts_g), str(texts_g)[:300])
-    check("gate: app-level skip explained",
-          any("not listed as an update" in t for t in texts_g), str(texts_g)[:400])
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
 
     # -- proxmox-aware: pvebox (labels: pve) --
@@ -2329,6 +2317,48 @@ def test_app():
             break
         time.sleep(0.1)
     check("identical set deduped", len(sent_embeds) == n1, str(len(sent_embeds)))
+
+    # expansion on an apt host: Update all = the listed packages, not a
+    # fresh dist-upgrade — the backend logs "N selected", not "ALL
+    # pending". (Runs after the discord section above: the upgrade marks
+    # fake's packages upgraded in FakeSSH, which would drain the list the
+    # re-notify checks rely on.)
+    r = client.post("/h/fake/upgrade", json={"all": True})
+    check("fake expansion submitted", r.status_code == 200, str(r.status_code))
+    fid = r.get_json()["job"]["id"]
+    for _ in range(50):
+        r = client.get(f"/api/jobs/{fid}")
+        job = r.get_json()["job"]
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    texts_f = [l["text"] for l in job["log"]]
+    check("expansion: apt host applies listed items",
+          any("applying" in t and "listed item" in t for t in texts_f),
+          str(texts_f)[:300])
+    check("expansion: backend got names, not all-mode",
+          any("3 selected" in t for t in texts_f), str(texts_f)[:300])
+
+    # degenerate: state exists but nothing listed as updatable — the job
+    # says so instead of falling back to a re-derivation
+    _stf = app.extensions["states"]["fake"]
+    _old_items = _stf.items
+    from updata.backends import UpdateItem
+    _stf.items = [UpdateItem("bash", "1", "2", "jammy", updatable=False)]
+    r = client.post("/h/fake/upgrade", json={"all": True})
+    check("degenerate upgrade submitted", r.status_code == 200, str(r.status_code))
+    did = r.get_json()["job"]["id"]
+    for _ in range(50):
+        r = client.get(f"/api/jobs/{did}")
+        job = r.get_json()["job"]
+        if job["status"] != "running":
+            break
+        time.sleep(0.1)
+    texts_d = [l["text"] for l in job["log"]]
+    check("degenerate: nothing listed -> nothing to do",
+          any("listed nothing updatable" in t for t in texts_d), str(texts_d)[:300])
+    check("degenerate: rc 0", job["rc"] == 0, str(job["rc"]))
+    _stf.items = _old_items
 
     # sampler exposed on the app + system alert embed (thread's first pass:
     # fixture root disk is 71% >= the 70% test threshold)

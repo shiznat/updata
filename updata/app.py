@@ -468,17 +468,26 @@ def create_app() -> Flask:
 
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
-        # firmware gate (v0.75.0): in all-mode the qnap backend flashes
-        # firmware only when the last check listed it as updatable — a
-        # release that lands after the check shouldn't surprise an
-        # "Update all" click. No state / never checked: the attribute
-        # stays unset and the backend falls through to always-attempt.
         st = states.get(job.host)
-        if st is not None:
-            fw = next((i for i in st.items if i.kind == "firmware"), None)
-            if fw is not None:
-                job.fw_updatable = bool(fw.updatable)
-        backend.upgrade(job, job.packages)
+        pkgs = job.packages
+        if st is not None and not pkgs:
+            # v0.75.0: "Update all" applies exactly what the last check
+            # listed as updatable — the same list the host page shows —
+            # never a re-derivation at upgrade time. A release that lands
+            # after the check doesn't ride the click; Check again to pick
+            # it up. No state (never checked): fall through to the
+            # backends' own all-mode behavior.
+            pkgs = [i.name for i in st.items if i.updatable]
+            if not pkgs:
+                job.line("Update all: the last check listed nothing "
+                         "updatable — nothing to do (Check again to "
+                         "refresh)")
+                job.rc = 0
+                return
+            job.line(f"Update all: applying {len(pkgs)} listed item(s) "
+                     "from the last check")
+            job.packages = pkgs  # verify + history see what was applied
+        backend.upgrade(job, pkgs)
         # cleanup pass (v0.68.5): orphaned dependencies are a byproduct of
         # the upgrade — the classic case is an old pve-kernel package after
         # a kernel upgrade — so apt hosts get an autoremove here, best-
@@ -981,8 +990,8 @@ def create_app() -> Flask:
     @app.route("/api/fleet/upgrade", methods=["POST"])
     def fleet_upgrade():
         """Upgrade all pending updates on every idle host. Each backend gets
-        an empty selection = its all-mode: apt dist-upgrade, qnap firmware +
-        apps, ha supervisor."""
+        an empty selection: job_upgrade expands it into the host's last-
+        check listed items (all-mode only for a never-checked host)."""
         submitted = []
         for h in store.all():
             if getattr(h, "self", False):

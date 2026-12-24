@@ -226,9 +226,9 @@ reboot
   per-model download mirrors, `wget` on the NAS stages the zip under
   `<volume>/.updata`, `unzip` extracts the `.img`, and a successful flash
   cleans both up. The NAS reboots after flashing — the job flags
-  `reboot required`. In *Update all* the firmware step runs only when the
-  last check listed firmware as updatable — a release that lands after the
-  check won't surprise the click (Check again to pick it up).
+  `reboot required`. In *Update all*, updata applies exactly what the last
+  check listed as updatable — a release that lands after the check won't
+  surprise the click (Check again to pick it up).
 
 ### AdGuard Home (type: agh)
 
