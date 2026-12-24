@@ -1851,6 +1851,14 @@ def test_app():
           "lastJid" in h and "shellFinished" in h
           and "/api/jobs/${lastJid}" in h)
 
+    # -- HA background re-check (v0.73.2): async applies self-heal ----------
+    appsrc = (ROOT / "updata" / "app.py").read_text()
+    check("ha upgrade schedules a background re-check",
+          "recheck-" in appsrc and '"re-check"' in appsrc)
+    histsrc = (ROOT / "updata" / "history.py").read_text()
+    check("history summarizes re-check events",
+          'kind == "re-check"' in histsrc)
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

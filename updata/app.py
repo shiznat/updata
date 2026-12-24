@@ -508,6 +508,39 @@ def create_app() -> Flask:
                     remaining=len(result.items) if result else None,
                     verified=job.verified,
                     installed=job.installed)
+        # HA applies installs asynchronously — the post-update snapshot can
+        # still list them (v0.73.2). Re-check in the background until the
+        # list drains or ~6 minutes pass, so the listing self-heals without
+        # a manual Check. Each round logs to the job (reopen the shell to
+        # watch it) and refreshes the stored state; only a clean check
+        # counts — an unreachable API keeps the last good snapshot.
+        if (job.rc == 0 and result is not None and result.items
+                and getattr(job.host_obj, "type", "apt") == "ha"):
+            def _ha_recheck():
+                last_n = None
+                for _ in range(6):
+                    time.sleep(60)
+                    try:
+                        r2 = backend.check(job)
+                    except Exception as exc:  # noqa: BLE001
+                        job.line(f"re-check failed: {exc}")
+                        r2 = None
+                    if r2 is not None and not r2.error:
+                        last_n = len(r2.items)
+                        store_result(job, job.host_obj, r2)
+                        job.line(f"re-check: {last_n} item(s) remaining")
+                        if last_n == 0:
+                            hist.record(job.host, "re-check", count=0)
+                            job.line("re-check: stack is up to date")
+                            return
+                    else:
+                        job.line("re-check: HA API unreachable — will retry")
+                hist.record(job.host, "re-check", count=last_n)
+                job.line("re-check: %s item(s) still pending after 6 "
+                         "minutes — Check again later"
+                         % (last_n if last_n is not None else "?"))
+            threading.Thread(target=_ha_recheck, daemon=True,
+                             name=f"recheck-{job.id}").start()
         # auto-reboot: opted in and a reboot is pending — chain a reboot job
         if getattr(job.host_obj, "auto_reboot", False) and job.reboot_required:
             job.line("auto-reboot: reboot required — queuing reboot")

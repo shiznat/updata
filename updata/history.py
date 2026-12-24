@@ -55,6 +55,11 @@ def summarize(kind: str, d: dict) -> str:
         if d.get("reboot_required"):
             s += " · reboot pending"
         return s
+    if kind == "re-check":
+        rem = d.get("count")
+        if rem == 0:
+            return "re-check · stack is up to date"
+        return "re-check · %s item(s) still pending" % rem
     if kind == "autoremove":
         s = "autoremove"
         if d.get("rc") is not None:
