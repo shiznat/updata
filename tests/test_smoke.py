@@ -1833,12 +1833,17 @@ def test_app():
     check("README: no orphan screenshots", refs == have,
           f"orphans={sorted(have - refs)}")
 
-    # -- offline banner (v0.72.1): base layout carries it, ping drives it ---
+    # -- offline can't-connect state (v0.73.0): overlay + SW page ----------
     b = (ROOT / "updata" / "templates" / "base.html").read_text()
-    check("offline banner in base layout", 'id="offline-banner"' in b
-          and "updataPing" in b and "visibilitychange" in b)
-    check("banner styled", "#offline-banner" in
+    check("offline overlay in base layout", 'id="offline-overlay"' in b
+          and "updataPing" in b and "updataRetry" in b
+          and "visibilitychange" in b)
+    check("overlay styled", "#offline-overlay" in
           (ROOT / "updata" / "static" / "style.css").read_text())
+    swjs = (ROOT / "updata" / "static" / "sw.js").read_text()
+    check("sw: can't-connect page, no stale-shell fallback",
+          "Can't connect" in swjs and "OFFLINE_PAGE" in swjs
+          and swjs.count("caches.match") == 1)
 
     # 409 guard via the slow host
     r = client.post("/h/slow/check")

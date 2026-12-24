@@ -510,11 +510,18 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .accent-dot:hover { border-color: var(--dim); }
 .accent-dot.on { border-color: var(--text); }
 
-/* offline banner — the heartbeat ping shows it when the server can't be
-   reached, so a service-worker cached shell or a left-open PWA window
-   never masquerades as live. Warnbox palette: semantic amber, it does
+/* offline overlay — the heartbeat ping raises it when the server can't
+   be reached, so a left-open PWA window never looks interactive while it
+   isn't. The service worker's own can't-connect page covers fresh opens
+   (it is self-contained; this overlay needs the stylesheet, which the
+   cache-first worker keeps). Warnbox palette: semantic amber, it does
    not follow the accent theme. */
-#offline-banner {
-  padding: 8px 20px; font-size: 13px; text-align: center;
-  background: #241d10; border-bottom: 1px solid #5a4a26; color: var(--amber);
+#offline-overlay {
+  display: none; position: fixed; inset: 0; z-index: 2000;
+  background: var(--bg); align-items: center; justify-content: center;
 }
+#offline-overlay.show { display: flex; }
+.oo-box { max-width: 420px; padding: 28px 20px; text-align: center; }
+.oo-mark { color: var(--accent); margin-bottom: 14px; }
+#offline-overlay h1 { font-size: 22px; margin: 0 0 8px; }
+#offline-overlay p { margin: 0 0 20px; }

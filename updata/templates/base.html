@@ -28,24 +28,43 @@
       <a class="btn btn-sm" href="/settings" title="settings">⚙</a>
     </div>
   </header>
-  <div id="offline-banner" hidden>⚠ server unreachable — showing the last
-    loaded view</div>
+  <div id="offline-overlay">
+    <div class="oo-box">
+      <svg class="oo-mark" width="40" height="40" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 5 L48 24 L16 24 Z" fill="currentColor"/>
+        <rect x="16" y="28" width="32" height="8" rx="2.5" fill="currentColor"/>
+        <rect x="16" y="40" width="32" height="8" rx="2.5" fill="currentColor" opacity="0.85"/>
+        <rect x="16" y="52" width="32" height="8" rx="2.5" fill="currentColor" opacity="0.7"/>
+      </svg>
+      <h1>Can't connect</h1>
+      <p class="dim">updata isn't answering — the page underneath is the
+        last view the server sent. Nothing here is live.</p>
+      <button class="btn" type="button" onclick="updataRetry()">Try again</button>
+    </div>
+  </div>
   <main>
     {% block content %}{% endblock %}
   </main>
   <script>
-    // open-page heartbeat + offline banner: an open tab counts as
+    // open-page heartbeat + offline overlay: an open tab counts as
     // "someone connected" (keeps the stats sampler running), and the
-    // same ping drives the banner. Any HTTP answer means the server is
-    // reachable — a 401 on the login page still counts — only a network
-    // failure shows the banner. The visibilitychange ping matters for
-    // PWAs: a backgrounded window's timers freeze, so a left-open view
-    // gets labelled the moment it's reopened, not 30s later.
-    const offlineBanner = document.getElementById("offline-banner");
+    // same ping raises a full-screen can't-connect overlay when the
+    // server can't be reached — a left-open PWA window must never look
+    // interactive while it isn't. Any HTTP answer means reachable (a 401
+    // on the login page still counts); only a network failure trips it.
+    // The visibilitychange ping matters for PWAs: a backgrounded
+    // window's timers freeze, so a left-open view gets covered the
+    // moment it's reopened, not 30s later.
+    const offlineOverlay = document.getElementById("offline-overlay");
     function updataPing() {
       fetch("/api/ping", {cache: "no-store"})
-        .then(() => { offlineBanner.hidden = true; })
-        .catch(() => { offlineBanner.hidden = false; });
+        .then(() => { offlineOverlay.classList.remove("show"); })
+        .catch(() => { offlineOverlay.classList.add("show"); });
+    }
+    function updataRetry() {
+      fetch("/api/ping", {cache: "no-store"})
+        .then(() => { location.reload(); })  // server answered — fresh view
+        .catch(() => {});                     // still down — overlay stays
     }
     updataPing();
     setInterval(updataPing, 30000);
