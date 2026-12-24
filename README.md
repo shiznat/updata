@@ -703,6 +703,18 @@ registers, and Chrome's menu offers **Install app**. (iOS has no
 install prompt — Add to Home Screen is the mechanism, and the manifest
 makes it launch standalone.)
 
+**Offline behaviour** — the worker is network-first for pages: when the
+server can't be reached it serves the last cached copy, so an open PWA
+off your wifi keeps showing the last loaded view instead of an error
+page. The heartbeat ping (on load, every 30s, and on refocus) drives an
+amber banner — *server unreachable* — so a cached or left-open view
+never masquerades as live. Any HTTP answer counts as reachable (a 401
+on the login page still means the server is up); only a network failure
+shows the banner. On the plain-HTTP LAN address the worker stays
+dormant (service workers need a secure context) — an offline open is
+then simply the browser's error page, and a left-open window gets the
+banner from the same heartbeat.
+
 ## Roadmap
 
 **Landed** — recently shipped:

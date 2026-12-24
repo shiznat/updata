@@ -28,13 +28,30 @@
       <a class="btn btn-sm" href="/settings" title="settings">⚙</a>
     </div>
   </header>
+  <div id="offline-banner" hidden>⚠ server unreachable — showing the last
+    loaded view</div>
   <main>
     {% block content %}{% endblock %}
   </main>
   <script>
-    // open-page heartbeat: an open tab counts as "someone connected",
-    // keeping the stats sampler running (it pauses when the UI is idle)
-    setInterval(() => fetch("/api/ping", {cache: "no-store"}), 30000);
+    // open-page heartbeat + offline banner: an open tab counts as
+    // "someone connected" (keeps the stats sampler running), and the
+    // same ping drives the banner. Any HTTP answer means the server is
+    // reachable — a 401 on the login page still counts — only a network
+    // failure shows the banner. The visibilitychange ping matters for
+    // PWAs: a backgrounded window's timers freeze, so a left-open view
+    // gets labelled the moment it's reopened, not 30s later.
+    const offlineBanner = document.getElementById("offline-banner");
+    function updataPing() {
+      fetch("/api/ping", {cache: "no-store"})
+        .then(() => { offlineBanner.hidden = true; })
+        .catch(() => { offlineBanner.hidden = false; });
+    }
+    updataPing();
+    setInterval(updataPing, 30000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) updataPing();
+    });
   </script>
   <script>
     // PWA: the service worker lives at /sw.js (root scope — a /static/

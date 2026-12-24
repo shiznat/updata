@@ -1833,6 +1833,13 @@ def test_app():
     check("README: no orphan screenshots", refs == have,
           f"orphans={sorted(have - refs)}")
 
+    # -- offline banner (v0.72.1): base layout carries it, ping drives it ---
+    b = (ROOT / "updata" / "templates" / "base.html").read_text()
+    check("offline banner in base layout", 'id="offline-banner"' in b
+          and "updataPing" in b and "visibilitychange" in b)
+    check("banner styled", "#offline-banner" in
+          (ROOT / "updata" / "static" / "style.css").read_text())
+
     # 409 guard via the slow host
     r = client.post("/h/slow/check")
     check("slow check submitted", r.status_code == 200)

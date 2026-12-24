@@ -509,3 +509,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 2px solid var(--border); cursor: pointer; padding: 0; }
 .accent-dot:hover { border-color: var(--dim); }
 .accent-dot.on { border-color: var(--text); }
+
+/* offline banner — the heartbeat ping shows it when the server can't be
+   reached, so a service-worker cached shell or a left-open PWA window
+   never masquerades as live. Warnbox palette: semantic amber, it does
+   not follow the accent theme. */
+#offline-banner {
+  padding: 8px 20px; font-size: 13px; text-align: center;
+  background: #241d10; border-bottom: 1px solid #5a4a26; color: var(--amber);
+}
