@@ -2717,6 +2717,16 @@ def test_app():
     cping = app.test_client()
     r = cping.get("/api/ping")
     check("ping unauthenticated 401", r.status_code == 401, str(r.status_code))
+    # the ping's 401 branch (v0.76.2): an idle-expired session on a
+    # restored/frozen view must send the user to login without waiting
+    # for an interaction — and skip the check on /login itself, which
+    # pings unauthenticated by design (it would loop)
+    r = cping.get("/login")
+    body = r.get_data(as_text=True)
+    check("ping 401 branch in the base template",
+          'r.status === 401' in body
+          and 'location.pathname.startsWith("/login")' in body
+          and 'location.replace("/login?next="' in body, body[:200])
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()

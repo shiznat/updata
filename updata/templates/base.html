@@ -46,19 +46,27 @@
     {% block content %}{% endblock %}
   </main>
   <script>
-    // open-page heartbeat + offline overlay: an open tab counts as
-    // "someone connected" (keeps the stats sampler running), and the
-    // same ping raises a full-screen can't-connect overlay when the
-    // server can't be reached — a left-open PWA window must never look
-    // interactive while it isn't. Any HTTP answer means reachable (a 401
-    // on the login page still counts); only a network failure trips it.
-    // The visibilitychange ping matters for PWAs: a backgrounded
-    // window's timers freeze, so a left-open view gets covered the
-    // moment it's reopened, not 30s later.
+    // open-page heartbeat + offline overlay + session check: an open tab
+    // counts as "someone connected" (keeps the stats sampler running and
+    // slides the session's idle window), a network failure raises the
+    // full-screen can't-connect overlay, and a 401 means the session
+    // idle-expired (or was revoked) while this view sat frozen or
+    // backgrounded — send the user to login now instead of letting the
+    // next interaction discover it. The check is skipped on /login
+    // itself, which pings unauthenticated by design. The visibilitychange
+    // ping matters for PWAs: a backgrounded window's timers freeze, so a
+    // left-open view gets checked the moment it's reopened, not 30s later.
     const offlineOverlay = document.getElementById("offline-overlay");
     function updataPing() {
       fetch("/api/ping", {cache: "no-store"})
-        .then(() => { offlineOverlay.classList.remove("show"); })
+        .then((r) => {
+          if (r.status === 401 && !location.pathname.startsWith("/login")) {
+            location.replace("/login?next=" +
+              encodeURIComponent(location.pathname + location.search));
+            return;
+          }
+          offlineOverlay.classList.remove("show");
+        })
         .catch(() => { offlineOverlay.classList.add("show"); });
     }
     function updataRetry() {
