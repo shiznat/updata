@@ -7,12 +7,22 @@
   --text: #e6e8ec;
   --dim: #8b94a3;
   --accent: #e8823c;
+  --accent-line: #6e4a2a;
+  --accent-tint: rgba(232, 130, 60, 0.07);
   --green: #3fb950;
   --red: #f0604d;
   --amber: #d9a13b;
   --blue: #58a6ff;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
+/* accent themes (v0.72.0) — <body data-accent="…"> set from the settings
+   picker; orange is the :root default. Each theme re-tints the accent
+   family: the colour itself, its dark border line and its faint fill. */
+[data-accent="blue"] { --accent: #58a6ff; --accent-line: #2a4a72; --accent-tint: rgba(88, 166, 255, 0.07); }
+[data-accent="green"] { --accent: #3fb950; --accent-line: #2b5a38; --accent-tint: rgba(63, 185, 80, 0.07); }
+[data-accent="amber"] { --accent: #d9a13b; --accent-line: #5a4a26; --accent-tint: rgba(217, 161, 59, 0.07); }
+[data-accent="purple"] { --accent: #bc8cff; --accent-line: #4a3a72; --accent-tint: rgba(188, 140, 255, 0.07); }
+[data-accent="pink"] { --accent: #f778ba; --accent-line: #6e2a4e; --accent-tint: rgba(247, 120, 186, 0.07); }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
@@ -83,7 +93,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   border-radius: 4px; background: var(--panel2); border: 1px solid var(--border); color: var(--dim);
 }
 .tag-sec { color: var(--amber); border-color: #5a4a26; }
-.tag-feed { color: var(--accent); border-color: #6e4a2a; }
+.tag-feed { color: var(--accent); border-color: var(--accent-line); }
 
 /* dashboard cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
@@ -144,7 +154,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 /* hero treatment when packages are pending (v0.68.0): accent number +
    dark accent border (the .tag-feed precedent) + a faint tint; zero
    keeps the quiet green. Shared with the host-page summary chips. */
-.stat-chip.pending { border-color: #6e4a2a; background: rgba(232, 130, 60, 0.07); }
+.stat-chip.pending { border-color: var(--accent-line); background: var(--accent-tint); }
 .stat-chip.pending b { font-size: 20px; color: var(--accent); }
 .chip-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
@@ -492,3 +502,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .test-result { margin-left: 12px; font-size: 0.92em; }
 .test-result.test-ok { color: var(--green); }
 .test-result.test-err { color: var(--red); }
+
+/* accent swatches (Settings -> Appearance) */
+.accent-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.accent-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--dot);
+  border: 2px solid var(--border); cursor: pointer; padding: 0; }
+.accent-dot:hover { border-color: var(--dim); }
+.accent-dot.on { border-color: var(--text); }

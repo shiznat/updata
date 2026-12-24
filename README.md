@@ -133,7 +133,10 @@ the favicon; an installable **PWA** (manifest + icons + service worker —
 HTTPS required for the install prompt, see *HTTPS via Caddy*); a
 mobile layout that stacks the tables into cards under 640px — the hosts
 table's actions drop to their own row, Edit left and Remove right; host
-names and the wordmark render in the accent orange
+names and the wordmark render in the accent colour — and the accent
+itself is themeable: six swatches in Settings → Appearance (orange, blue,
+green, amber, purple, pink) re-tint the mark, links and highlights
+instantly; the favicon and PWA icons stay orange
 
 ## Run on a Raspberry Pi (primary path)
 
@@ -407,8 +410,9 @@ High-priority findings go to a Discord webhook — noise-controlled:
 ## Settings
 
 `/settings` (⚙ in the topbar) — server-level config, no file digging,
-in three tabs: **Network** (account, two-factor, server port, where the
-state files live), **Endpoint access**, and **Notifications**:
+in three tabs: **Network** (account, two-factor, accent colour, server
+port, where the state files live), **Endpoint access**, and
+**Notifications**:
 
 - **Account** — username + password change in one form (username lives
   in `data/settings.json`; priority: settings.json → auth.json record →
@@ -703,6 +707,10 @@ makes it launch standalone.)
 
 **Landed** — recently shipped:
 
+- **Accent theme picker** (v0.72) — six accent colours (orange default,
+  blue, green, amber, purple, pink) in Settings → Appearance; click a
+  swatch and the mark, wordmark, links and highlights re-tint instantly
+  (the favicon and PWA icons stay orange)
 - **Docker deployment, tightened** (v0.71) — the compose example lives
   inline in the README (tied to `deploy/docker-compose.yml` by a smoke
   check), the container carries a healthcheck (`docker compose ps` shows

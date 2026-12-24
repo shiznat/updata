@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=app_version) }}">
 </head>
-<body>
+<body data-accent="{{ accent }}">
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/">

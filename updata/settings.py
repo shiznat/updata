@@ -12,6 +12,19 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+# accent themes (v0.72.0): (name, swatch hex) — the CSS theme blocks in
+# style.css carry the same names; orange is the :root default.
+ACCENTS = (
+    ("orange", "#e8823c"),
+    ("blue", "#58a6ff"),
+    ("green", "#3fb950"),
+    ("amber", "#d9a13b"),
+    ("purple", "#bc8cff"),
+    ("pink", "#f778ba"),
+)
+ACCENT_NAMES = tuple(n for n, _ in ACCENTS)
+
+
 class SettingsManager:
     def __init__(self, data_dir: str | None = None):
         self.dir = Path(
@@ -90,4 +103,13 @@ class SettingsManager:
     def set_dashboard_order(self, order) -> None:
         cfg = self._load()
         cfg["dashboard_order"] = [str(n) for n in order]
+        self._save(cfg)
+
+    def accent(self) -> str:
+        a = self._load().get("accent", "orange")
+        return a if a in ACCENT_NAMES else "orange"
+
+    def set_accent(self, name: str) -> None:
+        cfg = self._load()
+        cfg["accent"] = name if name in ACCENT_NAMES else "orange"
         self._save(cfg)

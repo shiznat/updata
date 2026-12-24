@@ -1180,6 +1180,12 @@ def test_settings():
     check("dashboard_order round-trip", sm.dashboard_order() == ["b", "a"])
     sm.set_dashboard_sort("bogus")
     check("dashboard_sort invalid -> custom", sm.dashboard_sort() == "custom")
+    # accent theme (v0.72.0)
+    check("accent default orange", sm.accent() == "orange")
+    sm.set_accent("blue")
+    check("accent round-trip", sm.accent() == "blue")
+    sm.set_accent("chartreuse")
+    check("accent invalid -> orange", sm.accent() == "orange")
     sm2 = SettingsManager(d)
     check("persists", sm2.username() == "youruser" and sm2.port() == 9000)
     check("dashboard layout persists",
@@ -1234,6 +1240,27 @@ def test_settings():
     check("footer corrected", "Everything except" in body
           and "UPDATA_STATE" in body)
     check("settings shows username", 'value="admin"' in body)
+
+    # accent theme (v0.72.0): swatches, instant switch, unknown rejected
+    check("accent: six swatches render", body.count('class="accent-dot') == 6,
+          str(body.count('class="accent-dot')))
+    check("accent: page renders data-accent", 'data-accent="orange"' in body)
+    r = c.post("/settings", data={"action": "accent", "accent": "blue"},
+               follow_redirects=True)
+    abody = r.get_data(as_text=True)
+    check("accent: POST switches theme", 'data-accent="blue"' in abody
+          and "accent: blue" in abody)
+    r = c.post("/settings", data={"action": "accent", "accent": "chartreuse"},
+               follow_redirects=True)
+    abody = r.get_data(as_text=True)
+    check("accent: unknown rejected", 'data-accent="blue"' in abody
+          and "unknown accent" in abody)
+    from updata.settings import ACCENT_NAMES
+    css = (ROOT / "updata" / "static" / "style.css").read_text()
+    check("accent: every theme has a CSS block",
+          all(f'[data-accent="{n}"]' in css for n in ACCENT_NAMES
+              if n != "orange")
+          and "--accent-line" in css and "--accent-tint" in css)
 
     # username-only change
     r = c.post("/settings", data={"action": "account", "username": "youruser"},

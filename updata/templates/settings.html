@@ -79,6 +79,22 @@
     </form>
     {% endif %}
 
+    <h2 class="form-title" style="margin-top:26px">Appearance</h2>
+    <p class="dim small" style="margin:0 0 10px">Accent colour — click a
+      swatch to apply it instantly. The mark, wordmark, links and highlights
+      follow; the favicon and PWA icons stay orange.</p>
+    <form class="hostform" method="post">
+      <input type="hidden" name="action" value="accent">
+      <div class="accent-row">
+        {% for name, hex in accent_choices %}
+        <button type="submit" name="accent" value="{{ name }}"
+                class="accent-dot{{ ' on' if name == accent else '' }}"
+                style="--dot: {{ hex }}" title="{{ name }}"
+                aria-label="{{ name }}"></button>
+        {% endfor %}
+      </div>
+    </form>
+
     <h2 class="form-title" style="margin-top:26px">Server</h2>
     <form class="hostform" method="post">
       <input type="hidden" name="action" value="server">

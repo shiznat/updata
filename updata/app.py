@@ -31,7 +31,7 @@ from .hosts import Host, agh_port, ha_port
 from .keys import KeyManager
 from .notify import CATEGORIES, ORANGE, NotifyManager, relevant_categories
 from .sessions import SessionManager
-from .settings import SettingsManager
+from .settings import SettingsManager, ACCENTS, ACCENT_NAMES
 from .state import StateStore
 from .stats import StatsSampler, ha_wants_stats, idle_interval
 from . import jobs as jobs_mod
@@ -1243,6 +1243,12 @@ def create_app() -> Flask:
                 auth.disable_totp()
             auth.set_totp_pending(generate_totp_secret())
             return redirect(url_for("mfa_page"))
+        if action == "accent":
+            name = f.get("accent") or ""
+            if name not in ACCENT_NAMES:
+                return redirect(url_for("settings_page", err="unknown accent"))
+            settings.set_accent(name)
+            return redirect(url_for("settings_page", msg=f"accent: {name}"))
         if action == "server":
             try:
                 port = int(f.get("port") or 0)
@@ -1585,7 +1591,8 @@ def create_app() -> Flask:
     def inject_version():
         # cache-bust the stylesheet: every release gets a fresh style.css
         # URL, so a stale cached copy can't shadow a CSS fix
-        return {"app_version": __version__, "in_container": in_container}
+        return {"app_version": __version__, "in_container": in_container,
+                "accent": settings.accent(), "accent_choices": ACCENTS}
 
     @app.template_filter("reltime")
     def reltime(ts):
