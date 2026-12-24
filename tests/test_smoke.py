@@ -2884,6 +2884,15 @@ def test_app():
           "pill-off" in two_body and ">offline<" in two_body)
     check("card drops the updates pill (the upgradable chip carries the count)",
           "pill-pend" not in two_body and "2 updates" not in two_body)
+    # v0.76.0: the card's Open → is gone (the name links to the page) —
+    # a pending card carries an Update all button; ha-box was never
+    # checked, so it carries none
+    check("card Update all button on a pending card",
+          'data-upgrade="fake"' in two_body and 'data-items="2"' in two_body)
+    check("never-checked card has no Update all",
+          'data-upgrade="ha-box"' not in two_body)
+    check("Open → gone from the fleet cards",
+          "Open →" not in two_body.split("runner-card")[0])
     # v0.51.0: the updates pill is gone; the conn row carries only the address
     _fi = two_body.index('data-host="fake"')
     _cci = two_body.index('<div class="card-conn">', _fi)

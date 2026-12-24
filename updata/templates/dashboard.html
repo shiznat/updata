@@ -92,7 +92,11 @@
     <div class="dim small">checked {{ st.checked_at | reltime }}</div>
     <div class="card-actions">
       <button class="btn btn-sm" data-check="{{ host.name }}">Check</button>
-      <a class="btn btn-sm" href="/h/{{ host.name }}">Open →</a>
+      {% if pending %}
+      <button class="btn btn-sm" data-upgrade="{{ host.name }}"
+              data-items="{{ updatable | length }}"
+              title="apply the {{ updatable | length }} listed update(s) from the last check">Update all</button>
+      {% endif %}
     </div>
   </div>
   {% endfor %}
@@ -161,8 +165,14 @@
   <div class="card-actions">
     {% if not in_container %}
     <button class="btn btn-sm" data-check="{{ self_host.name }}">Check</button>
+    {% if pending %}
+    <button class="btn btn-sm" data-upgrade="{{ self_host.name }}"
+            data-items="{{ self_updatable | length }}"
+            title="apply the {{ self_updatable | length }} listed update(s) from the last check">Update all</button>
     {% endif %}
+    {% else %}
     <a class="btn btn-sm" href="/h/{{ self_host.name }}">Open →</a>
+    {% endif %}
     {% if not in_container %}
     <span class="selfupdate-slot" title="updates the updata web ui from the repo and restarts the service — not the host's packages">
       <span class="slot-label">web ui</span>
@@ -217,6 +227,18 @@ document.querySelectorAll('[data-check]').forEach(btn => {
   btn.addEventListener('click', async (e) => {
     e.stopPropagation();
     await post(`/h/${btn.dataset.check}/check`);
+    location.reload();
+  });
+});
+// per-card Update all — applies exactly what the last check listed
+document.querySelectorAll('[data-upgrade]').forEach(btn => {
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const n = btn.dataset.items;
+    if (!confirm(`Apply the ${n} listed update${n === '1' ? '' : 's'} on ${btn.dataset.upgrade}?\n\nOnly items from the last check are applied.`)) return;
+    btn.disabled = true;
+    btn.textContent = 'queued…';
+    await post(`/h/${btn.dataset.upgrade}/upgrade`, {all: true});
     location.reload();
   });
 });
