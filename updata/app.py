@@ -534,6 +534,31 @@ def create_app() -> Flask:
                 mgr.submit(job.host, "upgrade", job_upgrade,
                            host_obj=job.host_obj, packages=targets)
 
+    def _auto_restart_chain(job) -> None:
+        """Chain the auto-restart after an auto-update applies. The restart
+        type comes from restart_pending/restart_kind — HA's drop detection
+        (a host reboot supersedes a core restart); apt and qnap carry it on
+        job.reboot_required (the kernel/firmware flag). No-op unless the
+        host opted into auto_reboot; never chains twice for one job."""
+        if not getattr(job.host_obj, "auto_reboot", False):
+            return
+        if getattr(job, "_restart_chained", False):
+            return
+        st = states.get(job.host)
+        kind = (st.restart_kind
+                if (st is not None and st.restart_pending) else None)
+        if kind == "core":
+            job._restart_chained = True
+            job.line("auto-restart: core restart pending — queuing")
+            mgr.submit(job.host, "core_restart", job_core_restart,
+                       host_obj=job.host_obj)
+        elif kind == "host" or job.reboot_required:
+            job._restart_chained = True
+            job.line("auto-restart: host reboot required — queuing reboot")
+            mgr.submit(job.host, "reboot", job_reboot, host_obj=job.host_obj)
+
+    app.extensions["auto_restart_chain"] = _auto_restart_chain
+
     def job_upgrade(job) -> None:
         backend = get_backend(job.host_obj)
         st = states.get(job.host)
@@ -618,6 +643,9 @@ def create_app() -> Flask:
                         if last_n == 0:
                             hist.record(job.host, "re-check", count=0)
                             job.line("re-check: stack is up to date")
+                            # the drain is when HA's drop detection has fired —
+                            # chain the auto-restart if opted in
+                            _auto_restart_chain(job)
                             return
                     else:
                         job.line("re-check: HA API unreachable — will retry")
@@ -627,10 +655,11 @@ def create_app() -> Flask:
                          % (last_n if last_n is not None else "?"))
             threading.Thread(target=_ha_recheck, daemon=True,
                              name=f"recheck-{job.id}").start()
-        # auto-reboot: opted in and a reboot is pending — chain a reboot job
-        if getattr(job.host_obj, "auto_reboot", False) and job.reboot_required:
-            job.line("auto-reboot: reboot required — queuing reboot")
-            mgr.submit(job.host, "reboot", job_reboot, host_obj=job.host_obj)
+        # auto-restart: opted in and a restart is pending — chain the right
+        # job. HA's drop detection sets restart_pending/restart_kind; apt and
+        # qnap carry job.reboot_required. HA may still be draining — the
+        # re-check thread chains it once the stack is up to date.
+        _auto_restart_chain(job)
 
     def job_reboot(job) -> None:
         host = job.host_obj

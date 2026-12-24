@@ -4767,6 +4767,146 @@ def test_core_restart():
     Path(tmp.name).unlink()
 
 
+def test_auto_restart():
+    print("auto-restart chain:")
+    import json
+    import os
+    import tempfile
+    import time
+    import types
+    from pathlib import Path
+
+    import updata.app as app_mod
+    import updata.backends.ha as ha_mod
+    from updata.jobs import Job
+
+    pw = "smoke-test-pass"
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write(
+        "hosts:\n"
+        "  - name: ha-auto\n"
+        "    host: 10.0.0.60\n"
+        "    type: ha\n"
+        "    token: tok\n"
+        "    auto_update: true\n"
+        "    auto_reboot: true\n"
+        "  - name: apt-auto\n"
+        "    host: 10.0.0.61\n"
+        "    auto_update: true\n"
+        "    auto_reboot: true\n"
+        "  - name: ha-manual\n"
+        "    host: 10.0.0.62\n"
+        "    type: ha\n"
+        "    token: tok\n"
+        "    auto_update: true\n"
+    )
+    tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    os.environ["UPDATA_PASSWORD"] = pw
+
+    app = app_mod.create_app()
+    app.testing = True
+    app.extensions["selfupdate_state"]["behind"] = True
+    c = app.test_client()
+    c.post("/login", data={"password": pw})
+
+    arc = app.extensions["auto_restart_chain"]
+    states = app.extensions["states"]
+    store = app.extensions["store"]
+    ha_auto = store.get("ha-auto")
+    apt_auto = store.get("apt-auto")
+    ha_manual = store.get("ha-manual")
+
+    # fakes: record the core_restart POST, cycle /api/ down once then up,
+    # and stub ha's poll sleeps so a chained job finishes fast
+    orig_get, orig_post = ha_mod._http_get, ha_mod._http_post
+    orig_time = ha_mod.time
+    posted: list = []
+
+    def fake_post(url, token=None, timeout=12, body=None):
+        posted.append(url)
+        return json.dumps({"result": "ok"})
+
+    calls = {"n": 0}
+
+    def fake_get(url, token=None, timeout=12):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("down")
+        return json.dumps({})
+
+    ha_mod._http_get = fake_get
+    ha_mod._http_post = fake_post
+    ha_mod.time = types.SimpleNamespace(sleep=lambda s: None)
+
+    try:
+        # -- the helper's decision, read off the job it logs on -----------
+        # a pending core restart chains a core restart, and the chained
+        # job really runs: the service call lands on the wire
+        states["ha-auto"].restart_pending = True
+        states["ha-auto"].restart_kind = "core"
+        j = Job("t-core", "ha-auto", "upgrade", host_obj=ha_auto)
+        arc(j)
+        logs = [l["text"] for l in j.log]
+        check("helper: core pending -> core restart",
+              any("core restart pending" in t for t in logs), str(logs))
+        for _ in range(200):
+            if any(u.endswith("/api/services/homeassistant/restart")
+                   for u in posted):
+                break
+            time.sleep(0.05)
+        check("helper: the chained core restart ran",
+              any(u.endswith("/api/services/homeassistant/restart")
+                  for u in posted), str(posted))
+
+        # a pending host reboot chains a host reboot
+        states["ha-auto"].restart_pending = True
+        states["ha-auto"].restart_kind = "host"
+        j2 = Job("t-host", "ha-auto", "upgrade", host_obj=ha_auto)
+        arc(j2)
+        logs2 = [l["text"] for l in j2.log]
+        check("helper: host pending -> host reboot",
+              any("host reboot required" in t for t in logs2), str(logs2))
+
+        # apt carries the kernel flag on job.reboot_required instead
+        j3 = Job("t-apt", "apt-auto", "upgrade", host_obj=apt_auto)
+        j3.reboot_required = True
+        arc(j3)
+        logs3 = [l["text"] for l in j3.log]
+        check("helper: apt kernel flag -> host reboot",
+              any("host reboot required" in t for t in logs3), str(logs3))
+
+        # no opt-in -> nothing chained
+        states["ha-manual"].restart_pending = True
+        states["ha-manual"].restart_kind = "core"
+        j4 = Job("t-manual", "ha-manual", "upgrade", host_obj=ha_manual)
+        arc(j4)
+        logs4 = [l["text"] for l in j4.log]
+        check("helper: no auto_reboot -> nothing chained",
+              not any("auto-restart" in t for t in logs4), str(logs4))
+
+        # the guard: a second call on the same job doesn't double-chain
+        states["ha-auto"].restart_pending = True
+        states["ha-auto"].restart_kind = "core"
+        j5 = Job("t-guard", "ha-auto", "upgrade", host_obj=ha_auto)
+        arc(j5)
+        arc(j5)
+        n = sum(1 for l in j5.log if "auto-restart" in l["text"])
+        check("helper: second call doesn't double-chain", n == 1, str(n))
+    finally:
+        ha_mod._http_get = orig_get
+        ha_mod._http_post = orig_post
+        ha_mod.time = orig_time
+
+    Path(tmp.name).unlink()
+
+
 test_parser()
 test_cmds()
 test_qnap_backend()
@@ -4792,6 +4932,7 @@ test_selfupdate()
 test_state()
 test_ha()
 test_core_restart()
+test_auto_restart()
 test_qpkg_feeds()
 test_host_alerts()
 test_agh()
