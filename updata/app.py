@@ -1088,6 +1088,24 @@ def create_app() -> Flask:
         job = mgr.submit(h.name, "core_restart", job_core_restart, host_obj=h)
         return jsonify(job=job.to_dict())
 
+    @app.route("/h/<name>/restart-cleared", methods=["POST"])
+    def host_restart_cleared(name):
+        """Clear a stale restart flag — the restart already happened outside
+        updata (the HA UI, `ha core restart`), so the drop detection's flag
+        is out of date. HA hosts only; no job — just the flag."""
+        h = get_host(name)
+        if getattr(h, "type", "apt") != "ha":
+            abort(400, "the restart flag applies to HA hosts")
+        st = states.get(h.name)
+        if st is None or not st.restart_pending:
+            abort(409, "no restart pending on this host")
+        st.restart_pending = False
+        st.restart_kind = "host"
+        persist_states()
+        hist.record(h.name, "restart_cleared",
+                    detail="flag cleared — restarted outside updata")
+        return jsonify(ok=True)
+
     @app.route("/h/<name>/selfupdate", methods=["POST"])
     def host_selfupdate(name):
         """Pull origin/main + reset + restart — the updata host only."""

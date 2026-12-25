@@ -2076,6 +2076,9 @@ def test_app():
           ".card-actions > a:last-child { margin-left: auto; }" in css)
     check("card stats centred",
           ".card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }" in css)
+    check("restart banner wraps on mobile (label + buttons stack, no squish)",
+          "display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between" in css
+          and ".banner-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }" in css)
     check("upgrades are the headline: pending bar + hero chip CSS",
           ".card.updates-pending { box-shadow: inset -3px 0 0 var(--accent); }" in css
           and ".stat-chip.pending b { font-size: 20px; color: var(--accent); }" in css)
@@ -4756,6 +4759,31 @@ def test_core_restart():
     # -- state round-trip: the flag survives a save ------------------------
     states["ha-box"].items = []
     states["ha-box"].restart_pending = True
+    # -- the dismiss route: clear a stale flag -----------------------------
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    r = c.post("/h/ha-box/restart-cleared")
+    check("restart-cleared: ok",
+          r.status_code == 200 and r.get_json().get("ok") is True,
+          str(r.status_code))
+    check("restart-cleared: flag cleared",
+          states["ha-box"].restart_pending is False
+          and states["ha-box"].restart_kind == "host",
+          str((states["ha-box"].restart_pending,
+               states["ha-box"].restart_kind)))
+    r = c.post("/h/apt-box/restart-cleared")
+    check("restart-cleared: apt host refused", r.status_code == 400,
+          str(r.status_code))
+    r = c.post("/h/ha-box/restart-cleared")
+    check("restart-cleared: nothing pending -> 409", r.status_code == 409,
+          str(r.status_code))
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    hbody2 = c.get("/h/ha-box").get_data(as_text=True)
+    check("host page: dismiss button on the core banner",
+          'id="btn-restart-cleared"' in hbody2
+          and "Restarted — clear" in hbody2)
+
     states["ha-box"].restart_kind = "core"
     sr(J(), ha_host, CheckResult(items=[]))  # persists
     saved = json.loads((Path(datadir) / "state.json").read_text())

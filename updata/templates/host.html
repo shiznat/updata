@@ -126,6 +126,7 @@
   <span class="banner-actions">
     <button class="btn" id="btn-core-restart-banner">Restart core</button>
     <button class="btn btn-danger" id="btn-reboot-banner">Reboot host</button>
+    <button class="btn" id="btn-restart-cleared" title="you already restarted Core — clear the stale flag">Restarted — clear</button>
   </span>
   {% else %}
   <span>⟳ <b>Reboot required</b>{% if state.reboot_pkgs %} — kernel packages: <span class="mono">{{ state.reboot_pkgs | join(', ') }}</span>{% endif %}</span>
@@ -395,6 +396,13 @@ const bcr = document.getElementById('btn-core-restart');
 if (bcr) bcr.addEventListener('click', doCoreRestart);
 const bcrb = document.getElementById('btn-core-restart-banner');
 if (bcrb) bcrb.addEventListener('click', doCoreRestart);
+
+function doRestartCleared() {
+  if (!confirm(`Clear the restart flag on ${HOST}?\n\nUse this when you already restarted Core outside updata.`)) return;
+  post(`/h/${HOST}/restart-cleared`).then(() => location.reload());
+}
+const brc = document.getElementById('btn-restart-cleared');
+if (brc) brc.addEventListener('click', doRestartCleared);
 
 // -- self-update (the updata host only) ---------------------------------------
 const btnSelf = document.getElementById('btn-selfupdate');
