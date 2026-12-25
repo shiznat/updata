@@ -228,7 +228,23 @@ if (btnSelf) btnSelf.addEventListener('click', async () => {
 document.querySelectorAll('[data-check]').forEach(btn => {
   btn.addEventListener('click', async (e) => {
     e.stopPropagation();
-    await post(`/h/${btn.dataset.check}/check`);
+    btn.disabled = true;
+    btn.textContent = 'checking…';
+    const name = btn.dataset.check;
+    await post(`/h/${name}/check`);
+    // wait for the check job to finish before reloading — an immediate
+    // reload races the async job and shows the pre-check list (the rev
+    // ping would only catch it up later). Same pattern as self-update.
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 1500));
+      try {
+        const r = await fetch(`/api/host/${encodeURIComponent(name)}/active`);
+        if (r.ok) {
+          const {job} = await r.json();
+          if (!job) break;
+        }
+      } catch (e) { /* keep waiting */ }
+    }
     location.reload();
   });
 });

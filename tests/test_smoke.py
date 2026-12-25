@@ -2053,6 +2053,11 @@ def test_app():
           'class="col-origin"' in body
           and "@media (max-width: 640px)" in css
           and ".col-origin { display: none; }" in css)
+    m = _re.search(r"querySelectorAll\('\[data-check\]'\).*?\n\}\);", dash_body, _re.S)
+    blk = m.group(0) if m else ""
+    check("card Check waits for the job before reloading (no immediate-reload race)",
+          "checking" in blk and "/active" in blk and "setTimeout" in blk
+          and "location.reload()" in blk)
     origin_cells = _re.findall(r'<td class="col-origin">(.*?)</td>', body, _re.S)
     check("mobile table: security badge moved into the item cell",
           origin_cells and all("tag-sec" not in c for c in origin_cells)
