@@ -89,10 +89,11 @@
       {% endfor %}
     </div>
     {% endif %}
+    {% if st.system and st.system.uptime_s %}
     <div class="card-foot">
-      {% if st.system and st.system.uptime_s %}<span class="dim small" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>{% endif %}
-      <span class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</span>
+      <span class="dim small" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>
     </div>
+    {% endif %}
     <div class="card-actions">
       <button class="btn btn-sm" data-check="{{ host.name }}">Check</button>
       {% if pending %}
@@ -100,6 +101,7 @@
               data-items="{{ updatable | length }}"
               title="apply the {{ updatable | length }} listed update(s) from the last check">Update all</button>
       {% endif %}
+      <span class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</span>
     </div>
   </div>
   {% endfor %}
@@ -160,14 +162,11 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% if st.system and st.system.uptime_s %}
   <div class="card-foot">
-    {% if st.system and st.system.uptime_s %}<span class="dim small" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>{% endif %}
-    {% if in_container %}
-    <span class="dim small">runs in Docker — updates arrive via image pull/rebuild</span>
-    {% else %}
-    <span class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</span>
-    {% endif %}
+    <span class="dim small" title="time since boot, from the last stats sample">up {{ st.system.uptime_s | uptime }}</span>
   </div>
+  {% endif %}
   <div class="card-actions">
     {% if not in_container %}
     <button class="btn btn-sm" data-check="{{ self_host.name }}">Check</button>
@@ -184,6 +183,11 @@
       <span class="slot-label">web ui</span>
       <button class="btn btn-sm" id="btn-selfupdate">Update updata</button>
     </span>
+    {% endif %}
+    {% if in_container %}
+    <span class="dim small">runs in Docker — updates arrive via image pull/rebuild</span>
+    {% else %}
+    <span class="dim small">{% if st.checked_at %}checked for updates {{ st.checked_at | reltime }}{% else %}never checked for updates{% endif %}</span>
     {% endif %}
   </div>
 </div>

@@ -138,7 +138,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
    centre with them */
 .card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
 .card-foot { display: flex; align-items: baseline; gap: 8px; }
-.card-foot > span:last-child { margin-left: auto; }
+.card-actions > .dim.small { margin-left: auto; white-space: nowrap; }
 .stat { font-size: 14px; }
 .stat b { font-size: 18px; }
 .stat.sec { color: var(--amber); }
@@ -169,7 +169,7 @@ h1 { font-size: 22px; margin: 0 0 16px; }
   padding: 13px 16px; margin: 16px 0; max-width: 760px;
 }
 .selfupdate-panel b { font-size: 14px; }
-.card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
+.card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 10px; }
 /* Open → rides the right edge (v0.67.8): the last link in the row gets
    the auto margin — fleet cards (Check … Open) and the container-mode
    runner card (Open alone) right-align it; the bare-metal runner card

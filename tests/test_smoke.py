@@ -2060,11 +2060,13 @@ def test_app():
           and "location.reload()" in blk)
     stats_blocks = _re.findall(r'<div class="card-stats">(.*?)</div>', dash_body, _re.S)
     foot_blocks = _re.findall(r'<div class="card-foot">(.*?)</div>', dash_body, _re.S)
+    action_blocks = _re.findall(r'<div class="card-actions">(.*?)</div>', dash_body, _re.S)
     check("uptime left the stat-chip row for the card-foot line",
-          len(foot_blocks) >= 2
-          and all("time since boot" not in s for s in stats_blocks))
-    check("card-foot carries the checked line beside the uptime",
-          any(("checked for updates" in f or "never checked" in f) for f in foot_blocks))
+          all("time since boot" not in s for s in stats_blocks)
+          and all("time since boot" not in a for a in action_blocks))
+    check("checked line rides the card-actions row beside the buttons",
+          any(("checked for updates" in a or "never checked" in a) for a in action_blocks)
+          and all(("checked for updates" not in f and "never checked" not in f) for f in foot_blocks))
     origin_cells = _re.findall(r'<td class="col-origin">(.*?)</td>', body, _re.S)
     check("mobile table: security badge moved into the item cell",
           origin_cells and all("tag-sec" not in c for c in origin_cells)
