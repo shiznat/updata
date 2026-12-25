@@ -137,6 +137,8 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 /* badges centred in the card (v0.67.9) — the checking/error branches
    centre with them */
 .card-stats { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
+.card-foot { display: flex; align-items: baseline; gap: 8px; }
+.card-foot > span:last-child { margin-left: auto; }
 .stat { font-size: 14px; }
 .stat b { font-size: 18px; }
 .stat.sec { color: var(--amber); }

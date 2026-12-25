@@ -2058,6 +2058,13 @@ def test_app():
     check("card Check waits for the job before reloading (no immediate-reload race)",
           "checking" in blk and "/active" in blk and "setTimeout" in blk
           and "location.reload()" in blk)
+    stats_blocks = _re.findall(r'<div class="card-stats">(.*?)</div>', dash_body, _re.S)
+    foot_blocks = _re.findall(r'<div class="card-foot">(.*?)</div>', dash_body, _re.S)
+    check("uptime left the stat-chip row for the card-foot line",
+          len(foot_blocks) >= 2
+          and all("time since boot" not in s for s in stats_blocks))
+    check("card-foot carries the checked line beside the uptime",
+          any(("checked for updates" in f or "never checked" in f) for f in foot_blocks))
     origin_cells = _re.findall(r'<td class="col-origin">(.*?)</td>', body, _re.S)
     check("mobile table: security badge moved into the item cell",
           origin_cells and all("tag-sec" not in c for c in origin_cells)
