@@ -7,3 +7,4 @@ updata.log
 data/
 # live host inventory — see hosts.yaml.example
 hosts.yaml
+/history.db
