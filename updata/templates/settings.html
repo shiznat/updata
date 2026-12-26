@@ -88,7 +88,7 @@
       <div class="accent-row">
         {% for name, hex in accent_choices %}
         <button type="submit" name="accent" value="{{ name }}"
-                class="accent-dot{{ ' on' if name == accent else '' }}"
+                class="accent-dot {{ name }}{{ ' on' if name == accent else '' }}"
                 style="--dot: {{ hex }}" title="{{ name }}"
                 aria-label="{{ name }}"></button>
         {% endfor %}

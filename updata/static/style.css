@@ -512,6 +512,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 2px solid var(--border); cursor: pointer; padding: 0; }
 .accent-dot:hover { border-color: var(--dim); }
 .accent-dot.on { border-color: var(--text); }
+/* per-swatch background — the two-class selector outranks .accent-dot's
+   var(--dot), so the fill survives a client that doesn't apply the inline
+   custom property (the swatch would otherwise render as a hollow ring) */
+.accent-dot.orange { background: #e8823c; }
+.accent-dot.blue { background: #58a6ff; }
+.accent-dot.green { background: #3fb950; }
+.accent-dot.amber { background: #d9a13b; }
+.accent-dot.purple { background: #bc8cff; }
+.accent-dot.pink { background: #f778ba; }
 
 /* offline overlay — the heartbeat ping raises it when the server can't
    be reached, so a left-open PWA window never looks interactive while it

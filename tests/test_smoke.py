@@ -1365,6 +1365,11 @@ def test_settings():
           all(f'[data-accent="{n}"]' in css for n in ACCENT_NAMES
               if n != "orange")
           and "--accent-line" in css and "--accent-tint" in css)
+    check("accent: every swatch has a name-class background rule",
+          all(f'.accent-dot.{n}' in css for n in ACCENT_NAMES),
+          str([n for n in ACCENT_NAMES if f'.accent-dot.{n}' not in css]))
+    check("accent: swatches carry the name class",
+          'accent-dot orange' in body and 'accent-dot pink' in body)
 
     # username-only change
     r = c.post("/settings", data={"action": "account", "username": "youruser"},
