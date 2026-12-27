@@ -1,12 +1,12 @@
 """apt backend — Debian / Ubuntu / Proxmox VE."""
 
 from .. import apt, ssh as ssh_mod
-from . import Backend, CheckResult, UpdateItem
+from . import Backend, CheckResult, DockerSockGuard, UpdateItem
 
 OS_RELEASE = ". /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\""
 
 
-class AptBackend(Backend):
+class AptBackend(Backend, DockerSockGuard):
     type_name = "apt"
 
     def check(self, job) -> CheckResult:
@@ -116,6 +116,10 @@ class AptBackend(Backend):
                 pass
         label = "ALL pending" if not names else f"{len(names)} selected"
         job.line(f"upgrading: {label}")
+        # docker.sock guard (v0.78.0): a docker-ce/containerd upgrade
+        # restarts dockerd and recreates the socket — remember its
+        # identity so the guard can tell afterwards
+        sock_before = self._sock_id(h)
 
         def on_line(ln: str) -> None:
             job.line(ln)
@@ -135,6 +139,9 @@ class AptBackend(Backend):
                 job.line(f"REBOOT REQUIRED: {out.strip()}")
         except Exception:  # noqa: BLE001
             pass
+
+        # docker.sock guard: consumers of a recreated socket are stale
+        self._sock_guard(job, h, sock_before)
 
     def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
         """Confirm upgraded packages actually left the upgradable list."""

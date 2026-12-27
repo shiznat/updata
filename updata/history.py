@@ -41,6 +41,17 @@ def summarize(kind: str, d: dict) -> str:
             bits.append("verified")
         elif v is False:
             bits.append("UNVERIFIED")
+        ds = d.get("docker_socket")
+        if isinstance(ds, dict) and ds.get("recreated"):
+            rs = ds.get("restarted") or []
+            if rs:
+                bits.append(f"docker sock recreated · restarted: "
+                            f"{', '.join(rs[:6])}")
+            elif ds.get("ready"):
+                bits.append("docker sock recreated · no consumers")
+            else:
+                bits.append("docker sock recreated · docker not answering — "
+                            "restart consumers manually")
         return " · ".join(bits)
     if kind == "reboot":
         s = f"reboot ({d.get('reason', 'manual')})"

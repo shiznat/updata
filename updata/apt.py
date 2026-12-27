@@ -25,6 +25,23 @@ BOOT_ID_CMD = (
 # orphan cleanup, best-effort after every apt upgrade (v0.68.5)
 AUTOREMOVE_CMD = "DEBIAN_FRONTEND=noninteractive apt-get -y autoremove"
 
+# docker.sock staleness guard (v0.78.0): a docker-ce/containerd upgrade
+# restarts dockerd, which recreates /var/run/docker.sock with a NEW inode;
+# containers that bind-mounted the socket keep the dead old one (Caddy's
+# caddy-docker-proxy loses its event stream and every route, Dockhand
+# loses the API). The guard stats the socket before and after the upgrade
+# and restarts the consumers when the identity changed.
+SOCK_STAT_CMD = "stat -c '%d:%i' /var/run/docker.sock 2>/dev/null || true"
+DOCKER_READY_CMD = "docker info >/dev/null 2>&1"
+# one inspect per running container: name, hostname, and every bind/volume
+# mount as Type:Source — the pipe means the command can't ride a
+# `sudo -n <cmd>` wrap (no sh -c), so the guard runs it bare
+DOCKER_CONSUMERS_CMD = (
+    "docker ps -q | xargs -r docker inspect --format "
+    "'{{.Name}} {{.Config.Hostname}}|{{range .Mounts}}{{.Type}}:{{.Source}};{{end}}'"
+)
+DOCKER_SOCK_PATHS = ("/var/run/docker.sock", "/run/docker.sock")
+
 # Proxmox VE — auto-detected on apt hosts via pveversion
 PVEVERSION_CMD = "pveversion 2>/dev/null || true"
 PVE_REPO_CMD = (
@@ -139,3 +156,30 @@ def parse_installed_line(line: str) -> dict | None:
     if not m:
         return None
     return {"name": m["name"], "old": m["old"] or "", "new": m["new"]}
+
+
+def parse_sock_consumers(out: str, self_names: tuple = ()) -> list[str]:
+    """Names of running containers that bind-mount the host docker socket.
+
+    Input lines look like '/Caddy caddy123|bind:/config;bind:
+    /var/run/docker.sock;'. `self_names` (this process's hostname — a
+    containerized updata's own name/hostname) are skipped: the guard must
+    not restart its own container mid-job.
+    """
+    names: list[str] = []
+    for line in out.splitlines():
+        line = line.strip()
+        if "|" not in line:
+            continue
+        head, mounts = line.split("|", 1)
+        parts = head.split()
+        name = parts[0].lstrip("/") if parts else ""
+        chost = parts[1] if len(parts) > 1 else ""
+        if not name or name in self_names or chost in self_names:
+            continue
+        for m in mounts.split(";"):
+            typ, _, src = m.partition(":")
+            if typ == "bind" and src in DOCKER_SOCK_PATHS:
+                names.append(name)
+                break
+    return names

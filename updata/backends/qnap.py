@@ -44,7 +44,7 @@ from ..qpkg import (
     parse_catalog,
     pick_location,
 )
-from . import Backend, CheckResult, UpdateItem
+from . import Backend, CheckResult, DockerSockGuard, UpdateItem
 
 VERSION_CMDS = [
     "getcfg system version",
@@ -151,7 +151,7 @@ def firmware_release(xml_text: str, model: str):
     return None
 
 
-class QnapBackend(Backend):
+class QnapBackend(Backend, DockerSockGuard):
     type_name = "qnap"
 
     def _first(self, h, cmds, job):
@@ -264,12 +264,16 @@ class QnapBackend(Backend):
         # host that was never checked
         fw_selected = all_mode or "QTS firmware" in names
         qpkg_selected = [] if all_mode else [n for n in names if n != "QTS firmware"]
+        # docker.sock guard (v0.78.0): a Container Station qpkg upgrade can
+        # restart the NAS's dockerd — same stale-socket trap as apt hosts
+        sock_before = self._sock_id(h)
         rcs: list[int] = []
         if fw_selected:
             rcs.append(self._upgrade_firmware(job, h))
         if qpkg_selected or all_mode:
             rcs.append(self._upgrade_qpkgs(job, h, all_mode, qpkg_selected))
         job.rc = next((r for r in rcs if r != 0), 0)
+        self._sock_guard(job, h, sock_before)
 
     def _upgrade_firmware(self, job, h) -> int:
         job.line("QNAP firmware update (official SSH procedure)")

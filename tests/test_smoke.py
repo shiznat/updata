@@ -198,6 +198,15 @@ APT_RESPONSES = [
     ("uname -n", (0, "fakehost\n", "")),
 ]
 
+# docker inspect --format output for the sock-guard consumer scan:
+# /Name Hostname|Type:Source;... — Caddy + dockhand bind the host socket,
+# mcp-dockhand reaches Docker via a volume (not a consumer)
+FAKE_CONSUMERS_OUT = """\
+/Caddy caddyh1|bind:/data/docker/caddy/config;bind:/var/run/docker.sock;
+/dockhand dockhandh1|bind:/var/run/docker.sock;
+/mcp-dockhand mcpdh1|volume:/var/lib/docker/volumes/mcpdata;
+"""
+
 # Proxmox VE host (labels: pve) — pveversion + repo layout + kernel packages
 PVEVERSION_OUT = ("pve-manager/8.2.7/9c89ae4876f2d3e8 "
                   "(running kernel: 6.8.12-11-pve)\n")
@@ -238,6 +247,13 @@ class FakeSSH:
     restart_rc: int = 0         # rc returned for `systemctl restart` (self-update)
     restart_err: str = ""       # stderr for the restart branch
     calls: list = []            # (cmd, sudo) per run/stream — tagging assertions
+    # docker.sock guard (v0.78.0): stat identity of /var/run/docker.sock,
+    # flipped by the upgrade commands when sock_flip simulates a dockerd
+    # restart; sock_restarts records the `docker restart` calls
+    sock_id: str = "65024:111"
+    sock_flip: bool = False
+    sock_restarts: list = []
+    docker_ready: bool = True   # docker info answers
 
     def __init__(self, host):
         self.host = host
@@ -303,11 +319,24 @@ class FakeSSH:
             for internal in ("PlexMediaServer", "HBS3", "NotificationCenter"):
                 if f"/{internal}_" in cmd:
                     FakeSSH.qpkg_upgraded.add(internal)
+            if FakeSSH.sock_flip:
+                # a Container Station qpkg upgrade can restart the NAS dockerd
+                FakeSSH.sock_id = "65024:222"
             return (0, "[CLI] QPKG is queuing\n", "")
         if "wget -q -O" in cmd:
             return (0, "DL_OK\n", "")
         if "sha1sum" in cmd:
             return (0, (FakeSSH.qpkg_checksum + "\n") if FakeSSH.qpkg_checksum else "", "")
+        # docker.sock guard commands (v0.78.0)
+        if cmd.startswith("stat ") and "docker.sock" in cmd:
+            return (0, FakeSSH.sock_id + "\n", "")
+        if "docker inspect --format" in cmd:
+            return (0, FAKE_CONSUMERS_OUT, "")
+        if cmd.startswith("docker restart "):
+            FakeSSH.sock_restarts.append(cmd.split()[-1])
+            return (0, cmd.split()[-1] + "\n", "")
+        if cmd.startswith("docker info"):
+            return (0, "", "") if FakeSSH.docker_ready else (1, "", "Cannot connect to the Docker daemon")
         for needle, resp in self.responses:
             if needle in cmd:
                 if needle == apt.LIST_CMD:
@@ -322,12 +351,16 @@ class FakeSSH:
         if "--only-upgrade" in cmd:
             names = cmd.split("install")[-1].split()
             FakeSSH.upgraded.setdefault(name, set()).update(names)
+            if FakeSSH.sock_flip:
+                FakeSSH.sock_id = "65024:222"  # dockerd restarted mid-upgrade
             out = "Reading package lists... Done\n"
             for n in names:
                 out += f"Unpacking {n} (2:1.0) over (2:0.9) ...\n"
             return (0, out, "")
         if "dist-upgrade" in cmd:
             FakeSSH.dist_done.add(name)
+            if FakeSSH.sock_flip:
+                FakeSSH.sock_id = "65024:222"
             out = "Reading package lists... Done\n"
             for ln in self.list_src.splitlines():
                 if ln.startswith("Listing...") or not ln.strip():
@@ -364,6 +397,7 @@ class FakeJob:
         self.rc = None
         self.reboot_required = False
         self.installed: list[dict] = []
+        self.docker_socket = None
 
     def line(self, text):
         self.lines.append(text)
@@ -852,6 +886,135 @@ def test_sudo_tagging():
     rb2 = tagged("reboot-required")
     check("upgrade: post REBOOT_CHECK tagged sudo=False",
           bool(rb2) and all(c[1] is False for c in rb2), str(rb2))
+
+
+def test_docker_sock_guard():
+    """v0.78.0: a docker-ce/qpkg upgrade restarts dockerd and recreates
+    /var/run/docker.sock — containers that bind-mounted it keep the dead
+    old one. The guard stats the socket before/after, waits for dockerd,
+    and restarts every consumer (skipping updata's own container)."""
+    print("docker.sock guard (v0.78.0):")
+    import updata.backends.qnap as qnap_mod
+    import updata.qpkg_feeds as qpkg_feeds_mod
+    from updata.backends import DockerSockGuard, get_backend
+    from updata.hosts import Host
+
+    # -- parser units --
+    check("consumers: bind sock found",
+          apt.parse_sock_consumers(FAKE_CONSUMERS_OUT) == ["Caddy", "dockhand"],
+          str(apt.parse_sock_consumers(FAKE_CONSUMERS_OUT)))
+    check("consumers: volume-only mount skipped",
+          "mcp-dockhand" not in apt.parse_sock_consumers(FAKE_CONSUMERS_OUT))
+    check("consumers: /run variant counts",
+          apt.parse_sock_consumers("/X xh|bind:/run/docker.sock;") == ["X"])
+    check("consumers: self skipped by name or hostname",
+          apt.parse_sock_consumers(FAKE_CONSUMERS_OUT,
+                                   ("Caddy", "dockhandh1")) == [])
+    check("consumers: empty and garbage",
+          apt.parse_sock_consumers("") == []
+          and apt.parse_sock_consumers("no pipe here\n") == [])
+
+    # -- apt backend: the upgrade recreates the socket --
+    ssh_mod.SSHHost = FakeSSH
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = True
+    FakeSSH.sock_restarts.clear()
+    FakeSSH.upgraded.pop("sockunit", None)
+    b = get_backend(Host(name="sockunit", host="10.9.9.80"))
+    job = FakeJob()
+    b.upgrade(job, ["bash"])
+    texts = "\n".join(job.lines)
+    check("apt guard: fired on recreated socket",
+          job.docker_socket is not None, str(job.docker_socket))
+    check("apt guard: both consumers restarted",
+          job.docker_socket and job.docker_socket["restarted"] == ["Caddy", "dockhand"],
+          str(job.docker_socket))
+    check("apt guard: docker restart ran for each",
+          FakeSSH.sock_restarts == ["Caddy", "dockhand"],
+          str(FakeSSH.sock_restarts))
+    check("apt guard: job log lines",
+          "docker.sock guard" in texts and "restarting Caddy" in texts
+          and "2/2 consumer(s)" in texts, texts[:400])
+    check("apt guard: restart commands run bare",
+          all(c[1] is False for c in FakeSSH.calls if "docker restart" in c[0]),
+          str([c for c in FakeSSH.calls if "docker" in c[0]]))
+
+    # -- apt backend: socket untouched -> guard silent --
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = False
+    FakeSSH.sock_restarts.clear()
+    FakeSSH.upgraded.pop("sockunit2", None)
+    b2 = get_backend(Host(name="sockunit2", host="10.9.9.81"))
+    job2 = FakeJob()
+    b2.upgrade(job2, ["bash"])
+    check("apt guard: silent when unchanged",
+          job2.docker_socket is None and not FakeSSH.sock_restarts,
+          str(job2.docker_socket))
+    check("apt guard: no guard lines when unchanged",
+          "docker.sock guard" not in "\n".join(job2.lines))
+
+    # -- not-ready path: docker never answers --
+    DockerSockGuard.wait_tries, DockerSockGuard.wait_delay = 2, 0.01
+    FakeSSH.docker_ready = False
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = True
+    FakeSSH.sock_restarts.clear()
+    FakeSSH.upgraded.pop("sockunit3", None)
+    b3 = get_backend(Host(name="sockunit3", host="10.9.9.82"))
+    job3 = FakeJob()
+    b3.upgrade(job3, ["bash"])
+    check("apt guard: not-ready recorded",
+          job3.docker_socket == {"recreated": True, "ready": False,
+                                 "restarted": [], "consumers": []},
+          str(job3.docker_socket))
+    check("apt guard: not-ready log line",
+          "not answering" in "\n".join(job3.lines),
+          "\n".join(job3.lines)[-300:])
+    DockerSockGuard.wait_tries, DockerSockGuard.wait_delay = 15, 2.0
+    FakeSSH.docker_ready = True
+
+    # -- history summary bit --
+    from updata.history import summarize
+    s = summarize("upgrade", {"packages": ["bash"], "rc": 0,
+                              "docker_socket": {"recreated": True, "ready": True,
+                                                "restarted": ["Caddy", "dockhand"],
+                                                "consumers": ["Caddy", "dockhand"]}})
+    check("history: restarted bit",
+          "docker sock recreated" in s and "restarted: Caddy, dockhand" in s, s)
+    s2 = summarize("upgrade", {"packages": "all", "rc": 0,
+                               "docker_socket": {"recreated": True, "ready": True,
+                                                 "restarted": [], "consumers": []}})
+    check("history: no-consumers bit", "no consumers" in s2, s2)
+    s3 = summarize("upgrade", {"packages": "all", "rc": 0,
+                               "docker_socket": {"recreated": True, "ready": False,
+                                                 "restarted": [], "consumers": []}})
+    check("history: not-answering bit", "not answering" in s3, s3)
+    s4 = summarize("upgrade", {"packages": "all", "rc": 0})
+    check("history: no sock field -> no bit", "docker sock" not in s4, s4)
+
+    # -- qnap backend: a Container Station qpkg upgrade --
+    qnap_mod._fetch = lambda url, timeout=15: QNAP_XML
+    qpkg_feeds_mod._fetch_json = lambda url, timeout=15: None
+    qpkg_feeds_mod.reset_cache()
+    FakeSSH.qpkg_upgraded.clear()
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = True
+    FakeSSH.sock_restarts.clear()
+    qb = get_backend(Host(name="sockqnap", host="10.9.9.83", user="admin",
+                          type="qnap"))
+    jobq = FakeJob()
+    qb.upgrade(jobq, ["Plex Media Server"])
+    check("qnap guard: fired",
+          jobq.docker_socket is not None
+          and jobq.docker_socket["restarted"] == ["Caddy", "dockhand"],
+          str(jobq.docker_socket))
+
+    # leave the fake SSH clean for later tests
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = False
+    FakeSSH.sock_restarts.clear()
+    FakeSSH.docker_ready = True
+    FakeSSH.qpkg_upgraded.clear()
 
 
 def test_history():
@@ -1808,6 +1971,10 @@ def test_app():
     FakeSSH.dist_done.clear()
     FakeSSH.qpkg_upgraded.clear()
     FakeSSH.calls.clear()
+    FakeSSH.sock_id = "65024:111"
+    FakeSSH.sock_flip = False
+    FakeSSH.sock_restarts.clear()
+    FakeSSH.docker_ready = True
     import updata.app as app_mod
 
     orig_init = FakeSSH.__init__
@@ -4981,6 +5148,7 @@ test_cmds()
 test_qnap_backend()
 test_pve()
 test_sudo_tagging()
+test_docker_sock_guard()
 test_history()
 test_keys()
 test_verify()

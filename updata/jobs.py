@@ -19,6 +19,9 @@ class Job:
         self.reboot_required = False
         self.verified: bool | None = None  # None = not assessed
         self.installed: list[dict] = []  # packages the upgrade stream installed
+        # v0.78.0 docker.sock guard outcome (apt/qnap upgrades): set when
+        # the upgrade recreated /var/run/docker.sock
+        self.docker_socket: dict | None = None
         self.log: list[dict] = []
         self._lock = threading.Lock()
 
@@ -41,6 +44,7 @@ class Job:
             "reboot_required": self.reboot_required,
             "verified": self.verified,
             "installed": list(self.installed),
+            "docker_socket": self.docker_socket,
             "log": log,
         }
 

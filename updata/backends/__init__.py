@@ -5,7 +5,12 @@ The UI is backend-agnostic: it renders items, lets you select the
 updatable ones, and calls upgrade().
 """
 
+import shlex
+import socket
+import time
 from dataclasses import dataclass, field
+
+from .. import apt as apt_mod
 
 
 @dataclass
@@ -60,6 +65,104 @@ class Backend:
         Returns (ok, detail) for the job log.
         """
         return (True, "no verification for this backend")
+
+
+class DockerSockGuard:
+    """docker.sock staleness guard for Docker hosts (v0.78.0).
+
+    A docker-ce/containerd upgrade restarts dockerd, and dockerd recreates
+    /var/run/docker.sock with a NEW inode — every container that
+    bind-mounted the socket keeps the dead old one. Caddy's
+    caddy-docker-proxy loses its event stream and every reverse-proxy
+    route it built (the whole web-app fleet goes dark), Dockhand loses
+    the API. Stat the socket before and after the upgrade; when the
+    identity changed, wait for dockerd to answer and restart each
+    consumer.
+
+    Mixed into the backends that can move docker packages: apt (the
+    docker-ce upgrade itself) and qnap (a Container Station qpkg). All
+    guard commands run bare (sudo=False): the docker group is the natural
+    permission, and the consumers scan has a pipe that a `sudo -n <cmd>`
+    wrap (no sh -c — tight sudoers aliases allow apt directly, not sh)
+    would only apply to its first leg. A host whose update user lacks the
+    docker group degrades to detection: the job log and the history event
+    still say the socket was recreated.
+    """
+
+    # docker-ready poll window (class attributes so tests can shrink it)
+    wait_tries: int = 15
+    wait_delay: float = 2.0
+
+    def _sock_id(self, h) -> str:
+        try:
+            _, out, _ = h.run(apt_mod.SOCK_STAT_CMD, timeout=10, sudo=False)
+            return out.strip()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _wait_docker(self, h, tries: int | None = None,
+                     delay: float | None = None) -> bool:
+        tries = self.wait_tries if tries is None else tries
+        delay = self.wait_delay if delay is None else delay
+        for _ in range(tries):
+            try:
+                rc, _, _ = h.run(apt_mod.DOCKER_READY_CMD, timeout=15,
+                                 sudo=False)
+                if rc == 0:
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(delay)
+        return False
+
+    def _sock_consumers(self, h, job) -> list[str]:
+        try:
+            _, out, _ = h.run(apt_mod.DOCKER_CONSUMERS_CMD, timeout=30,
+                              sudo=False)
+        except Exception as exc:  # noqa: BLE001
+            job.line(f"docker.sock guard: consumer scan failed: {exc}")
+            return []
+        return apt_mod.parse_sock_consumers(out, (socket.gethostname(),))
+
+    def _sock_guard(self, job, h, before: str) -> None:
+        after = self._sock_id(h)
+        if not before or not after or before == after:
+            return  # unchanged (or unmeasurable) — dockerd didn't restart
+        job.line("docker.sock guard: the upgrade recreated "
+                 "/var/run/docker.sock (dockerd restarted) — checking "
+                 "consumers")
+        ready = self._wait_docker(h)
+        consumers = self._sock_consumers(h, job) if ready else []
+        restarted: list[str] = []
+        for name in consumers:
+            job.line(f"docker.sock guard: restarting {name}")
+            try:
+                rrc, _, rerr = h.run(
+                    f"docker restart {shlex.quote(name)}", timeout=180,
+                    sudo=False)
+                if rrc == 0:
+                    restarted.append(name)
+                else:
+                    job.line(f"{name}: restart exited {rrr}"
+                             + (f": {rerr.strip()[:120]}" if rerr.strip() else ""))
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"{name}: restart failed: {exc}")
+        if not ready:
+            job.line("docker.sock guard: docker is not answering after 30s — "
+                     "restart the consumers manually once it is back")
+        elif not consumers:
+            job.line("docker.sock guard: no running containers bind-mount "
+                     "the socket — nothing to restart")
+        else:
+            job.line(f"docker.sock guard: restarted {len(restarted)}/"
+                     f"{len(consumers)} consumer(s): "
+                     f"{', '.join(restarted) if restarted else 'none'}")
+        job.docker_socket = {
+            "recreated": True,
+            "ready": ready,
+            "restarted": restarted,
+            "consumers": consumers,
+        }
 
 
 def get_backend(host) -> Backend:

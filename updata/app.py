@@ -618,7 +618,8 @@ def create_app() -> Flask:
                     reboot_required=job.reboot_required,
                     remaining=len(result.items) if result else None,
                     verified=job.verified,
-                    installed=job.installed)
+                    installed=job.installed,
+                    docker_socket=job.docker_socket)
         # HA applies installs asynchronously — the post-update snapshot can
         # still list them (v0.73.2). Re-check in the background until the
         # list drains or ~6 minutes pass, so the listing self-heals without
