@@ -209,7 +209,7 @@ document.getElementById('btn-upgrade-all').addEventListener('click', async () =>
   location.reload();
 });
 document.getElementById('btn-reboot-flagged').addEventListener('click', async () => {
-  if (!confirm('Reboot every host flagged reboot-required?')) return;
+  if (!confirm('Restart every flagged host?\n\nCore-flagged HA hosts get a Core restart; the rest get a host reboot.')) return;
   await post('/api/fleet/reboot');
   location.reload();
 });

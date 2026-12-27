@@ -4775,6 +4775,28 @@ def test_core_restart():
     check("core-restart route: apt host refused", r.status_code == 400,
           str(r.status_code))
 
+    # -- fleet reboot is kind-aware ---------------------------------------
+    # the fleet "Reboot flagged" button uses the same split as the auto
+    # chain: a core-flagged HA host gets core_restart (the light path,
+    # token-friendly), a reboot-required apt host still gets the SSH reboot
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    states["apt-box"].restart_pending = False
+    states["apt-box"].reboot_required = True
+    ha_mod.time = types.SimpleNamespace(sleep=lambda s: None)
+    ha_mod._http_get = fake_get2
+    ha_mod._http_post = fake_post
+    r = c.post("/api/fleet/reboot")
+    fj = {j.get("host"): j.get("kind") for j in r.get_json().get("jobs", [])}
+    check("fleet reboot: core-flagged HA host -> core_restart",
+          fj.get("ha-box") == "core_restart", str(fj))
+    check("fleet reboot: reboot-required apt host -> reboot",
+          fj.get("apt-box") == "reboot", str(fj))
+    ha_mod.time = orig_time
+    ha_mod._http_get = orig_get
+    ha_mod._http_post = orig_post
+    states["apt-box"].reboot_required = False
+
     # -- state round-trip: the flag survives a save ------------------------
     states["ha-box"].items = []
     states["ha-box"].restart_pending = True

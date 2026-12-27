@@ -1168,16 +1168,26 @@ def create_app() -> Flask:
 
     @app.route("/api/fleet/reboot", methods=["POST"])
     def fleet_reboot():
-        """Reboot every idle host flagged reboot-required."""
+        """Restart every idle host flagged for a restart. The same split the
+        auto-restart chain uses: an HA host flagged core gets the light Core
+        restart (through the Core API, so a token-only host works), and
+        everything else — a host-flagged HA machine, an apt/qnap kernel flag
+        — gets the SSH host reboot."""
         submitted = []
         for h in store.all():
             if getattr(h, "self", False):
                 continue
             st = states[h.name]
-            if ((st.reboot_required or st.restart_pending) and not st.error
+            if not ((st.reboot_required or st.restart_pending) and not st.error
                     and not mgr.active_for_host(h.name)):
+                continue
+            if (st.restart_pending and st.restart_kind == "core"
+                    and getattr(h, "type", "apt") == "ha"):
+                job = mgr.submit(h.name, "core_restart",
+                                 job_core_restart, host_obj=h)
+            else:
                 job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
-                submitted.append(job.to_dict())
+            submitted.append(job.to_dict())
         return jsonify(jobs=submitted)
 
     @app.route("/api/dashboard/sort", methods=["POST"])
