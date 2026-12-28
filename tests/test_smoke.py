@@ -4386,7 +4386,8 @@ def test_ha():
     # with supervisor / os / garage-lights and an integration-provided
     # update entity up to date alongside them
     PENDING = [
-        _st("update.home_assistant_core_update", "on", "2026.12.3", "2026.12.4"),
+        _st("update.home_assistant_core_update", "on", "2026.12.3", "2026.12.4",
+            release_url="https://www.home-assistant.io/blog/2026-12-04/"),
         _st("update.home_assistant_supervisor_update", "off",
             "2026.12.4", "2026.12.4"),
         _st("update.home_assistant_operating_system_update", "off",
@@ -4457,6 +4458,25 @@ def test_ha():
               {i.origin for i in res.items} == {"home assistant", "haos add-on",
                                                 "marketplace", "device firmware"},
               str({i.origin for i in res.items}))
+        # changelog links (v0.83.0): the entity's release_url rides on the
+        # item — core carries one, the addon's None becomes "", the
+        # marketplace one carries its GitHub url; to_dict round-trips it
+        by_name = {i.name: i for i in res.items}
+        check("states: core carries release_url",
+              by_name["update.home_assistant_core_update"].url
+              == "https://www.home-assistant.io/blog/2026-12-04/",
+              by_name["update.home_assistant_core_update"].url)
+        check("states: addon release_url None -> empty",
+              by_name["update.samba_share_update"].url == "",
+              repr(by_name["update.samba_share_update"].url))
+        check("states: marketplace carries release_url",
+              by_name["update.power_flow_card_plus_update"].url
+              == "https://github.com/pp/latest",
+              by_name["update.power_flow_card_plus_update"].url)
+        check("UpdateItem url round-trip",
+              UpdateItem(**by_name["update.home_assistant_core_update"]
+                         .to_dict()).url
+              == "https://www.home-assistant.io/blog/2026-12-04/")
         check("states: info version", res.info.get("HA version") == "2026.12.3")
         check("states: info counts",
               res.info.get("Add-ons") == "1"
@@ -5183,6 +5203,23 @@ def test_core_restart():
     check("host page: dismiss button on the core banner",
           'id="btn-restart-cleared"' in hbody2
           and "Restarted — clear" in hbody2)
+
+    # -- changelog link (v0.83.0): an item carrying a url renders one,
+    # an item without one renders none --
+    states["ha-box"].items = [
+        UpdateItem(name="update.home_assistant_core_update",
+                   old_version="2026.12.3", new_version="2026.12.4",
+                   origin="home assistant", kind="ha",
+                   url="https://www.home-assistant.io/blog/2026-12-04/"),
+        UpdateItem(name="update.samba_share_update", old_version="12.11.0",
+                   new_version="12.12.0", origin="marketplace", kind="ha"),
+    ]
+    hbody3 = c.get("/h/ha-box").get_data(as_text=True)
+    check("host page: changelog link on the url item",
+          'href="https://www.home-assistant.io/blog/2026-12-04/"' in hbody3
+          and hbody3.count("changelog") == 1,
+          str(hbody3.count("changelog")))
+    states["ha-box"].items = []
 
     states["ha-box"].restart_kind = "core"
     sr(J(), ha_host, CheckResult(items=[]))  # persists

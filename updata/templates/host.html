@@ -163,7 +163,7 @@
       <td class="col-check">
         {% if p.updatable %}<input type="checkbox" class="pkg-check" value="{{ p.name }}">{% endif %}
       </td>
-      <td class="mono">{{ p.name }}{% if p.kind != 'package' %} <span class="tag">{{ p.kind }}</span>{% endif %}{% if p.security %} <span class="tag tag-sec">security</span>{% endif %}</td>
+      <td class="mono">{{ p.name }}{% if p.kind != 'package' %} <span class="tag">{{ p.kind }}</span>{% endif %}{% if p.security %} <span class="tag tag-sec">security</span>{% endif %}{% if p.url %} <a class="tag tag-link" href="{{ p.url }}" target="_blank" rel="noopener" title="release notes">changelog ↗</a>{% endif %}</td>
       <td class="mono dim">{{ p.old_version }}</td>
       <td class="mono">{{ p.new_version }}</td>
       <td class="col-origin"><span class="dim small mono">{{ p.origin }}</span></td>

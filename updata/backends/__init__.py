@@ -22,6 +22,7 @@ class UpdateItem:
     security: bool = False
     kind: str = "package"  # package | firmware | qpkg | ha
     updatable: bool = True
+    url: str = ""  # release notes / changelog link (HA's release_url)
 
     def to_dict(self) -> dict:
         return {
@@ -32,6 +33,7 @@ class UpdateItem:
             "security": self.security,
             "kind": self.kind,
             "updatable": self.updatable,
+            "url": self.url,
         }
 
 

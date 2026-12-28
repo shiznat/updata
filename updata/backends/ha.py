@@ -185,6 +185,9 @@ class HaBackend(Backend):
                 new_version=lv,
                 origin=_ORIGIN[cat],
                 kind="ha",
+                # release_url is the blog post / release page the entity
+                # carries — the host page renders it as a changelog link
+                url=str(a.get("release_url") or ""),
             ))
         items.sort(key=lambda i: (i.origin, i.name))
         info: dict[str, str] = {}
