@@ -2939,6 +2939,26 @@ def test_app():
           and "d.rev > RENDERED_REV" in body
           and "RENDERED_REV = null" in body, body[:200])
 
+    # /api/stats (v0.79.0): open JSON stats — the local box's own snapshot
+    # (STATS_CMD read locally, no SSH) + the sampler's latest per-host
+    # snapshots. Gate-exempt like the static files (the homepage polls it).
+    r = client.get("/api/stats")
+    check("api_stats authenticated 200", r.status_code == 200,
+          str(r.status_code))
+    jstats = r.get_json()
+    check("api_stats shape", isinstance(jstats, dict)
+          and "local" in jstats and isinstance(jstats.get("hosts"), dict),
+          str(jstats)[:120])
+    loc = (jstats or {}).get("local") or {}
+    check("api_stats local snapshot parsed",
+          isinstance(loc.get("cpu_pct"), (int, float))
+          and isinstance(loc.get("mem_total_kb"), int)
+          and isinstance(loc.get("uptime_s"), (int, float)), str(loc)[:160])
+    cstats = app.test_client()
+    r = cstats.get("/api/stats")
+    check("api_stats unauthenticated open (gate-exempt)",
+          r.status_code == 200, str(r.status_code))
+
     # -- auth gate (fresh clients) --
     c2 = app.test_client()
     r = c2.get("/")

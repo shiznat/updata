@@ -374,6 +374,11 @@ hashlib, so the Pi needs no bcrypt/passlib:
   with `UPDATA_USER`)
 - `/api/*` returns 401 JSON instead of a redirect when unauthenticated,
   so the dashboard's fetch pollers fail cleanly
+- `/api/stats` is the one open API endpoint (v0.79.0): the local box's own
+  CPU/mem/disk/uptime snapshot (read locally, no SSH) plus the sampler's
+  latest per-host snapshots — built for the homepage dashboard's
+  Raspberry Pi card. Requests count as activity, so an open consumer also
+  keeps the stats sampler in its active tick rate
 
 ## Notifications
 

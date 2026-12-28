@@ -33,7 +33,8 @@ from .notify import CATEGORIES, ORANGE, NotifyManager, relevant_categories
 from .sessions import SessionManager
 from .settings import SettingsManager, ACCENTS, ACCENT_NAMES
 from .state import StateStore
-from .stats import StatsSampler, ha_wants_stats, idle_interval
+from .stats import (StatsSampler, STATS_CMD, ha_wants_stats,
+                    idle_interval, parse_stats)
 from . import jobs as jobs_mod
 from .store import HostStore, NAME_RE
 
@@ -1132,6 +1133,26 @@ def create_app() -> Flask:
                   default=0)
         return jsonify(ok=True, rev=rev)
 
+    @app.route("/api/stats")
+    def api_stats():
+        """Open JSON stats (v0.79.0): this box's own snapshot — STATS_CMD
+        read locally, no SSH round-trip — plus the sampler's latest
+        per-host snapshots. Gate-exempt: the homepage dashboard polls it
+        for its Raspberry Pi card, and CPU/mem/uptime on a LAN box is not
+        secret. Any request counts as activity, so an open consumer keeps
+        the sampler in its active tick rate."""
+        snap = None
+        try:
+            p = subprocess.run(STATS_CMD, shell=True, capture_output=True,
+                               text=True, timeout=20)
+            if p.returncode == 0:
+                snap = parse_stats(p.stdout)
+        except Exception:
+            pass
+        return jsonify(local=snap,
+                       hosts={name: st.system for name, st in states.items()
+                              if st.system})
+
     @app.route("/sw.js")
     def sw_js():
         """The service worker, served at the root so its scope covers the
@@ -1291,7 +1312,7 @@ def create_app() -> Flask:
     @app.before_request
     def require_login():
         activity["ts"] = time.time()  # any request counts as "connected"
-        if request.endpoint in ("static", "login", "sw_js"):
+        if request.endpoint in ("static", "login", "sw_js", "api_stats"):
             return None
         if session.get("auth"):
             if sessions.active(session.get("sid")):
