@@ -46,6 +46,10 @@ class CheckResult:
 
 class Backend:
     type_name = "base"
+    # can check() see a pending reboot? apt reads /var/run/reboot-required
+    # and HA's OS-update item drives it; qnap's flag lives on the job
+    # (update.sh), so a qnap check must not erase a flagged reboot
+    detects_reboot: bool = True
 
     def __init__(self, host):
         self.host = host

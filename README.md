@@ -62,7 +62,8 @@ per-host auto-update sources, and the Test connection button.*
   running kernel in the info panel, enterprise-vs-no-subscription repo
   detection, `pve-kernel-*`/`pve-headers-*` grouped into one item
 - `qnap` — QTS/QuTS hero: firmware version/build/model via `getcfg`, latest
-  release from QNAP's live-update XML, flash via the official SSH procedure;
+  release from the edition-matched QNAP live-update XML, flash via the
+  official SSH procedure;
   App Center qpkgs enumerated from `qpkg.conf` with prefix-aware version
   comparison against an external feed (Plex) or the local catalog. Catalog
   downloads are zips wrapping the real `.qpkg` — extracted before install;
@@ -216,7 +217,9 @@ upgrade selects `--only-upgrade install …` or full `dist-upgrade`.
 - **Check** reads the current firmware (`getcfg system version`, with
   uLinux.conf fallbacks for QuTS hero h5.3+), finds the latest release for
   the model from QNAP's live-update XML (URL read from the NAS's own
-  config) — the XML is a per-model catalog, so each NAS gets its own
+  config, **edition-matched** — a standard NAS reads the QTS catalog, a
+  hero NAS the hero one; the wrong edition's image is rejected by the
+  flash) — the XML is a per-model catalog, so each NAS gets its own
   release line (matched through the marketing/internal name mapping),
   not the series maximum.
 - **Update** flashes firmware using the official QNAP SSH procedure:
@@ -230,10 +233,13 @@ reboot
   The backend **downloads the image itself** — the live-update XML carries
   per-model download mirrors, `wget` on the NAS stages the zip under
   `<volume>/.updata`, `unzip` extracts the `.img`, and a successful flash
-  cleans both up. The NAS reboots after flashing — the job flags
-  `reboot required`. In *Update all*, updata applies exactly what the last
-  check listed as updatable — a release that lands after the check won't
-  surprise the click (Check again to pick it up).
+  cleans both up. `update.sh` hands the flash to a background worker and
+  exits at once — even when QTS rejects the image moments later — so the
+  job polls the NAS's error markers and reports a rejection (code +
+  message) instead of a silent success. The NAS reboots after flashing —
+  the job flags `reboot required`. In *Update all*, updata applies exactly
+  what the last check listed as updatable — a release that lands after the
+  check won't surprise the click (Check again to pick it up).
 
 ### AdGuard Home (type: agh)
 

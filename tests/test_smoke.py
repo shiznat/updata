@@ -176,7 +176,10 @@ QNAP_RESPONSES = [
     ("getcfg system version", (0, "5.2.10\n", "")),
     ("Build Number", (0, "20240601\n", "")),
     ("Product Model", (0, "TS-253E\n", "")),
-    ("Live Update XML", (0, "https://update.qnap.com/QTS_FW_5.2.0.xml\n", "")),
+    ("Hero Live Update XML",
+     (0, "https://update.qnap.com/QTS_HERO_FW_5.2.0.xml\n", "")),
+    ("QTS Live Update XML",
+     (0, "https://update.qnap.com/QTS_FW_5.2.0.xml\n", "")),
     ("ln -sf", (0, "", "")),
     ("update.sh", (0, "Flashing firmware...\nUpdate done.\n", "")),
     ("uname -m", (0, "armv7l\n", "")),
@@ -245,6 +248,9 @@ class FakeSSH:
     qpkg_cli: bool = True       # /sbin/qpkg_cli present (QuTS hero 5.2.11+)
     qpkg_poll_stall: bool = False  # qpkgd still working when the window closes
     restart_rc: int = 0         # rc returned for `systemctl restart` (self-update)
+    qnap_hero: bool = False     # /etc/QTS_ZFS present (hero edition)
+    fw_error: str = ""          # /tmp/update_error_code content after a flash
+    fw_error_log: str = ""      # /tmp/update_error_log content
     restart_err: str = ""       # stderr for the restart branch
     calls: list = []            # (cmd, sudo) per run/stream — tagging assertions
     # docker.sock guard (v0.78.0): stat identity of /var/run/docker.sock,
@@ -297,6 +303,13 @@ class FakeSSH:
         if cmd.strip() == "reboot":
             FakeSSH.rebooted.add(name)
             return (0, "Broadcast message from root...\n", "")
+        if "/etc/QTS_ZFS" in cmd:
+            return (0, "hero\n" if FakeSSH.qnap_hero else "qts\n", "")
+        if "update_error_code" in cmd:
+            return (0, (FakeSSH.fw_error + "\n") if FakeSSH.fw_error else "", "")
+        if "update_error_log" in cmd:
+            return (0, (FakeSSH.fw_error_log + "\n")
+                    if FakeSSH.fw_error_log else "", "")
         if "random/boot_id" in cmd:
             b = "bootid-after-222" if name in FakeSSH.rebooted else "bootid-before-111"
             return (0, b + "\n", "")
@@ -472,6 +485,8 @@ def test_qnap_backend():
     print("qnap backend:")
     import updata.backends.qnap as qnap_mod
 
+    # the flash-verdict poll would otherwise sleep through the suite
+    qnap_mod.FLASH_ERROR_POLLS = 1
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML
     import updata.qpkg_feeds as qpkg_feeds_mod
     qpkg_feeds_mod._fetch_json = lambda url, timeout=15: None  # no feed -> catalog
@@ -492,6 +507,25 @@ def test_qnap_backend():
     check("model info", result.info.get("model") == "TS-253E")
     check("firmware info", result.info.get("firmware") == "5.2.10 (build 20240601)")
     check("latest info", result.info.get("latest firmware") == "5.2.12")
+
+    # edition-aware catalog (v0.81.0): a standard NAS reads the QTS catalog,
+    # a hero NAS (/etc/QTS_ZFS) the hero one — both URLs are on the NAS
+    job = FakeJob()
+    backend.check(job)
+    check("edition: standard NAS picks the QTS catalog",
+          any("fetching live-update XML: https://update.qnap.com/QTS_FW_5.2.0.xml"
+              in l for l in job.lines),
+          "\n".join(job.lines)[:300])
+    FakeSSH.qnap_hero = True
+    job = FakeJob()
+    backend.check(job)
+    check("edition: hero NAS picks the hero catalog",
+          any("fetching live-update XML: https://update.qnap.com/QTS_HERO_FW_5.2.0.xml"
+              in l for l in job.lines),
+          "\n".join(job.lines)[:300])
+    check("edition: hero line logged",
+          any("NAS edition: hero" in l for l in job.lines))
+    FakeSSH.qnap_hero = False
 
     # upgrade: explicit selection, nothing staged — the manual image path
     # is gone (auto-download is the only method). QNAP_XML is a legacy XML
@@ -537,6 +571,27 @@ def test_qnap_backend():
     check("auto-download: reboot flagged", job.reboot_required is True)
     check("auto-download: staged files cleaned",
           any(c[0].startswith("rm -f") for c in FakeSSH.calls))
+    check("auto-download: stale verdict markers cleared pre-flash",
+          any("update_error_code" in c[0] and c[0].startswith("rm -f")
+              for c in FakeSSH.calls))
+
+    # the flash verdict (v0.81.0): update.sh exits 0 even when QTS rejects
+    # the image — the worker writes /tmp/update_error_code. A rejection must
+    # fail the job, not flag a reboot.
+    FakeSSH.fw_error = "35"
+    FakeSSH.fw_error_log = ("[Firmware Update] Failed to update. Firmware "
+                            "edition mismatched. Error code: FW035")
+    qnap_mod._fetch = lambda url, timeout=15: FW_XML
+    job = FakeJob()
+    backend3.upgrade(job, ["QTS firmware"])
+    check("flash verdict: rejection fails the job", job.rc == 35, str(job.rc))
+    check("flash verdict: error code + message logged",
+          any("error code 35" in l and "FW035" in l for l in job.lines),
+          "\n".join(job.lines)[-300:])
+    check("flash verdict: no reboot flag on rejection",
+          job.reboot_required is False)
+    FakeSSH.fw_error = ""
+    FakeSSH.fw_error_log = ""
     qnap_mod._fetch = lambda url, timeout=15: QNAP_XML  # restore
 
     # all-mode (empty selection): the backend re-derives — firmware
@@ -4023,6 +4078,11 @@ def test_selfupdate():
         client.post("/login", data={"password": pw})
 
         # -- dashboard: runner panel, self host off the grid --
+        # v0.81.0: pin "behind" like the other selfupdate tests — the slot
+        # is gated on it, and a live refresh against this test's synced work
+        # repo would otherwise compute behind=False and hide it (the pass
+        # before this pin rode on a leaked True from an earlier test)
+        app.extensions["selfupdate_state"]["behind"] = True
         body = client.get("/").get_data(as_text=True)
         check("dashboard runner panel", "runner-card" in body
               and "btn-selfupdate" in body, body[:120])

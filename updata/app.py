@@ -461,8 +461,13 @@ def create_app() -> Flask:
         st.items = result.items
         st.info = result.info
         st.error = result.error
-        st.reboot_required = result.reboot_required
-        st.reboot_pkgs = result.reboot_pkgs
+        # v0.81.0: a backend whose check() can see reboot state owns the
+        # flag; one that cannot (qnap — update.sh's verdict lives on the
+        # job) must not have a flagged reboot erased by its next check.
+        if result.reboot_required or getattr(
+                get_backend(host), "detects_reboot", True):
+            st.reboot_required = result.reboot_required
+            st.reboot_pkgs = result.reboot_pkgs
         # v0.77.0: restart-pending detection for HA hosts. An item the
         # last check listed as updatable that is now gone was applied
         # between checks — HAOS writes integration/add-on updates to disk
@@ -582,6 +587,15 @@ def create_app() -> Flask:
                      "from the last check")
             job.packages = pkgs  # verify + history see what was applied
         backend.upgrade(job, pkgs)
+        # v0.81.0: the job's reboot flag (kernel/firmware) goes on record
+        # before the post-update check runs — a qnap check cannot see it,
+        # and store_result's guard keeps it from being erased
+        if job.reboot_required and st is not None and not st.reboot_required:
+            st.reboot_required = True
+            st.reboot_pkgs = list(getattr(job, "reboot_pkgs", None) or [])
+            persist_states()
+            job.line("reboot flag recorded — it survives the post-update "
+                     "refresh")
         # cleanup pass (v0.68.5): orphaned dependencies are a byproduct of
         # the upgrade — the classic case is an old pve-kernel package after
         # a kernel upgrade — so apt hosts get an autoremove here, best-
@@ -710,10 +724,14 @@ def create_app() -> Flask:
             return
         job.line("host is back online")
         # a host reboot reloads everything — clear any pending core restart
+        # and the flagged-reboot state (a qnap check cannot see it, so the
+        # reboot job is what clears it — v0.81.0)
         st = states.get(host.name)
-        if st is not None and st.restart_pending:
+        if st is not None and (st.restart_pending or st.reboot_required):
             st.restart_pending = False
             st.restart_kind = "host"
+            st.reboot_required = False
+            st.reboot_pkgs = []
             persist_states()
         verified = True
         # 1. did it actually reboot?

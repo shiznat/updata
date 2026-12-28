@@ -4,9 +4,12 @@ Check:
   - current firmware via `getcfg system version` (fallbacks: uLinux.conf,
     and /etc/default_config/uLinux.conf on QuTS hero h5.3+ where /etc/config
     is a sync symlink)
-  - latest release in the same series from QNAP's live-update XML — the URL
-    is stored on the NAS itself (uLinux.conf keys), same source the QTS web
-    UI uses
+  - latest release in the same series from QNAP's live-update XML — both
+    catalog URLs are stored on the NAS (uLinux.conf keys), same source the
+    QTS web UI uses, but the NAS runs ONE edition: /etc/QTS_ZFS marks the
+    ZFS/hero systems, and the matching catalog decides which image the
+    flash accepts (a hero image on a standard NAS is FW035 "edition
+    mismatched")
 
 Upgrade (official QNAP SSH procedure):
     ln -sf /mnt/HDA_ROOT/update /mnt/update
@@ -60,11 +63,24 @@ MODEL_CMDS = [
     "grep -m1 -i '^Model' /etc/config/uLinux.conf | cut -d'=' -f2 | tr -d ' '",
     "getcfg system name",
 ]
-XML_CMDS = [
-    'getcfg system "Hero Live Update XML"',
-    'getcfg system "QTS Live Update XML"',
-]
+XML_HERO_CMD = 'getcfg system "Hero Live Update XML"'
+XML_QTS_CMD = 'getcfg system "QTS Live Update XML"'
+# /etc/QTS_ZFS is the marker update.sh itself keys on for the hero edition;
+# both catalog URLs sit in uLinux.conf regardless, so the edition decides
+# which one the flash will accept (v0.81.0: hero-first flashed a hero image
+# onto a standard QTS NAS — FW035 "firmware edition mismatched")
+EDITION_CMD = "test -f /etc/QTS_ZFS && echo hero || echo qts"
 SERIES_BUILD = 'getcfg system "FW_VERSION_SERIES"'
+
+# update.sh hands the flash to a background worker and exits at once — even
+# when QTS rejects the image. The worker records a rejection in
+# /tmp/update_error_code (+ update_error_log); poll for the verdict.
+FLASH_ERROR_POLLS = 4
+FLASH_ERROR_WAIT = 5
+
+# QTS error markers the flash worker writes on a rejection
+FLASH_ERR_CODE = "/tmp/update_error_code"
+FLASH_ERR_LOG = "/tmp/update_error_log"
 
 # qpkg_cli -m queues the install in qpkgd and returns at once — poll the
 # registry until the versions move (a small app lands in under a minute;
@@ -153,6 +169,9 @@ def firmware_release(xml_text: str, model: str):
 
 class QnapBackend(Backend, DockerSockGuard):
     type_name = "qnap"
+    # check() cannot see a pending reboot — update.sh's flag lives on the
+    # job — so a qnap check must not erase a flagged reboot (v0.81.0)
+    detects_reboot = False
 
     def _first(self, h, cmds, job):
         for cmd in cmds:
@@ -163,6 +182,37 @@ class QnapBackend(Backend, DockerSockGuard):
             except Exception:  # noqa: BLE001
                 continue
         return None
+
+    def _edition(self, h, job) -> str:
+        """hero | qts — the running edition. /etc/QTS_ZFS is the marker
+        update.sh itself keys on (a ZFS/hero system carries it)."""
+        try:
+            _, out, _ = h.run(EDITION_CMD, timeout=10)
+            return "hero" if "hero" in out.strip().lower() else "qts"
+        except Exception:  # noqa: BLE001
+            return "qts"
+
+    def _xml_url(self, h, job):
+        """(url, edition) — the live-update XML matching the NAS edition.
+        Both catalog URLs are stored on the NAS regardless of edition; the
+        QTS web UI picks by edition, and so must we: a hero image flashed
+        onto a standard NAS is rejected FW035 (v0.81.0)."""
+        edition = self._edition(h, job)
+        hero = qts = ""
+        try:
+            _, ho, _ = h.run(XML_HERO_CMD, timeout=10)
+            hero = ho.strip()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _, qo, _ = h.run(XML_QTS_CMD, timeout=10)
+            qts = qo.strip()
+        except Exception:  # noqa: BLE001
+            pass
+        url = (hero if edition == "hero" else qts) or \
+              (qts if edition == "hero" else hero)
+        job.line(f"NAS edition: {edition} — live-update XML: {url or '(none)'}")
+        return url, edition
 
     def check(self, job) -> CheckResult:
         h = ssh_mod.SSHHost(self.host)
@@ -176,9 +226,10 @@ class QnapBackend(Backend, DockerSockGuard):
         if cur:
             info["firmware"] = cur + (f" (build {build})" if build else "")
 
-        # latest firmware from QNAP live-update XML (URL stored on the NAS)
+        # latest firmware from QNAP live-update XML (URL stored on the NAS,
+        # edition-matched — a standard NAS must not read the hero catalog)
         latest = None
-        xml_url = self._first(h, XML_CMDS, job)
+        xml_url, _edition = self._xml_url(h, job)
         if not xml_url:
             series = self._first(h, [SERIES_BUILD], job)
             if series:
@@ -288,7 +339,7 @@ class QnapBackend(Backend, DockerSockGuard):
         # downloads)
         model = self._first(h, MODEL_CMDS, job)
         cur = self._first(h, VERSION_CMDS, job)
-        xml_url = self._first(h, XML_CMDS, job)
+        xml_url, edition = self._xml_url(h, job)
         if not xml_url:
             series = self._first(h, [SERIES_BUILD], job)
             if series:
@@ -316,8 +367,9 @@ class QnapBackend(Backend, DockerSockGuard):
             "ls -d /share/CACHEDEV*_DATA 2>/dev/null | head -1")
         vol = volout.strip() or "/share/CACHEDEV1_DATA"
         dl = f"{vol}/.updata"
-        base = (f"{model or 'qnap'}_{rel['build']}-h{rel['version']}"
-                if rel["build"] else f"{model or 'qnap'}_h{rel['version']}")
+        tag = f"-h{rel['version']}" if edition == "hero" else f"-{rel['version']}"
+        base = (f"{model or 'qnap'}_{rel['build']}{tag}" if rel["build"]
+                else f"{model or 'qnap'}{tag}")
         fpath = f"{dl}/{base}.zip"
         build_note = f" (build {rel['build']})" if rel["build"] else ""
         job.line(f"downloading {rel['version']}{build_note} -> {fpath}")
@@ -370,19 +422,53 @@ class QnapBackend(Backend, DockerSockGuard):
     def _flash(self, job, h, img, cleanup=()) -> int:
         """update.sh + the reboot flag; cleanup removes staged downloads."""
         job.line(f"flashing: /etc/init.d/update.sh {img}")
+        # a previous attempt's markers would read as this one's verdict
+        try:
+            h.run(f"rm -f {FLASH_ERR_CODE} {FLASH_ERR_LOG}", timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
         rc = h.stream(f"/etc/init.d/update.sh {shlex.quote(img)}", job.line)
         job.line(f"update.sh exited with {rc}")
         if rc == 0:
-            job.reboot_required = True
-            job.line(
-                "flash complete — the NAS needs a reboot "
-                "(run `reboot` over SSH, or use the reboot button once it lands)"
-            )
-            for p in dict.fromkeys(cleanup):
+            # update.sh exits at once — the background worker writes the
+            # verdict (or nothing). Poll the error markers: FW035 "edition
+            # mismatched" and friends were silent successes otherwise.
+            err_code = ""
+            for i in range(FLASH_ERROR_POLLS):
                 try:
-                    h.run(f"rm -f {shlex.quote(p)}", timeout=30)
+                    _, co, _ = h.run(
+                        f"cat {FLASH_ERR_CODE} 2>/dev/null", timeout=10)
+                    err_code = co.strip()
+                    if err_code and err_code != "0":
+                        break
                 except Exception:  # noqa: BLE001
                     pass
+                if i < FLASH_ERROR_POLLS - 1:
+                    time.sleep(FLASH_ERROR_WAIT)
+            if err_code and err_code != "0":
+                err_log = ""
+                try:
+                    _, lo, _ = h.run(
+                        f"cat {FLASH_ERR_LOG} 2>/dev/null", timeout=10)
+                    err_log = lo.strip()
+                except Exception:  # noqa: BLE001
+                    pass
+                job.line(f"flash REJECTED by QTS — error code {err_code}"
+                         + (f": {err_log}" if err_log else ""))
+                job.line("the NAS did not flash — fix the cause and update "
+                         "again")
+                rc = int(err_code) if err_code.isdigit() else 35
+            else:
+                job.reboot_required = True
+                job.line(
+                    "flash complete — the NAS needs a reboot "
+                    "(run `reboot` over SSH, or use the reboot button once it lands)"
+                )
+        for p in dict.fromkeys(cleanup):
+            try:
+                h.run(f"rm -f {shlex.quote(p)}", timeout=30)
+            except Exception:  # noqa: BLE001
+                pass
         return rc
 
     def _upgrade_qpkgs(self, job, h, all_mode: bool, selected: list[str]) -> int:
