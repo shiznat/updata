@@ -152,6 +152,10 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 .stat-chip.zero b { color: var(--green); }
 .stat-chip.sec { border-color: #443518; }
 .stat-chip.sec b { color: var(--amber); }
+/* firmware flag (v0.79.0): a QNAP card whose listed items include an
+   updatable firmware update gets a red chip — the significant update is
+   visible at a glance, before clicking Update all */
+.stat-chip.fw { border-color: #5a3030; color: var(--red); }
 .stat-chip.reboot { border-color: #443518; color: var(--amber); }
 /* hero treatment when packages are pending (v0.68.0): accent number +
    dark accent border (the .tag-feed precedent) + a faint tint; zero

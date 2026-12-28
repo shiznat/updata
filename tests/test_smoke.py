@@ -3151,6 +3151,42 @@ def test_app():
     # tooltip
     check("security chip is a numberless flag",
           'stat-chip sec" title="1 security update(s) among the listed items">security<' in two_body)
+    # v0.80.0: a QNAP card whose listed items include an updatable
+    # firmware update gets a red firmware chip — the significant update
+    # is visible at a glance, before clicking Update all
+    _q_items = _states["qnap1"].items
+    _q_checked = _states["qnap1"].checked_at
+    _states["qnap1"].items = [
+        UpdateItem("QTS firmware", "5.2.10", "5.2.12", "qnap firmware",
+                   kind="firmware"),
+        UpdateItem("Plex Media Server", "1.41", "1.42", "app center",
+                   kind="qpkg"),
+    ]
+    _states["qnap1"].checked_at = time.time()
+    r = client.get("/")
+    fw_body = r.get_data(as_text=True)
+    _qi = fw_body.index('data-host="qnap1"')
+    _qj = fw_body.find('data-host=', _qi + 1)
+    _qseg = fw_body[_qi:_qj if _qj > 0 else len(fw_body)]
+    check("qnap card: firmware chip renders",
+          'stat-chip fw" title="QTS firmware update pending (5.2.10 → 5.2.12)">firmware<' in _qseg,
+          _qseg[-260:])
+    check("firmware chip appears once fleet-wide",
+          fw_body.count('stat-chip fw') == 1, str(fw_body.count('stat-chip fw')))
+    _fi2 = fw_body.index('data-host="fake"')
+    _fj = fw_body.find('data-host=', _fi2 + 1)
+    _fseg = fw_body[_fi2:_fj if _fj > 0 else len(fw_body)]
+    check("apt card: no firmware chip", 'stat-chip fw' not in _fseg)
+    # a firmware item that is not updatable (already current) stays silent
+    _states["qnap1"].items = [
+        UpdateItem("QTS firmware", "5.2.12", "5.2.12", "qnap firmware",
+                   kind="firmware", updatable=False),
+    ]
+    r = client.get("/")
+    check("current firmware: no chip",
+          'stat-chip fw' not in r.get_data(as_text=True))
+    _states["qnap1"].items = _q_items
+    _states["qnap1"].checked_at = _q_checked
     # v0.51.0: the updates pill is gone; the conn row carries only the address
     _fi = two_body.index('data-host="fake"')
     _cci = two_body.index('<div class="card-conn">', _fi)

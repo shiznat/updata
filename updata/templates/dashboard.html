@@ -61,8 +61,10 @@
         <span class="err-text">{{ st.error }}</span>
       {% else %}
         {% set sec = st.items | selectattr('security') | list | length %}
+        {% set fw = st.items | selectattr('kind', 'equalto', 'firmware') | selectattr('updatable') | list %}
         <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
+        {% if fw %}<span class="stat-chip fw" title="QTS firmware update pending ({{ fw[0].old_version }} → {{ fw[0].new_version }})">firmware</span>{% endif %}
       {% endif %}
     </div>
     {% if st.system %}
@@ -133,8 +135,10 @@
     {% else %}
       {% set updatable = st.items | selectattr('updatable') | list %}
       {% set sec = st.items | selectattr('security') | list | length %}
+      {% set fw = st.items | selectattr('kind', 'equalto', 'firmware') | selectattr('updatable') | list %}
       <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
       {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
+      {% if fw %}<span class="stat-chip fw" title="QTS firmware update pending ({{ fw[0].old_version }} → {{ fw[0].new_version }})">firmware</span>{% endif %}
     {% endif %}
   </div>
   {% endif %}
