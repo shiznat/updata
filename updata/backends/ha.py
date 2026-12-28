@@ -136,6 +136,10 @@ def _categorize(entity_id: str, attrs: dict) -> str:
 
 class HaBackend(Backend):
     type_name = "ha"
+    # v0.82.0: the phase-1 wait window — class attributes so tests can
+    # shrink them (same pattern as DockerSockGuard's wait_tries)
+    wait_timeout: float = 300.0
+    wait_interval: float = 5.0
 
     def __init__(self, host):
         super().__init__(host)
@@ -217,15 +221,69 @@ class HaBackend(Backend):
                      "apply them in Home Assistant")
             job.rc = 0
             return
+        # v0.82.0: two phases. The supervisor-managed components (core /
+        # supervisor / OS) restart Core when their install completes, and
+        # HA's update.install service dispatches every target in parallel
+        # (asyncio.gather in helpers/service.py) — so a marketplace download
+        # still in flight when Core cycles dies with it. Phase 1 fires
+        # everything else and waits for it to clear; phase 2 fires the
+        # restart-risk group alone.
+        core_ids = set(CORE_ENTITIES)
+        phase1 = [t for t in targets if t not in core_ids]
+        phase2 = [t for t in targets if t in core_ids]
+        if phase1:
+            self._install(job, phase1, "non-core" if phase2 else "")
+            if phase2:
+                self._wait_cleared(job, phase1)
+        if phase2:
+            self._install(job, phase2, "core/supervisor" if phase1 else "")
+        job.rc = 0
+
+    def _install(self, job, targets, label):
+        """One update.install POST; `label` describes the group for the log."""
         body = json.dumps({"entity_id": targets})
+        what = (label + " ") if label else ""
         try:
             _http_post(self._base + "/api/services/update/install",
                        self._token, timeout=25, body=body)
-            job.line("requested update.install on %d entit%s"
-                     % (len(targets), "y" if len(targets) == 1 else "ies"))
+            job.line("requested update.install on %d %sentit%s: %s"
+                     % (len(targets), what,
+                        "y" if len(targets) == 1 else "ies",
+                        ", ".join(targets)))
         except Exception as exc:  # noqa: BLE001
             job.line("update.install request failed: %s" % exc)
-        job.rc = 0
+
+    def _wait_cleared(self, job, targets):
+        """Poll /api/states until the phase-1 entities stop carrying updates,
+        so the core install's restart can't kill an in-flight download. A
+        straggler at the timeout proceeds anyway — a killed download is
+        harmless: it re-appears as pending on the next check."""
+        job.line("waiting for %d non-core update%s to apply before Core ..."
+                 % (len(targets), "y" if len(targets) == 1 else "ies"))
+        deadline = time.time() + self.wait_timeout
+        while True:
+            time.sleep(self.wait_interval)
+            states = self._states(job)
+            pending = None
+            if states is not None:
+                pending = []
+                for s in states:
+                    eid = s.get("entity_id")
+                    if eid in targets and s.get("state") == "on":
+                        a = s.get("attributes") or {}
+                        iv = str(a.get("installed_version") or "?")
+                        lv = str(a.get("latest_version") or "")
+                        if lv and iv != lv:
+                            pending.append(eid)
+            if pending is not None and not pending:
+                job.line("non-core updates applied — proceeding with Core")
+                return
+            if time.time() >= deadline:
+                job.line("still pending after %ds: %s — proceeding with Core "
+                         "anyway; the next check re-lists them"
+                         % (round(self.wait_timeout),
+                            ", ".join(pending or ["(no /api/states answer)"])))
+                return
 
     def verify(self, job, names: list[str], remaining: list) -> tuple[bool, str]:
         # Home Assistant applies installs asynchronously, so a re-check right

@@ -4499,32 +4499,108 @@ def test_ha():
         res4 = HaBackend(h22).check(J())
         check("unreachable -> error", res4.error is not None, str(res4.error))
 
-        # upgrade: POST update.install with the selected entity ids
-        ha_mod._http_get = fake_states
+        # upgrade: two phases (v0.82.0) — a mixed selection fires the
+        # non-core group first, waits for it to clear, then fires core
+        # alone. The flip fake answers /api/states with PENDING on the
+        # first read (target resolution) and CLEARED afterwards (the wait
+        # loop sees the phase-1 entities applied).
+        flip = {"n": 0}
+        CLEARED = []
+        for s in PENDING:
+            c = dict(s)
+            if c["entity_id"] not in ha_mod.CORE_ENTITIES:
+                a = dict(c.get("attributes") or {})
+                a["installed_version"] = a.get("latest_version")
+                c["attributes"] = a
+                c["state"] = "off"
+            CLEARED.append(c)
+
+        def fake_flip(url, token=None, timeout=12):
+            if "/api/states" in url:
+                flip["n"] += 1
+                return json.dumps(PENDING if flip["n"] == 1 else CLEARED)
+            if url.rstrip("/").endswith("/api"):
+                return json.dumps({"manifest": {"version": "2026.12.3"}})
+            return json.dumps({})
+
         ha_mod._http_post = fake_post
+        ha_mod._http_get = fake_flip
         posted.clear()
         jb = J()
-        HaBackend(h22).upgrade(jb, ["update.home_assistant_core_update",
-                                    "update.samba_share_update"])
-        check("upgrade: one post", len(posted) == 1
-              and posted[0][0].endswith("/api/services/update/install"),
+        b = HaBackend(h22)
+        b.wait_timeout, b.wait_interval = 0.3, 0.01
+        b.upgrade(jb, ["update.home_assistant_core_update",
+                       "update.samba_share_update"])
+        check("two-phase: two posts", len(posted) == 2
+              and all(u.endswith("/api/services/update/install")
+                      for u, _ in posted), str(posted))
+        check("two-phase: phase 1 is the non-core group",
+              "update.samba_share_update" in posted[0][1]
+              and "home_assistant_core_update" not in posted[0][1],
               str(posted))
-        check("upgrade: body carries selection",
-              "update.home_assistant_core_update" in posted[0][1]
-              and "update.samba_share_update" in posted[0][1], str(posted))
-        check("upgrade: rc 0", jb.rc == 0, str(jb.rc))
+        check("two-phase: phase 2 is core alone",
+              "home_assistant_core_update" in posted[1][1]
+              and "samba_share" not in posted[1][1], str(posted))
+        check("two-phase: wait logged + applied",
+              any(l.startswith("waiting for 1 non-core") for l in jb.lines)
+              and any("non-core updates applied" in l for l in jb.lines),
+              str(jb.lines))
+        check("two-phase: rc 0", jb.rc == 0, str(jb.rc))
 
-        # upgrade: all-mode (fleet upgrade) — empty names applies everything
+        # upgrade: core-only selection — one post, no wait
+        posted.clear()
+        jb_c = J()
+        b2 = HaBackend(h22)
+        b2.wait_timeout, b2.wait_interval = 0.3, 0.01
+        flip["n"] = 0
+        b2.upgrade(jb_c, ["update.home_assistant_core_update"])
+        check("core-only: one post, no wait", len(posted) == 1
+              and "home_assistant_core_update" in posted[0][1]
+              and not any("waiting" in l for l in jb_c.lines), str(posted))
+
+        # upgrade: marketplace-only selection — one post, no phase 2
+        posted.clear()
+        jb_m = J()
+        b3 = HaBackend(h22)
+        b3.wait_timeout, b3.wait_interval = 0.3, 0.01
+        flip["n"] = 0
+        b3.upgrade(jb_m, ["update.samba_share_update"])
+        check("non-core-only: one post, no wait", len(posted) == 1
+              and "samba_share" in posted[0][1]
+              and not any("waiting" in l for l in jb_m.lines), str(posted))
+
+        # upgrade: a straggler at the timeout proceeds anyway
+        ha_mod._http_get = fake_states  # static PENDING — never clears
+        posted.clear()
+        jb_t = J()
+        b4 = HaBackend(h22)
+        b4.wait_timeout, b4.wait_interval = 0.2, 0.05
+        b4.upgrade(jb_t, ["update.home_assistant_core_update",
+                          "update.samba_share_update"])
+        check("straggler: proceeds after timeout", len(posted) == 2
+              and "home_assistant_core_update" in posted[1][1]
+              and any("still pending" in l for l in jb_t.lines),
+              str(jb_t.lines))
+
+        # upgrade: all-mode (fleet upgrade) — empty names applies everything,
+        # still two-phase
+        ha_mod._http_get = fake_flip
+        flip["n"] = 0
         posted.clear()
         jb_all = J()
-        HaBackend(h22).upgrade(jb_all, [])
-        check("upgrade all-mode: posted", len(posted) == 1, str(posted))
-        check("upgrade all-mode: all four",
+        b5 = HaBackend(h22)
+        b5.wait_timeout, b5.wait_interval = 0.3, 0.01
+        b5.upgrade(jb_all, [])
+        check("all-mode: two posts", len(posted) == 2, str(posted))
+        check("all-mode: phase 1 carries the three non-core",
               all(e in posted[0][1] for e in (
-                  "update.home_assistant_core_update",
                   "update.samba_share_update",
                   "update.power_flow_card_plus_update",
-                  "update.front_door_light_firmware")), str(posted))
+                  "update.front_door_light_firmware"))
+              and "home_assistant_core_update" not in posted[0][1],
+              str(posted))
+        check("all-mode: phase 2 is core alone",
+              "home_assistant_core_update" in posted[1][1], str(posted))
 
         # upgrade: nothing selected/matching
         posted.clear()
