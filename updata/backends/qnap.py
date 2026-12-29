@@ -395,16 +395,22 @@ class QnapBackend(Backend, DockerSockGuard):
             return 2
 
         # the zip wraps the .img — extract when unzip is available, else
-        # hand the zip to update.sh as-is
+        # hand the zip to update.sh as-is. Entry paths are checked first
+        # (Zip Slip: reject ../ and absolute entries) so a malicious feed
+        # can't write outside the staging dir.
         img_path = fpath
         try:
             _, ex, _ = h.run(
-                f"command -v unzip >/dev/null 2>&1 && "
-                f"unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)} "
-                "&& echo EX_OK || echo EX_FAIL",
+                f"if command -v unzip >/dev/null 2>&1 && command -v zipinfo >/dev/null 2>&1; then "
+                f"bad=$(zipinfo -1 {shlex.quote(fpath)} 2>/dev/null | grep -E '^\\.\\.|^/|/\\.\\./' | head -1); "
+                f"if [ -n \"$bad\" ]; then echo EX_BAD; "
+                f"elif unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)}; then echo EX_OK; "
+                f"else echo EX_FAIL; fi; else echo EX_FAIL; fi",
                 timeout=300,
             )
-            if "EX_OK" in ex:
+            if "EX_BAD" in ex:
+                job.line("zip has an unsafe entry path — flashing the zip as-is")
+            elif "EX_OK" in ex:
                 _, ls, _ = h.run(
                     f"ls {shlex.quote(dl)}/*.img 2>/dev/null | head -1")
                 found = ls.strip()
@@ -569,16 +575,23 @@ class QnapBackend(Backend, DockerSockGuard):
                     pass  # no sha1sum on the NAS — proceed
             # the catalog <location> serves a zip wrapping the real .qpkg
             # (verified on QuTS hero 5.2.11) — extract when it is one; a
-            # bare .qpkg (Plex feed) fails the unzip and installs as-is
+            # bare .qpkg (Plex feed) fails the unzip and installs as-is.
+            # Entry paths are checked first (Zip Slip: reject ../ and
+            # absolute entries) so a feed can't write outside the dir.
             inner = fpath
             try:
                 _, ex, _ = h.run(
-                    f"command -v unzip >/dev/null 2>&1 && "
-                    f"unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)} "
-                    f"&& echo EX_OK || echo EX_FAIL",
+                    f"if command -v unzip >/dev/null 2>&1 && command -v zipinfo >/dev/null 2>&1; then "
+                    f"bad=$(zipinfo -1 {shlex.quote(fpath)} 2>/dev/null | grep -E '^\\.\\.|^/|/\\.\\./' | head -1); "
+                    f"if [ -n \"$bad\" ]; then echo EX_BAD; "
+                    f"elif unzip -o -q {shlex.quote(fpath)} -d {shlex.quote(dl)}; then echo EX_OK; "
+                    f"else echo EX_FAIL; fi; else echo EX_FAIL; fi",
                     timeout=300,
                 )
-                if "EX_OK" in ex:
+                if "EX_BAD" in ex:
+                    job.line(f"{label}: zip has an unsafe entry path — "
+                             "installing the file as-is")
+                elif "EX_OK" in ex:
                     # the glob must exclude the downloaded zip itself — it
                     # shares the {internal}_{version}.qpkg naming and sorts
                     # first, so head -1 would feed the zip back to qpkg_cli

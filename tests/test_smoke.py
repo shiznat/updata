@@ -3190,8 +3190,8 @@ def test_app():
           and isinstance(loc.get("uptime_s"), (int, float)), str(loc)[:160])
     cstats = app.test_client()
     r = cstats.get("/api/stats")
-    check("api_stats unauthenticated open (gate-exempt)",
-          r.status_code == 200, str(r.status_code))
+    check("api_stats gated (session required)", r.status_code == 401,
+          str(r.status_code))
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()

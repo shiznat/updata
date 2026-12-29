@@ -3,6 +3,8 @@
 import datetime
 import getpass
 import json
+import logging
+import logging.handlers
 import os
 import re
 import subprocess
@@ -392,7 +394,17 @@ def create_app() -> Flask:
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        # only when served over HTTPS (Caddy) — a plain-HTTP LAN box
+        # would otherwise never receive the cookie back
+        SESSION_COOKIE_SECURE=os.environ.get("UPDATA_HTTPS") == "1",
     )
+
+    @app.after_request
+    def _security_headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        return resp
     app.extensions["sampler"] = sampler
     app.extensions["activity"] = activity
     statestore = StateStore()
@@ -438,6 +450,21 @@ def create_app() -> Flask:
                    if isinstance(p, list) and len(p) in (2, 3)]
     app.extensions["states"] = states
     app.extensions["store"] = store
+    # audit log: login ok/fail, host add/edit/delete, job started —
+    # data/updata.log, 1 MB x 3 rotations
+    audit = logging.getLogger("updata.audit")
+    if not audit.handlers:
+        audit.setLevel(logging.INFO)
+        _audit_path = Path(os.environ.get("UPDATA_DATA") or
+                           str(BASE_DIR / "data")) / "updata.log"
+        _audit_path.parent.mkdir(parents=True, exist_ok=True)
+        _audit_path.chmod(0o600) if _audit_path.exists() else None
+        _fh = logging.handlers.RotatingFileHandler(
+            _audit_path, maxBytes=1024 * 1024, backupCount=3)
+        _fh.setFormatter(logging.Formatter(
+            "%(asctime)s %(message)s"))
+        audit.addHandler(_fh)
+        audit.propagate = False
     mgr = jobs_mod.JobManager()
 
     # self-reboot verification across restart: if a reboot of THIS host was
@@ -1091,6 +1118,7 @@ def create_app() -> Flask:
             return render_template(
                 "host_new.html", host=None, errors={"name": str(exc)}, form=f
             ), 400
+        audit.info("host added: %s (%s)", host.name, host.type)
         states[host.name] = HostState()
         persist_states()
         return redirect(url_for("hosts_page", msg=f"added {host.name}"))
@@ -1143,6 +1171,7 @@ def create_app() -> Flask:
                 source_options=_host_source_options(existing),
             ), 400
         store.update(name, host)
+        audit.info("host edited: %s", name)
         states.setdefault(name, HostState())
         persist_states()
         return redirect(url_for("hosts_page", msg=f"updated {name}"))
@@ -1153,6 +1182,7 @@ def create_app() -> Flask:
         if mgr.active_for_host(name):
             abort(409, "a job is running on this host")
         store.remove(name)
+        audit.info("host removed: %s", name)
         states.pop(name, None)
         persist_states()
         return redirect(url_for("hosts_page", msg=f"removed {name}"))
@@ -1252,12 +1282,12 @@ def create_app() -> Flask:
 
     @app.route("/api/stats")
     def api_stats():
-        """Open JSON stats (v0.79.0): this box's own snapshot — STATS_CMD
-        read locally, no SSH round-trip — plus the sampler's latest
-        per-host snapshots. Gate-exempt: the homepage dashboard polls it
-        for its Raspberry Pi card, and CPU/mem/uptime on a LAN box is not
-        secret. Any request counts as activity, so an open consumer keeps
-        the sampler in its active tick rate."""
+        """This box's own snapshot — STATS_CMD read locally, no SSH
+        round-trip — plus the sampler's latest per-host snapshots.
+        Session-gated like the rest of the API: the homepage dashboard
+        polls it for its Raspberry Pi card. Any request counts as
+        activity, so an open consumer keeps the sampler in its active
+        tick rate."""
         snap = None
         try:
             p = subprocess.run(STATS_CMD, shell=True, capture_output=True,
@@ -1429,7 +1459,7 @@ def create_app() -> Flask:
     @app.before_request
     def require_login():
         activity["ts"] = time.time()  # any request counts as "connected"
-        if request.endpoint in ("static", "login", "sw_js", "api_stats"):
+        if request.endpoint in ("static", "login", "sw_js"):
             return None
         if session.get("auth"):
             if sessions.active(session.get("sid")):
@@ -1465,6 +1495,9 @@ def create_app() -> Flask:
                 time.sleep(2)
 
             def _bad(**kw):
+                audit.info("login failed from %s (%s)",
+                           request.remote_addr,
+                           kw.get("error", "bad credentials"))
                 _login_fails.setdefault(request.remote_addr, []).append(
                     time.time())
                 return render_template("login.html", **kw), 401
@@ -1513,6 +1546,7 @@ def create_app() -> Flask:
                     return _bad(setup=False, user=user,
                                 totp=True, error="invalid 2FA code")
             _login_fails.pop(request.remote_addr, None)
+            audit.info("login ok from %s", request.remote_addr)
             session.clear()
             session["auth"] = True
             session["sid"] = sessions.issue()  # single-session: others revoked

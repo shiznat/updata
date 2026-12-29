@@ -12,9 +12,12 @@ repopulates within one stats interval, and a stale one would mislead.
 """
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
+
+log = logging.getLogger("updata.state")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -32,14 +35,24 @@ class StateStore:
                 self.path = Path(base) / "state.json"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._last_good: dict = {}
 
     def load(self) -> dict:
-        """{host: state_dict} from disk — {} when absent or corrupt."""
+        """{host: state_dict} from disk. On a corrupt file, warn and
+        return the last good copy read (or {} if none was ever read)
+        instead of blanking every host's last-known state."""
         try:
             raw = json.loads(self.path.read_text())
-        except Exception:  # noqa: BLE001
-            return {}
-        return raw if isinstance(raw, dict) else {}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("state.json unreadable (%s) — keeping last good "
+                        "state (%d host(s))", exc, len(self._last_good))
+            return self._last_good
+        if not isinstance(raw, dict):
+            log.warning("state.json is not an object — keeping last good "
+                        "state (%d host(s))", len(self._last_good))
+            return self._last_good
+        self._last_good = raw
+        return raw
 
     def save(self, states: dict) -> None:
         """Mirror the live states dict to disk. The sampler's `system`

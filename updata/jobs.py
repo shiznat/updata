@@ -3,6 +3,9 @@
 import threading
 import time
 import uuid
+import logging
+
+log = logging.getLogger("updata.audit")
 
 
 class Job:
@@ -78,6 +81,7 @@ class JobManager:
                     del self.jobs[j.id]
             job = Job(uuid.uuid4().hex[:8], host, kind, host_obj=host_obj,
                       packages=packages)
+            log.info("job started: %s %s (%s)", host, kind, job.id)
             self.jobs[job.id] = job
 
         def runner():
