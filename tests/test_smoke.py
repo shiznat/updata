@@ -1248,6 +1248,16 @@ def test_auth():
     check("gate again after logout", r.status_code == 302)
     r = c.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
     check("re-login", "Dashboard" in r.get_data(as_text=True))
+    # sign out from anywhere (v0.88.0): topbar button on every page,
+    # hidden on the login screen itself
+    r = c.get("/")
+    check("topbar: sign-out button on the dashboard",
+          'href="/logout"' in r.get_data(as_text=True)
+          and "Sign out" in r.get_data(as_text=True))
+    c3 = app2.test_client()  # no session — the login screen itself
+    r = c3.get("/login")
+    check("topbar: no sign-out on the login screen",
+          'href="/logout"' not in r.get_data(as_text=True))
     # unauthenticated API -> 401 JSON, wrong password -> 401
     c2 = app2.test_client()
     r = c2.get("/api/host/only/active")

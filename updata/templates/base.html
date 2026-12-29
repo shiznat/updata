@@ -26,6 +26,10 @@
       <span class="spacer"></span>
       {% block topbar %}{% endblock %}
       <a class="btn btn-sm" href="/settings" title="settings">⚙</a>
+      {% if request.endpoint != "login" %}
+      {# sign out from anywhere — hidden on the login screen itself #}
+      <a class="btn btn-sm" href="/logout">Sign out</a>
+      {% endif %}
     </div>
   </header>
   <div id="offline-overlay">
