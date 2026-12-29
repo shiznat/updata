@@ -23,6 +23,11 @@ class UpdateItem:
     kind: str = "package"  # package | firmware | qpkg | ha
     updatable: bool = True
     url: str = ""  # release notes / changelog link (HA's release_url)
+    # HA category (core | addon | marketplace | firmware | integration) —
+    # drop detection keys on it: only core/marketplace/integration drops
+    # need a restart. "" for the other backends and items listed before
+    # the field existed (counted as restart-worthy — conservative).
+    cat: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -34,6 +39,7 @@ class UpdateItem:
             "kind": self.kind,
             "updatable": self.updatable,
             "url": self.url,
+            "cat": self.cat,
         }
 
 

@@ -482,10 +482,25 @@ def create_app() -> Flask:
             new_names = {i.name for i in result.items if i.updatable}
             dropped = [i for i in old_items
                        if i.updatable and i.name not in new_names]
-            if dropped:
+            # v0.84.1: only drops that actually need a restart raise the
+            # flag. An add-on update lands in its own container (the
+            # Supervisor restarts it on install); device firmware lands on
+            # the device — Core never loads either, so an ESPHome add-on
+            # update must not leave "core restart required" stuck on.
+            # Core/Supervisor/OS, Marketplace repos and integration-
+            # provided entities ship code Core loads at boot. An item with
+            # no cat (listed before the field existed) counts as
+            # restart-worthy — a missed restart is worse than a chip he
+            # can dismiss.
+            needs_restart = [i for i in dropped
+                             if i.cat not in ("addon", "firmware")]
+            if dropped and not needs_restart:
+                job.line("applied, no restart needed: %s"
+                         % ", ".join(i.name for i in dropped))
+            if needs_restart:
                 os_drop = any(
                     i.name == "update.home_assistant_operating_system_update"
-                    for i in dropped)
+                    for i in needs_restart)
                 if not st.restart_pending:
                     st.restart_pending = True
                     st.restart_kind = "host" if os_drop else "core"

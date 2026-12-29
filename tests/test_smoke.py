@@ -4490,6 +4490,18 @@ def test_ha():
               UpdateItem(**by_name["update.home_assistant_core_update"]
                          .to_dict()).url
               == "https://www.home-assistant.io/blog/2026-12-04/")
+        # v0.84.1: items carry their canonical category — drop detection
+        # keys on it (addon/firmware drops need no restart)
+        check("states: categories",
+              {i.name: i.cat for i in res.items} == {
+                  "update.home_assistant_core_update": "core",
+                  "update.samba_share_update": "addon",
+                  "update.power_flow_card_plus_update": "marketplace",
+                  "update.front_door_light_firmware": "firmware"},
+              str({i.name: i.cat for i in res.items}))
+        check("UpdateItem cat round-trip",
+              UpdateItem(**by_name["update.samba_share_update"]
+                         .to_dict()).cat == "addon")
         check("states: info version", res.info.get("HA version") == "2026.12.3")
         check("states: info counts",
               res.info.get("Add-ons") == "1"
@@ -5120,6 +5132,68 @@ def test_core_restart():
     check("flag: drop stamps raise time",
           states["ha-box"].restart_flagged_at == 500.0,
           str(states["ha-box"].restart_flagged_at))
+
+    # -- v0.84.1: only restart-worthy drops raise the flag ---------------
+    # an add-on update lands in its own container (the Supervisor restarts
+    # it on install); device firmware lands on the device — Core never
+    # loads either, so neither drop may leave "core restart required" stuck
+    def item2(name, cat):
+        return UpdateItem(name=name, old_version="1", new_version="2",
+                          origin="integration", kind="ha", updatable=True,
+                          cat=cat)
+
+    states["ha-box"].items = [item2("update.esphome_device_builder_update",
+                                    "addon")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    states["ha-box"].restart_flagged_at = None
+    j = J()
+    sr(j, ha_host, CheckResult(items=[]))
+    check("drop: addon -> no flag",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+    check("drop: addon -> logged as no restart needed",
+          any("no restart needed" in l for l in j.lines), str(j.lines))
+
+    states["ha-box"].items = [item2("update.front_door_light_firmware",
+                                    "firmware")]
+    states["ha-box"].restart_pending = False
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: firmware -> no flag",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+
+    # marketplace + integration drops still raise — code Core loads at boot
+    states["ha-box"].items = [item2("update.power_flow_card_plus_update",
+                                    "marketplace")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: marketplace -> core restart pending",
+          states["ha-box"].restart_pending is True
+          and states["ha-box"].restart_kind == "core",
+          str(states["ha-box"].restart_kind))
+
+    # legacy item (no cat — listed before the field existed): a missed
+    # restart is worse than a dismissable chip, so it still flags
+    states["ha-box"].items = [item("update.foo")]
+    states["ha-box"].restart_pending = False
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: legacy item (no cat) -> still flags",
+          states["ha-box"].restart_pending is True,
+          str(states["ha-box"].restart_pending))
+
+    # mixed drop: the core drop raises even with an addon drop alongside
+    states["ha-box"].items = [
+        item2("update.esphome_device_builder_update", "addon"),
+        item2("update.home_assistant_core_update", "core")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("drop: addon + core -> flags core",
+          states["ha-box"].restart_pending is True
+          and states["ha-box"].restart_kind == "core",
+          str(states["ha-box"].restart_kind))
 
     # -- core_restart backend method -------------------------------------
     orig_get, orig_post = ha_mod._http_get, ha_mod._http_post

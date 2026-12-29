@@ -216,6 +216,10 @@ class HaBackend(Backend):
                 # release_url is the blog post / release page the entity
                 # carries — the host page renders it as a changelog link
                 url=str(a.get("release_url") or ""),
+                # v0.84.1: the canonical category — drop detection uses it
+                # to tell restart-worthy drops (core/marketplace/integration)
+                # from container/device ones (addon/firmware)
+                cat=cat,
             ))
         items.sort(key=lambda i: (i.origin, i.name))
         info: dict[str, str] = {}
