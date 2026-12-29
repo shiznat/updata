@@ -8,7 +8,9 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
+from pathlib import Path
 
 import paramiko
 
@@ -32,7 +34,23 @@ class SSHHost:
     def _connect(self) -> paramiko.SSHClient:
         h = self.host
         client = paramiko.SSHClient()
+        # pin host keys: trust-on-first-use, then reject any change (a
+        # changed key means the host was replaced or something is
+        # impersonating it on the LAN)
+        kh = Path(os.environ.get("UPDATA_DATA") or
+                  Path(__file__).resolve().parent.parent / "data") / "known_hosts"
+        if kh.exists():
+            try:
+                client.load_host_keys(str(kh))
+                if h.host in client.get_host_keys().keys():
+                    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+                    return self._connect_with(client, h, kh)
+            except Exception:  # noqa: BLE001 - unreadable file: fall back to TOFU
+                pass
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        return self._connect_with(client, h, kh)
+
+    def _connect_with(self, client, h, kh) -> paramiko.SSHClient:
         kwargs = dict(
             hostname=h.host,
             port=h.port,
@@ -46,6 +64,13 @@ class SSHHost:
         if h.password:
             kwargs["password"] = h.password
         client.connect(**kwargs)
+        # first connect for this host: persist the key so the next
+        # connection can enforce it
+        try:
+            kh.parent.mkdir(parents=True, exist_ok=True)
+            client.save_host_keys(str(kh))
+        except Exception:  # noqa: BLE001 - best effort; next connect retries
+            pass
         return client
 
     def wrap(self, cmd: str, sudo: bool | None = None) -> str:
@@ -91,13 +116,26 @@ class SSHHost:
                 return x.decode(errors="replace") if isinstance(x, bytes) else x
             return 124, _s(exc.output), _s(exc.stderr) or f"timeout after {timeout}s"
 
-    def _stream_local(self, cmd: str, on_line, sudo: bool | None = None) -> int:
+    def _stream_local(self, cmd: str, on_line, idle_timeout: int = 3600,
+                      sudo: bool | None = None) -> int:
         wrapped = self.wrap(cmd, sudo)
         p = subprocess.Popen(wrapped, shell=True, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, bufsize=1)
-        if p.stdout is not None:
-            for line in p.stdout:
-                on_line(line.rstrip("\n"))
+        done = threading.Event()
+
+        def _reader() -> None:
+            if p.stdout is not None:
+                for line in p.stdout:
+                    on_line(line.rstrip("\n"))
+            done.set()
+
+        threading.Thread(target=_reader, daemon=True).start()
+        if not done.wait(timeout=idle_timeout):
+            # hung command (e.g. waiting on a prompt): kill it rather
+            # than block the job thread forever
+            p.kill()
+            done.wait(1)
+            return 124
         return p.wait()
 
     # -- execution ------------------------------------------------------------
@@ -123,7 +161,7 @@ class SSHHost:
         UI can tail progress live.
         """
         if self.local:
-            return self._stream_local(cmd, on_line, sudo)
+            return self._stream_local(cmd, on_line, idle_timeout, sudo)
         client = self._connect()
         try:
             _, stdout, stderr = client.exec_command(self.wrap(cmd, sudo))

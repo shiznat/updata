@@ -28,6 +28,8 @@ class Job:
     def line(self, text: str) -> None:
         with self._lock:
             self.log.append({"t": round(time.time(), 1), "text": text.rstrip("\r")})
+            if len(self.log) > 2000:  # cap: keep the most recent 2000 lines
+                del self.log[:-2000]
 
     def to_dict(self) -> dict:
         with self._lock:
@@ -55,8 +57,27 @@ class JobManager:
         self._lock = threading.Lock()
 
     def submit(self, host: str, kind: str, fn, host_obj=None, packages=None) -> Job:
-        job = Job(uuid.uuid4().hex[:8], host, kind, host_obj=host_obj, packages=packages)
         with self._lock:
+            # one job per host: if a job of this kind is already running,
+            # reuse it instead of running two upgrades on the same host
+            # concurrently (a check and an upgrade may overlap — the
+            # check is read-only and the upgrade is queued from it)
+            for j in self.jobs.values():
+                if j.host == host and j.kind == kind and j.status == "running":
+                    return j
+            # prune finished jobs older than a day, and cap the total
+            now = time.time()
+            for jid in [jid for jid, j in self.jobs.items()
+                        if j.status != "running" and j.finished
+                        and now - j.finished > 86400]:
+                del self.jobs[jid]
+            if len(self.jobs) > 200:
+                oldest = sorted(self.jobs.values(),
+                                key=lambda j: j.started)[:-200]
+                for j in oldest:
+                    del self.jobs[j.id]
+            job = Job(uuid.uuid4().hex[:8], host, kind, host_obj=host_obj,
+                      packages=packages)
             self.jobs[job.id] = job
 
         def runner():

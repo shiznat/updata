@@ -29,6 +29,15 @@ USER = os.environ.get("UPDATA_USER", "admin")
 ITERATIONS = 600_000
 
 
+def _atomic_write(path, text: str) -> None:
+    """Write via a temp file + rename, so a crash never leaves a
+    half-written record behind."""
+    tmp = path.parent / (path.name + ".tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
 def hash_password(pw: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, ITERATIONS)
@@ -174,8 +183,7 @@ class AuthManager:
                 rec = {}
         rec["password_hash"] = hash_password(pw)
         rec.setdefault("user", USER)
-        self.auth_path.write_text(json.dumps(rec))
-        os.chmod(self.auth_path, 0o600)
+        _atomic_write(self.auth_path, json.dumps(rec))
 
     def set_username(self, name: str) -> None:
         """Keep the auth.json record in sync (settings.json is the source
@@ -187,7 +195,7 @@ class AuthManager:
         except Exception:  # noqa: BLE001
             return
         rec["user"] = name
-        self.auth_path.write_text(json.dumps(rec))
+        _atomic_write(self.auth_path, json.dumps(rec))
 
     def check(self, pw: str) -> bool:
         rec = self.get()
@@ -211,8 +219,7 @@ class AuthManager:
 
     def _write_rec(self, rec: dict) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.auth_path.write_text(json.dumps(rec))
-        os.chmod(self.auth_path, 0o600)
+        _atomic_write(self.auth_path, json.dumps(rec))
 
     def totp_secret(self) -> str | None:
         return self._rec().get("totp_secret") or None

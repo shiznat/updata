@@ -55,8 +55,10 @@ class SessionManager:
 
     def _save(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self._cache or {}))
-        os.chmod(self.path, 0o600)
+        tmp = self.dir / (self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self._cache or {}))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, self.path)
 
     def issue(self) -> str:
         """New session ID. Single-session policy: the registry is replaced,

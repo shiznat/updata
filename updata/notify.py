@@ -299,8 +299,10 @@ class NotifyManager:
 
     def _write(self) -> None:
         """Persist (caller holds the lock)."""
-        self.path.write_text(json.dumps(self._cache, indent=2))
-        os.chmod(self.path, 0o600)
+        tmp = self.path.parent / (self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self._cache, indent=2))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, self.path)
 
     def _set_state(self, host: str, entry: dict) -> None:
         with self._lock:
