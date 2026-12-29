@@ -1437,40 +1437,36 @@ def create_app() -> Flask:
                              # password change, or 30 min of no requests
         if request.path.startswith("/api/"):
             return jsonify(error="auth required"), 401
-        return redirect(url_for("login", next=request.full_path))
-
-    def _safe_next(raw) -> str:
-        nxt = raw or url_for("dashboard")
-        if not nxt.startswith("/"):
-            nxt = url_for("dashboard")
-        return nxt
+        return redirect(url_for("login"))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
+        # v0.86.0: signing in always lands on the dashboard — the gate and
+        # the ping-401 branch no longer carry a next param, and neither
+        # redirect below honours one
         if session.get("auth") and sessions.active(session.get("sid")):
-            return redirect(_safe_next(request.values.get("next")))
+            return redirect(url_for("dashboard"))
         rec = auth.get()
         setup = rec is None
         user = settings.username()
         if request.method == "POST":
             pw = request.form.get("password") or ""
-            nxt = _safe_next(request.values.get("next"))
             if setup:
                 pw2 = request.form.get("password2") or ""
                 if len(pw) < 8:
                     return render_template(
-                        "login.html", setup=True, user=user, next=nxt,
+                        "login.html", setup=True, user=user,
                         error="password must be at least 8 characters",
                     ), 400
                 if pw != pw2:
                     return render_template(
-                        "login.html", setup=True, user=user, next=nxt,
+                        "login.html", setup=True, user=user,
                         error="passwords do not match",
                     ), 400
                 auth.set_password(pw)
             elif not auth.check(pw):
                 return render_template(
-                    "login.html", setup=False, user=user, next=nxt,
+                    "login.html", setup=False, user=user,
                     totp=auth.totp_enabled(), error="wrong password",
                 ), 401
             secret = auth.totp_secret()
@@ -1479,17 +1475,16 @@ def create_app() -> Flask:
                 if not verify_totp(secret, raw) \
                         and not auth.use_recovery_code(raw):
                     return render_template(
-                        "login.html", setup=False, user=user, next=nxt,
+                        "login.html", setup=False, user=user,
                         totp=True, error="invalid 2FA code",
                     ), 401
             session.clear()
             session["auth"] = True
             session["sid"] = sessions.issue()  # single-session: others revoked
-            return redirect(nxt)
+            return redirect(url_for("dashboard"))
         return render_template(
             "login.html", setup=setup, user=user,
             totp=auth.totp_enabled(),
-            next=request.args.get("next"),
         )
 
     @app.route("/logout")

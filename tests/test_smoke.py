@@ -3068,7 +3068,27 @@ def test_app():
     check("ping 401 branch in the base template",
           'r.status === 401' in body
           and 'location.pathname.startsWith("/login")' in body
-          and 'location.replace("/login?next="' in body, body[:200])
+          and 'location.replace("/login")' in body
+          and "next=" not in body, body[:200])
+    # v0.86.0: signing in always lands on the dashboard — the gate and the
+    # ping-401 branch carry no next param, and neither login redirect
+    # honours one. Order matters: sessions.issue() revokes every other
+    # sid, so the authenticated check and the unauthenticated gate check
+    # run BEFORE the cping login, and client re-logs in after it.
+    r = client.get("/login?next=/settings", follow_redirects=False)
+    check("authenticated /login ignores next", r.status_code == 302
+          and r.headers.get("Location") == "/",
+          r.headers.get("Location", "?"))
+    r = cping.get("/settings", follow_redirects=False)
+    check("gate redirect carries no next", r.status_code == 302
+          and r.headers.get("Location") == "/login",
+          r.headers.get("Location", "?"))
+    r = cping.post("/login", data={"password": "smoke-test-pass"},
+                   follow_redirects=False)
+    check("sign-in lands on the dashboard", r.status_code == 302
+          and r.headers.get("Location") == "/",
+          r.headers.get("Location", "?"))
+    client.post("/login", data={"password": "smoke-test-pass"})  # restore
     # v0.76.7: the ping compares the revision and reloads a view older
     # than the state; pages that don't show check state get null and
     # never compare (the login page is one)

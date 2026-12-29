@@ -66,8 +66,7 @@
       fetch("/api/ping", {cache: "no-store"})
         .then((r) => {
           if (r.status === 401 && !location.pathname.startsWith("/login")) {
-            location.replace("/login?next=" +
-              encodeURIComponent(location.pathname + location.search));
+            location.replace("/login");
             return;
           }
           offlineOverlay.classList.remove("show");

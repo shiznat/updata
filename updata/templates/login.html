@@ -13,7 +13,6 @@
   </p>
   {% if error %}<div class="flash flash-err" style="margin:10px 0">{{ error }}</div>{% endif %}
   <form class="hostform" method="post">
-    <input type="hidden" name="next" value="{{ next or '' }}">
     <div class="fgrid" style="grid-template-columns:1fr">
       <label>Password
         <input type="password" name="password" required autofocus
