@@ -266,16 +266,19 @@ class HaBackend(Backend):
         core_ids = set(CORE_ENTITIES)
         phase1 = [t for t in targets if t not in core_ids]
         phase2 = [t for t in targets if t in core_ids]
+        ok = True
         if phase1:
-            self._install(job, phase1, "non-core" if phase2 else "")
+            ok = self._install(job, phase1, "non-core" if phase2 else "")
             if phase2:
                 self._wait_cleared(job, phase1)
         if phase2:
-            self._install(job, phase2, "core/supervisor" if phase1 else "")
-        job.rc = 0
+            ok = self._install(job, phase2,
+                               "core/supervisor" if phase1 else "") and ok
+        job.rc = 0 if ok else 1
 
-    def _install(self, job, targets, label):
-        """One update.install POST; `label` describes the group for the log."""
+    def _install(self, job, targets, label) -> bool:
+        """One update.install POST; `label` describes the group for the log.
+        Returns False if the request failed, so the job rc reflects it."""
         body = json.dumps({"entity_id": targets})
         what = (label + " ") if label else ""
         try:
@@ -285,8 +288,10 @@ class HaBackend(Backend):
                      % (len(targets), what,
                         "y" if len(targets) == 1 else "ies",
                         ", ".join(targets)))
+            return True
         except Exception as exc:  # noqa: BLE001
             job.line("update.install request failed: %s" % exc)
+            return False
 
     def _wait_cleared(self, job, targets):
         """Poll /api/states until the phase-1 entities stop carrying updates,

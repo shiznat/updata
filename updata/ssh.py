@@ -97,8 +97,10 @@ class SSHHost:
         if m:
             cmd = cmd[m.end():]
         if h.sudo_password:
-            return (f"printf '%s\\n' {q(h.sudo_password)}"
-                    f" | {env}sudo -S -p '' {cmd}")
+            # via a 0600 temp file, not the command line: the password
+            # would otherwise sit visible in `ps` for the whole command
+            return (f"_f=$(mktemp); printf '%s\\n' {q(h.sudo_password)} > \"$_f\"; "
+                    f"{env}sudo -S -p '' {cmd} < \"$_f\"; rm -f \"$_f\"")
         return f"{env}sudo -n {cmd}"
 
     # -- local execution (the self host) ---------------------------------------

@@ -87,13 +87,22 @@ def parse_stats(out: str) -> dict | None:
             in_df = False
             continue
         if s.startswith("cpu "):
-            cpu_samples.append([int(x) for x in s.split()[1:]])
+            try:
+                cpu_samples.append([int(x) for x in s.split()[1:]])
+            except ValueError:
+                continue  # a malformed cpu line shouldn't void the sample
             continue
         if s.startswith("MemTotal:"):
-            mem["total"] = int(s.split()[1])
+            try:
+                mem["total"] = int(s.split()[1])
+            except (IndexError, ValueError):
+                pass
             continue
         if s.startswith("MemAvailable:"):
-            mem["avail"] = int(s.split()[1])
+            try:
+                mem["avail"] = int(s.split()[1])
+            except (IndexError, ValueError):
+                pass
             continue
         m = LOAD_RE.match(s)
         if m and load1 is None:

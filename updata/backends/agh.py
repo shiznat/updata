@@ -151,6 +151,7 @@ class AghBackend(Backend):
         if not names:
             # all-mode: only fire when there is actually something to apply
             new = ""
+            fetch_failed = False
             try:
                 raw = _http_post(self._base + "/control/version.json",
                                  self._auth, timeout=20,
@@ -158,7 +159,15 @@ class AghBackend(Backend):
                 vi = json.loads(raw) or {}
                 new = str(vi.get("new_version") or "")
             except Exception:  # noqa: BLE001
-                pass
+                fetch_failed = True
+            if fetch_failed:
+                # a failed check isn't proof of "up to date" — say so,
+                # so a fleet update-all doesn't report a silent success
+                job.line("could not check for a newer AGH release — "
+                         "version.json unreachable; re-check from the "
+                         "host page")
+                job.rc = 1
+                return
             if not new or _vkey(new) <= _vkey(cur):
                 job.line("AGH is up to date (%s) — nothing to apply" % cur)
                 job.rc = 0

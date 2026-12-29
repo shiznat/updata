@@ -898,12 +898,12 @@ def test_sudo_tagging():
           sh_bare.wrap("DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade",
                        sudo=True)
           == "DEBIAN_FRONTEND=noninteractive sudo -n apt-get -y dist-upgrade")
-    check("wrap: sudo_password uses the printf pipe (no sh -c)",
-          "printf" in sh_priv.wrap("apt-get update", sudo=True)
+    check("wrap: sudo_password feeds via a 0600 temp file (no sh -c)",
+          "mktemp" in sh_priv.wrap("apt-get update", sudo=True)
           and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True)
           and "sh -c" not in sh_priv.wrap("apt-get update", sudo=True))
     check("wrap: sudo_password hoists env before sudo -S",
-          "| DEBIAN_FRONTEND=noninteractive sudo -S"
+          "DEBIAN_FRONTEND=noninteractive sudo -S"
           in sh_priv.wrap("DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade",
                           sudo=True))
     check("wrap: sudo=False beats sudo_password",
@@ -2948,7 +2948,12 @@ def test_app():
             localtime=lambda t=None: time.localtime(_clock[0]))
         _lf = {}
         _sch = {"mode": "schedule", "times": ["06:00"], "pattern": "daily"}
-        check("sched: slot fires at the time", app_mod._sched_due(_sch, _lf))
+        # _sched_due reports due slots; the loop marks them fired only
+        # when a check was actually submitted
+        _due = app_mod._sched_due(_sch, _lf)
+        check("sched: slot fires at the time", bool(_due))
+        for _slot in _due:
+            _lf[_slot] = _clock[0]
         check("sched: no double-fire within the minute",
               not app_mod._sched_due(_sch, _lf))
         _clock[0] = _e610

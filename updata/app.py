@@ -359,21 +359,21 @@ def _sched_day_ok(sched: dict, lt) -> bool:
     return lt.tm_wday in days
 
 
-def _sched_due(sched: dict, last_fire: dict) -> bool:
-    """True when a slot time matches the current local minute and hasn't
-    fired within the last 60s (the loop ticks every 30s, so a slot window
-    spans at most two ticks)."""
+def _sched_due(sched: dict, last_fire: dict) -> list[str]:
+    """Due slot names in the current local minute (not fired within the
+    last 60s — the loop ticks every 30s, so a slot window spans at most
+    two ticks). The caller marks slots fired only once a check is
+    actually submitted, so a slot isn't lost when every host is busy."""
     now = time.time()
     lt = time.localtime(now)
     hm = "%02d:%02d" % (lt.tm_hour, lt.tm_min)
-    due = False
+    due = []
     for slot in sched.get("times") or []:
         if slot != hm or not _sched_day_ok(sched, lt):
             continue
         if now - last_fire.get(slot, 0.0) < 60:
             continue
-        last_fire[slot] = now
-        due = True
+        due.append(slot)
     return due
 
 
@@ -1440,6 +1440,9 @@ def create_app() -> Flask:
             return jsonify(error="auth required"), 401
         return redirect(url_for("login"))
 
+    # per-IP failed sign-in timestamps (login rate limiting)
+    _login_fails: dict[str, list[float]] = {}
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         # v0.86.0: signing in always lands on the dashboard — the gate and
@@ -1451,6 +1454,21 @@ def create_app() -> Flask:
         setup = rec is None
         user = settings.username()
         if request.method == "POST":
+            # slow down repeated failures so a brute force from one
+            # address can't hammer the password check: after 5 misses
+            # in a minute, each attempt waits 2s (invisible when you
+            # type it right the first time)
+            _fails = [t for t in _login_fails.get(request.remote_addr, [])
+                      if time.time() - t < 60]
+            _login_fails[request.remote_addr] = _fails
+            if len(_fails) >= 5:
+                time.sleep(2)
+
+            def _bad(**kw):
+                _login_fails.setdefault(request.remote_addr, []).append(
+                    time.time())
+                return render_template("login.html", **kw), 401
+
             # v0.89.0: the username is required at sign-in too. A missing or
             # wrong one folds into a single 401 — no enumeration oracle; the
             # password error stays distinct because by then the username is
@@ -1481,25 +1499,20 @@ def create_app() -> Flask:
                     settings.set_username(uname)
                     auth.set_username(uname)
             elif uname != user:
-                return render_template(
-                    "login.html", setup=False, user=user,
-                    totp=auth.totp_enabled(),
-                    error="wrong username or password",
-                ), 401
+                return _bad(setup=False, user=user,
+                            totp=auth.totp_enabled(),
+                            error="wrong username or password")
             elif not auth.check(pw):
-                return render_template(
-                    "login.html", setup=False, user=user,
-                    totp=auth.totp_enabled(), error="wrong password",
-                ), 401
+                return _bad(setup=False, user=user,
+                            totp=auth.totp_enabled(), error="wrong password")
             secret = auth.totp_secret()
             if secret:
                 raw = request.form.get("totp_code") or ""
                 if not verify_totp(secret, raw) \
                         and not auth.use_recovery_code(raw):
-                    return render_template(
-                        "login.html", setup=False, user=user,
-                        totp=True, error="invalid 2FA code",
-                    ), 401
+                    return _bad(setup=False, user=user,
+                                totp=True, error="invalid 2FA code")
+            _login_fails.pop(request.remote_addr, None)
             session.clear()
             session["auth"] = True
             session["sid"] = sessions.issue()  # single-session: others revoked
@@ -1794,6 +1807,12 @@ def create_app() -> Flask:
                                        float(f.get("stats_interval") or 60))))
         except ValueError:
             stats_iv = 60
+        # blank bot token = keep the stored one (the form renders it
+        # blank so it never sits in the page source)
+        _cur_tg = next((s for s in (notify.config().get("services") or [])
+                        if s.get("type") == "telegram"), {})
+        _tg_token = (f.get("tg_token") or "").strip() \
+            or _cur_tg.get("bot_token", "")
         cfg = {
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
@@ -1809,7 +1828,7 @@ def create_app() -> Flask:
                  "webhook_url": (f.get("webhook_url") or "").strip(),
                  "enabled": True},
                 {"type": "telegram",
-                 "bot_token": (f.get("tg_token") or "").strip(),
+                 "bot_token": _tg_token,
                  "chat_id": (f.get("tg_chat") or "").strip(),
                  "enabled": True},
             ],
@@ -1859,8 +1878,10 @@ def create_app() -> Flask:
                 continue
             sched = cfg.get("schedule") or {}
             due = False
+            due_slots: list[str] = []
             if sched.get("mode") == "schedule":
-                due = _sched_due(sched, last_fire)
+                due_slots = _sched_due(sched, last_fire)
+                due = bool(due_slots)
             else:
                 try:
                     ih = float(cfg.get("interval_hours") or 0)
@@ -1872,11 +1893,18 @@ def create_app() -> Flask:
                         next_run = now + ih * 3600
                         due = True
             if due:
+                submitted = False
                 for h in store.all():
                     if getattr(h, "self", False):
                         continue
                     if not mgr.active_for_host(h.name):
                         mgr.submit(h.name, "check", job_check, host_obj=h)
+                        submitted = True
+                # only mark the slot fired when a check actually went
+                # out — if every host was busy, the next tick retries
+                if submitted and due_slots:
+                    for slot in due_slots:
+                        last_fire[slot] = time.time()
 
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
