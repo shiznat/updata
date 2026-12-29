@@ -101,8 +101,3 @@ class JobManager:
         if not running:
             return None
         return max(running, key=lambda j: j.started)
-
-    def recent(self, limit: int = 50) -> list[Job]:
-        with self._lock:
-            jobs = list(self.jobs.values())
-        return sorted(jobs, key=lambda j: j.started, reverse=True)[:limit]

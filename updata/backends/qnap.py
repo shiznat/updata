@@ -640,9 +640,9 @@ class QnapBackend(Backend, DockerSockGuard):
             still = []
             for internal, old, want, zpath in pending:
                 cmd = (
-                    f"got=$(/sbin/getcfg {internal} Version -d '' "
+                    f"got=$(/sbin/getcfg {shlex.quote(internal)} Version -d '' "
                     "-f /etc/config/qpkg.conf 2>/dev/null | head -1); "
-                    f'echo "$got|{old}|{want}"'
+                    f'echo "$got|{shlex.quote(old)}|{shlex.quote(want)}"'
                 )
                 _, out, _ = h.run(cmd, timeout=30)
                 parts = out.strip().split("|") if out.strip() else []

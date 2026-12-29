@@ -132,8 +132,8 @@ def _selfupdate_refresh() -> None:
 
 def _selfupdate_poll_loop() -> None:
     while True:
-        time.sleep(300)
         _selfupdate_refresh()
+        time.sleep(300)
 
 
 def _in_container() -> bool:
@@ -1047,9 +1047,10 @@ def create_app() -> Flask:
         # stored order gets corrected on view
         st = states[name]
         if getattr(h, "sort", "security") == "alpha":
-            st.items.sort(key=lambda i: i.name.lower())
+            st.items = sorted(st.items, key=lambda i: i.name.lower())
         else:
-            st.items.sort(key=lambda i: (not i.security, i.name.lower()))
+            st.items = sorted(st.items,
+                              key=lambda i: (not i.security, i.name.lower()))
         return render_template(
             "host.html",
             host=h,
@@ -1880,9 +1881,8 @@ def create_app() -> Flask:
     threading.Thread(target=_scheduler_loop, daemon=True,
                      name="updata-scheduler").start()
 
-    # self-update availability: sync first pass so the first render
-    # already knows, then a 5-minute poll
-    _selfupdate_refresh()
+    # self-update availability: the poll thread refreshes first, then
+    # every 5 minutes — startup no longer blocks on a git fetch
     app.extensions["selfupdate_state"] = _selfupdate_state
     threading.Thread(target=_selfupdate_poll_loop, daemon=True,
                      name="updata-selfupdate-poll").start()

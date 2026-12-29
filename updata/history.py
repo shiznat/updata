@@ -117,6 +117,11 @@ class History:
                 "INSERT INTO events (host, ts, kind, detail) VALUES (?,?,?,?)",
                 (host, time.time(), kind, json.dumps(detail)),
             )
+            # prune: keep at most 180 days of history
+            self._conn.execute(
+                "DELETE FROM events WHERE ts < ?",
+                (time.time() - 180 * 86400,),
+            )
             self._conn.commit()
 
     def recent(self, host: str | None = None, limit: int = 50) -> list[dict]:

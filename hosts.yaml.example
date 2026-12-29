@@ -63,3 +63,11 @@ hosts:
     type: qnap
     key_file: ~/.ssh/id_ed25519
     labels: [nas]
+
+  # AdGuard Home — REST API on agh_port (default 3000); the host's
+  # admin password is used for the HTTP basic-auth endpoints:
+  - name: adguard
+    host: 10.0.0.248
+    type: agh
+    password: yourpassword
+    labels: [dns]
