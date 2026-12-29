@@ -457,8 +457,32 @@ document.querySelectorAll('[data-test]').forEach(btn => {
       </label>
       <p class="dim small" style="margin:6px 0 0">
         Create a webhook in your Discord channel (Channel settings →
-        Integrations → Webhooks). More services (Telegram, …) plug in here —
-        each configured service gets every alert.
+        Integrations → Webhooks). Every configured service below gets
+        every alert.
+      </p>
+      <label style="margin-top:14px">Telegram bot token
+        <input name="tg_token" type="text" placeholder="123456789:AAH...token"
+               value="{{ svc_telegram.bot_token }}" autocomplete="off">
+      </label>
+      <label>Telegram chat ID
+        <input name="tg_chat" type="text" placeholder="-1001234567890 or 123456789"
+               value="{{ svc_telegram.chat_id }}">
+      </label>
+      <p class="dim small" style="margin:6px 0 0">
+        <b>How to set up Telegram notifications:</b><br>
+        1. In Telegram, message <b>@BotFather</b> and send
+        <code>/newbot</code> — pick a name and a username ending in
+        <code>bot</code>. BotFather replies with the <b>bot token</b>
+        (<code>123456789:AAH...</code>) — paste it above.<br>
+        2. Open a chat with your new bot and send it any message (a group
+        works too — add the bot to it first).<br>
+        3. In a browser, open
+        <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code>
+        (swap in your token) and read the <code>chat</code> →
+        <code>id</code> value from the JSON — paste it into <b>Chat ID</b>.
+        Groups and channels have negative ids.<br>
+        4. Save, then hit <b>Send test</b> — a test message should arrive
+        in that chat.
       </p>
     </div>
     <label class="checkline">

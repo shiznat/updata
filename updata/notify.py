@@ -1,10 +1,11 @@
 """Notification services for updata — findings, system alerts, offline.
 
 A *service* is a destination that receives notifications: a Discord webhook
-today, more (Telegram, …) later. Every alert is built as a service-agnostic
+or a Telegram bot today. Every alert is built as a service-agnostic
 `Message` (title + body lines + accent colour) and dispatched to each enabled,
 configured service, which renders it in its own format. Discord delegates the
-webhook POST to NotifyManager.send; a future service would own its transport.
+webhook POST to NotifyManager.send; Telegram owns its own transport (the bot
+API, chunked to the 4096-char message cap).
 
 Noise control: a check produces N findings, but only *high-priority* ones
 count — security updates, kernel updates, pending reboots, QNAP firmware
@@ -15,7 +16,8 @@ once a host has been unreachable for `offline_alerts.after_minutes` and clear
 
 Config lives in data/notify.json (0600, gitignored):
   enabled, interval_hours (0 = manual only),
-  services [{type: discord, webhook_url, enabled}, …],
+  services [{type: discord, webhook_url, enabled} |
+            {type: telegram, bot_token, chat_id, enabled}, …],
   categories {security, kernel, reboot, firmware, qpkg, ha},
   system_alerts {enabled, disk_pct, cpu_pct, cpu_minutes, mem_pct},
   offline_alerts {enabled, after_minutes},
@@ -33,6 +35,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,8 +103,8 @@ class Message:
 # -- services --------------------------------------------------------------------
 # A service renders a Message and delivers it; send() returns (ok, detail).
 # Services register by type_name. Discord delegates the HTTP POST to
-# NotifyManager.send (the webhook transport); a future service such as
-# Telegram would implement its own transport in send().
+# NotifyManager.send (the webhook transport); Telegram implements its own
+# transport in send() — the bot API, chunked to the 4096-char cap.
 
 SERVICES: dict = {}
 
@@ -134,6 +137,75 @@ class DiscordService:
             "footer": {"text": "updata"},
         }
         return self.manager.send(self.webhook_url, [embed])
+
+
+@_register
+class TelegramService:
+    """A Telegram bot chat. Setup: a @BotFather bot token plus the chat id
+    of wherever alerts should land — the settings page walks an end user
+    through both. No embeds on this side: the Message renders as markdown
+    and chunks to the bot API's 4096-char message cap."""
+
+    type_name = "telegram"
+    label = "Telegram bot"
+
+    def __init__(self, cfg: dict, manager):
+        self.cfg = cfg
+        self.manager = manager
+        self.bot_token = (cfg.get("bot_token") or "").strip()
+        self.chat_id = str(cfg.get("chat_id") or "").strip()
+
+    def configured(self) -> bool:
+        return bool(self.bot_token and self.chat_id)
+
+    @staticmethod
+    def render(msg: Message) -> str:
+        """Message -> telegram text: bold title, body below."""
+        parts = []
+        if msg.title:
+            parts.append(f"**{msg.title}**")
+        if msg.body:
+            parts.append(msg.body)
+        return "\n\n".join(parts) or "updata"
+
+    def send(self, msg: Message):
+        if not self.bot_token:
+            return False, "no bot token set"
+        if not self.chat_id:
+            return False, ("no chat id set — message your bot first, then "
+                           "read the chat id from getUpdates")
+        text = self.render(msg)
+        while text:
+            ok, detail = self._post(text[:4096])
+            if not ok:
+                return ok, detail
+            text = text[4096:]
+        return True, "HTTP 200"
+
+    def _post(self, text: str):
+        """One sendMessage call. The bot API answers errors with a JSON
+        body describing them — surface the description in the detail."""
+        url = ("https://api.telegram.org/bot" + self.bot_token
+               + "/sendMessage")
+        payload = json.dumps({"chat_id": self.chat_id, "text": text}).encode()
+        req = urllib.request.Request(
+            url, data=payload,
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "updata"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return (200 <= resp.status < 300), f"HTTP {resp.status}"
+        except urllib.error.HTTPError as exc:
+            desc = ""
+            try:
+                body = json.loads(exc.read().decode("utf-8", "replace"))
+                desc = body.get("description") or ""
+            except Exception:  # noqa: BLE001
+                pass
+            return False, f"HTTP {exc.code}" + (f": {desc}" if desc else "")
+        except Exception as exc:  # noqa: BLE001
+            return False, f"{type(exc).__name__}: {exc}"
 
 
 def _fmt_duration(seconds: float) -> str:

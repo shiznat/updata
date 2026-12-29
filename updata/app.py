@@ -1555,6 +1555,8 @@ def create_app() -> Flask:
         # alerts get their own block
         svc_discord = next((s for s in cfg.get("services", [])
                             if s.get("type") == "discord"), {})
+        svc_telegram = next((s for s in cfg.get("services", [])
+                             if s.get("type") == "telegram"), {})
         # per-host notification tabs: the fleet hosts + the updata host, each
         # pre-filled with its effective (inherited) notification config
         notify_hosts = [self_host] + [h for h in store.all()
@@ -1583,6 +1585,7 @@ def create_app() -> Flask:
             cfg=cfg, state=state, categories=CATEGORIES,
             sa=cfg["system_alerts"], oa=cfg["offline_alerts"],
             svc_discord=svc_discord,
+            svc_telegram=svc_telegram,
             sched_mode=sched_mode, sched_times=sched_times,
             sched_pattern=sched_pattern, sched_days=sched_days,
             notify_hosts=notify_hosts, host_eff=host_eff,
@@ -1776,12 +1779,16 @@ def create_app() -> Flask:
             "stats_interval": stats_iv,
             "idle_stats_interval": _num("idle_stats_interval", 300, 60, 3600),
             "categories": cats,
-            # services: discord is the only one wired up today; the list is
-            # the extension point for more (telegram, …) — every enabled,
-            # configured service receives each alert
+            # services: discord webhook + telegram bot — every enabled,
+            # configured service receives each alert; the list is the
+            # extension point for more
             "services": [
                 {"type": "discord",
                  "webhook_url": (f.get("webhook_url") or "").strip(),
+                 "enabled": True},
+                {"type": "telegram",
+                 "bot_token": (f.get("tg_token") or "").strip(),
+                 "chat_id": (f.get("tg_chat") or "").strip(),
                  "enabled": True},
             ],
             "system_alerts": {

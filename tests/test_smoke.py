@@ -1262,7 +1262,7 @@ def test_notify():
     import tempfile
 
     from updata.backends import CheckResult, UpdateItem
-    from updata.notify import NotifyManager
+    from updata.notify import Message, NotifyManager
 
     result = CheckResult(
         items=[
@@ -1358,6 +1358,51 @@ def test_notify():
     check("test message rendered",
           sent_d and sent_d[0][1][0]["title"] == "updata — test",
           sent_d[0][1][0]["title"] if sent_d else "—")
+
+    # -- telegram service (v0.87.0): bot token + chat id, markdown render,
+    # 4096-char chunking, missing-field refusal
+    from updata.notify import TelegramService
+    nmt = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+    nmt.close()
+    nmt2 = NotifyManager(nmt.name)
+    nmt2.save({"enabled": True, "interval_hours": 0, "categories": cats,
+               "services": [{"type": "telegram", "bot_token": "123:abc-TG",
+                             "chat_id": "-1001234567890", "enabled": True}]})
+    cfg_t = nmt2.config()
+    check("telegram: service stored",
+          any(s.get("type") == "telegram"
+              and s.get("chat_id") == "-1001234567890"
+              for s in cfg_t.get("services", [])),
+          str(cfg_t.get("services")))
+    check("telegram: configured", nmt2.services_configured(cfg_t))
+    tg_posts = []
+    _orig_tg_post = TelegramService._post
+    TelegramService._post = lambda self, text: (
+        tg_posts.append(text), (True, "HTTP 200"))[1]
+    res_t = nmt2.dispatch(NotifyManager.test_message())
+    check("telegram: dispatch ok",
+          len(res_t) == 1 and res_t[0][0] == "telegram" and res_t[0][1],
+          str(res_t))
+    check("telegram: message rendered as markdown",
+          tg_posts and tg_posts[0].startswith("**updata — test**")
+          and "the services work" in tg_posts[0],
+          tg_posts[0] if tg_posts else "—")
+    # the bot API's 4096-char cap: a long body chunks into multiple sends
+    tg_posts.clear()
+    nmt2.dispatch(Message(title="t", lines=["x" * 9000]))
+    check("telegram: chunked at 4096", len(tg_posts) == 3
+          and all(len(p) <= 4096 for p in tg_posts),
+          str([len(p) for p in tg_posts]))
+    # missing fields are refused with a clear detail, not sent
+    nmt3 = NotifyManager(nmt.name)
+    nmt3.save({"enabled": True, "interval_hours": 0, "categories": cats,
+               "services": [{"type": "telegram", "bot_token": "123:abc-TG",
+                             "chat_id": "", "enabled": True}]})
+    res_v = nmt3.dispatch(NotifyManager.test_message())
+    check("telegram: missing chat_id refused",
+          res_v and res_v[0][0] == "telegram" and not res_v[0][1]
+          and "chat id" in res_v[0][2], str(res_v))
+    TelegramService._post = _orig_tg_post
 
     # offline alerts: send, dedupe per outage, recovery re-arms
     nfo = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
@@ -1472,6 +1517,7 @@ def test_notify():
     check("effective_offline: untouched host inherits fleet",
           nmh.effective_offline("fake").get("after_minutes") == 5)
     Path(nfh.name).unlink()
+    Path(nmt.name).unlink()
     Path(nfile2.name).unlink()
     Path(nfo.name).unlink()
     Path(nfile.name).unlink()
@@ -1562,6 +1608,10 @@ def test_settings():
     check("footer corrected", "Everything except" in body
           and "UPDATA_STATE" in body)
     check("settings shows username", 'value="admin"' in body)
+    # telegram service block (v0.87.0): fields + end-user setup guide
+    check("telegram: setup block on the settings page",
+          'name="tg_token"' in body and 'name="tg_chat"' in body
+          and "BotFather" in body and "getUpdates" in body)
 
     # accent theme (v0.72.0): swatches, instant switch, unknown rejected
     check("accent: six swatches render", body.count('class="accent-dot') == 6,
