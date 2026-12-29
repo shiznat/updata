@@ -1229,14 +1229,17 @@ def test_auth():
     check("gate redirects to login",
           r.status_code == 302 and "/login" in r.headers.get("Location", ""), str(r.status_code))
     r = c.get("/login")
-    check("setup page on first run", "Set a password" in r.get_data(as_text=True))
-    r = c.post("/login", data={"password": "short", "password2": "first-run-pass"})
+    check("setup page on first run", "Set up" in r.get_data(as_text=True))
+    check("setup page asks for a username",
+          'name="username"' in r.get_data(as_text=True)
+          and 'value="admin"' in r.get_data(as_text=True))
+    r = c.post("/login", data={"username": "admin", "password": "short", "password2": "first-run-pass"})
     check("short pw rejected", r.status_code == 400
           and "at least 8" in r.get_data(as_text=True))
-    r = c.post("/login", data={"password": "smoke-test-pass", "password2": "mismatch"},
+    r = c.post("/login", data={"username": "admin", "password": "smoke-test-pass", "password2": "mismatch"},
                follow_redirects=True)
     check("mismatch rejected", "do not match" in r.get_data(as_text=True))
-    r = c.post("/login", data={"password": "smoke-test-pass", "password2": "smoke-test-pass"},
+    r = c.post("/login", data={"username": "smokeadmin", "password": "smoke-test-pass", "password2": "smoke-test-pass"},
                follow_redirects=True)
     check("setup signs in", r.status_code == 200
           and "Dashboard" in r.get_data(as_text=True))
@@ -1246,7 +1249,7 @@ def test_auth():
     check("logout redirects", r.status_code == 302)
     r = c.get("/")
     check("gate again after logout", r.status_code == 302)
-    r = c.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    r = c.post("/login", data={"username": "smokeadmin", "password": "smoke-test-pass"}, follow_redirects=True)
     check("re-login", "Dashboard" in r.get_data(as_text=True))
     # sign out from anywhere (v0.88.0): topbar button on every page,
     # hidden on the login screen itself
@@ -1262,8 +1265,16 @@ def test_auth():
     c2 = app2.test_client()
     r = c2.get("/api/host/only/active")
     check("api 401 unauthenticated", r.status_code == 401, str(r.status_code))
-    r = c2.post("/login", data={"password": "wrong"})
+    r = c2.post("/login", data={"username": "smokeadmin", "password": "wrong"})
     check("wrong password 401", r.status_code == 401, str(r.status_code))
+    # username required at sign-in (v0.89.0): a wrong or missing username
+    # folds into one 401 — and the pre-rename default no longer works
+    r = c2.post("/login", data={"username": "admin", "password": "wrong"})
+    check("wrong username 401", r.status_code == 401
+          and "wrong username or password" in r.get_data(as_text=True))
+    r = c2.post("/login", data={"username": "admin", "password": "smoke-test-pass"})
+    check("missing username 401", r.status_code == 401
+          and "wrong username or password" in r.get_data(as_text=True))
     Path(hosts_tmp.name).unlink()
 
 
@@ -1589,7 +1600,7 @@ def test_settings():
     app.testing = True
     c = app.test_client()
     pw = "smoke-test-pass"
-    c.post("/login", data={"password": pw})
+    c.post("/login", data={"username": "admin", "password": pw})
 
     r = c.get("/settings")
     check("settings page 200", r.status_code == 200)
@@ -1670,7 +1681,7 @@ def test_settings():
     body = r.get_data(as_text=True)
     check("password change killed session", "Sign in" in body
           and "account saved" not in body, body[:200])
-    r = c.post("/login", data={"password": np456}, follow_redirects=True)
+    r = c.post("/login", data={"username": "youruser", "password": np456}, follow_redirects=True)
     check("password changed via settings",
           "Dashboard" in r.get_data(as_text=True))
 
@@ -2107,7 +2118,7 @@ def test_app():
     client = app.test_client()
 
     # auth: UPDATA_PASSWORD bootstrapped the store; log in first
-    r = client.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    r = client.post("/login", data={"username": "admin", "password": "smoke-test-pass"}, follow_redirects=True)
     check("login", r.status_code == 200
           and "Dashboard" in r.get_data(as_text=True))
 
@@ -3143,12 +3154,12 @@ def test_app():
     check("gate redirect carries no next", r.status_code == 302
           and r.headers.get("Location") == "/login",
           r.headers.get("Location", "?"))
-    r = cping.post("/login", data={"password": "smoke-test-pass"},
+    r = cping.post("/login", data={"username": "admin", "password": "smoke-test-pass"},
                    follow_redirects=False)
     check("sign-in lands on the dashboard", r.status_code == 302
           and r.headers.get("Location") == "/",
           r.headers.get("Location", "?"))
-    client.post("/login", data={"password": "smoke-test-pass"})  # restore
+    client.post("/login", data={"username": "admin", "password": "smoke-test-pass"})  # restore
     # v0.76.7: the ping compares the revision and reloads a view older
     # than the state; pages that don't show check state get null and
     # never compare (the login page is one)
@@ -3184,9 +3195,9 @@ def test_app():
           and "/login" in r.headers.get("Location", ""), str(r.status_code))
     r = c2.get("/login")
     check("login page (configured)", "Sign in" in r.get_data(as_text=True))
-    r = c2.post("/login", data={"password": "wrong"})
+    r = c2.post("/login", data={"username": "admin", "password": "wrong"})
     check("wrong password 401", r.status_code == 401, str(r.status_code))
-    r = c2.post("/login", data={"password": "smoke-test-pass"}, follow_redirects=True)
+    r = c2.post("/login", data={"username": "admin", "password": "smoke-test-pass"}, follow_redirects=True)
     check("login ok", "Dashboard" in r.get_data(as_text=True))
     r = c2.post("/account", data={"old": "wrong-old", "new": "newpass-123",
                                   "new2": "newpass-123"})
@@ -3197,7 +3208,7 @@ def test_app():
     r = c2.get("/logout")
     check("logout redirects", r.status_code == 302)
     c3 = app.test_client()
-    r = c3.post("/login", data={"password": "newpass-123"}, follow_redirects=True)
+    r = c3.post("/login", data={"username": "admin", "password": "newpass-123"}, follow_redirects=True)
     check("login with new password", "Dashboard" in r.get_data(as_text=True))
     r = c3.get("/api/host/fake/active")
     check("api works when authenticated", r.status_code == 200)
@@ -3215,7 +3226,7 @@ def test_app():
     check("current session alive", r.status_code == 200)
     # main client re-logins for the MFA block (its session was revoked)
     mfa_pw = "newpass-123"
-    r = client.post("/login", data={"password": mfa_pw}, follow_redirects=True)
+    r = client.post("/login", data={"username": "admin", "password": mfa_pw}, follow_redirects=True)
     check("re-login after session kill", "Dashboard" in r.get_data(as_text=True))
 
     # -- MFA: enroll via settings, verify a code, re-login with 2FA --
@@ -3257,21 +3268,21 @@ def test_app():
           'name="totp_code"' in r.get_data(as_text=True))
     cur = _totp_code(rec["totp_secret"])
     bad = "000000" if cur != "000000" else "111111"
-    r = client.post("/login", data={"password": mfa_pw, "totp_code": bad})
+    r = client.post("/login", data={"username": "admin", "password": mfa_pw, "totp_code": bad})
     check("wrong code 401", r.status_code == 401
           and "invalid 2FA code" in r.get_data(as_text=True),
           str(r.status_code))
     # a recovery code stands in for a 2FA code (and is consumed)
-    r = client.post("/login", data={"password": mfa_pw,
+    r = client.post("/login", data={"username": "admin", "password": mfa_pw,
                                     "totp_code": shown[0]},
                     follow_redirects=True)
     check("recovery code login", r.status_code == 200
           and "Dashboard" in r.get_data(as_text=True))
     client.get("/logout")
-    r = client.post("/login", data={"password": mfa_pw,
+    r = client.post("/login", data={"username": "admin", "password": mfa_pw,
                                     "totp_code": shown[0]})
     check("recovery code consumed", r.status_code == 401, str(r.status_code))
-    r = client.post("/login", data={"password": mfa_pw, "totp_code": cur},
+    r = client.post("/login", data={"username": "admin", "password": mfa_pw, "totp_code": cur},
                     follow_redirects=True)
     check("correct code logs in", r.status_code == 200
           and "Dashboard" in r.get_data(as_text=True))
@@ -3588,7 +3599,7 @@ def test_hosts():
     app.testing = True
     client = app.test_client()
     # auth: password bootstrapped from UPDATA_PASSWORD
-    client.post("/login", data={"password": "smoke-test-pass"})
+    client.post("/login", data={"username": "admin", "password": "smoke-test-pass"})
 
     r = client.get("/hosts/new")
     check("host form has the update-order select",
@@ -3838,7 +3849,7 @@ def test_auto_update():
     app = app_mod.create_app()
     app.testing = True
     client = app.test_client()
-    client.post("/login", data={"password": pw})
+    client.post("/login", data={"username": "admin", "password": pw})
 
     autohost = next(h for h in load_hosts(tmp.name) if h.name == "autohost")
     check("yaml: auto flags loaded",
@@ -3978,7 +3989,7 @@ def test_container_card():
         app.extensions["selfupdate_state"]["behind"] = True
         app.testing = True
         client = app.test_client()
-        client.post("/login", data={"password": pw})
+        client.post("/login", data={"username": "admin", "password": pw})
         return client
 
     # bare metal: the card keeps Check + Update updata + the chips
@@ -4086,7 +4097,7 @@ def test_selfreboot():
         app = app_mod.create_app()
         app.testing = True
         client = app.test_client()
-        client.post("/login", data={"password": pw})
+        client.post("/login", data={"username": "admin", "password": pw})
 
         r = client.post("/h/selfbox/reboot")
         rid = r.get_json()["job"]["id"]
@@ -4238,7 +4249,7 @@ def test_selfupdate():
         app = app_mod.create_app()
         app.testing = True
         client = app.test_client()
-        client.post("/login", data={"password": pw})
+        client.post("/login", data={"username": "admin", "password": pw})
 
         # -- dashboard: runner panel, self host off the grid --
         # v0.81.0: pin "behind" like the other selfupdate tests — the slot
@@ -4326,7 +4337,7 @@ def test_selfupdate():
         app2 = app_mod.create_app()
         app2.testing = True
         c2 = app2.test_client()
-        c2.post("/login", data={"password": pw})
+        c2.post("/login", data={"username": "admin", "password": pw})
         jobs = c2.post("/api/check-all").get_json()["jobs"]
         check("check-all skips self host",
               all(j["host"] != "updata" for j in jobs),
@@ -4434,7 +4445,7 @@ def test_state():
     app = app_mod.create_app()
     app.testing = True
     client = app.test_client()
-    client.post("/login", data={"password": pw})
+    client.post("/login", data={"username": "admin", "password": pw})
     client.post("/h/persist/check")
     for _ in range(50):
         r = client.get("/api/host/persist/active")
@@ -4465,7 +4476,7 @@ def test_state():
     check("restart: items are UpdateItems",
           all(isinstance(i, UpdateItem) for i in st2["persist"].items))
     c2 = app2.test_client()
-    c2.post("/login", data={"password": pw})
+    c2.post("/login", data={"username": "admin", "password": pw})
     body = c2.get("/h/persist").get_data(as_text=True)
     check("restart: host page shows items", "libssl3" in body)
     check("restart: reboot banner", "Reboot required" in body)
@@ -5103,7 +5114,7 @@ def test_agh():
     app3 = app_mod.create_app()
     app3.testing = True
     c = app3.test_client()
-    c.post("/login", data={"password": "agh-smoke-pass"})
+    c.post("/login", data={"username": "admin", "password": "agh-smoke-pass"})
     r = c.get("/")
     body = r.get_data(as_text=True)
     check("agh card renders", r.status_code == 200 and "agh-box" in body
@@ -5173,7 +5184,7 @@ def test_core_restart():
     app.testing = True
     app.extensions["selfupdate_state"]["behind"] = True
     c = app.test_client()
-    c.post("/login", data={"password": pw})
+    c.post("/login", data={"username": "admin", "password": pw})
 
     states = app.extensions["states"]
     store = app.extensions["store"]
@@ -5589,7 +5600,7 @@ def test_auto_restart():
     app.testing = True
     app.extensions["selfupdate_state"]["behind"] = True
     c = app.test_client()
-    c.post("/login", data={"password": pw})
+    c.post("/login", data={"username": "admin", "password": pw})
 
     arc = app.extensions["auto_restart_chain"]
     states = app.extensions["states"]

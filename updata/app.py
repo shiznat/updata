@@ -1450,20 +1450,41 @@ def create_app() -> Flask:
         setup = rec is None
         user = settings.username()
         if request.method == "POST":
+            # v0.89.0: the username is required at sign-in too. A missing or
+            # wrong one folds into a single 401 — no enumeration oracle; the
+            # password error stays distinct because by then the username is
+            # verified, so nothing new leaks.
+            uname = (request.form.get("username") or "").strip()
             pw = request.form.get("password") or ""
             if setup:
+                if not uname:
+                    return render_template(
+                        "login.html", setup=True, user=uname or user,
+                        error="username is required",
+                    ), 400
                 pw2 = request.form.get("password2") or ""
                 if len(pw) < 8:
                     return render_template(
-                        "login.html", setup=True, user=user,
+                        "login.html", setup=True, user=uname or user,
                         error="password must be at least 8 characters",
                     ), 400
                 if pw != pw2:
                     return render_template(
-                        "login.html", setup=True, user=user,
+                        "login.html", setup=True, user=uname or user,
                         error="passwords do not match",
                     ), 400
                 auth.set_password(pw)
+                # first run picks the admin name — set_password writes
+                # auth.json with the default user, so sync both stores after
+                if uname != user:
+                    settings.set_username(uname)
+                    auth.set_username(uname)
+            elif uname != user:
+                return render_template(
+                    "login.html", setup=False, user=user,
+                    totp=auth.totp_enabled(),
+                    error="wrong username or password",
+                ), 401
             elif not auth.check(pw):
                 return render_template(
                     "login.html", setup=False, user=user,

@@ -3,19 +3,25 @@
 {% block topbar %}{% endblock %}
 {% block content %}
 <div class="loginbox">
-  <h1>{% if setup %}Set a password{% else %}Sign in{% endif %}</h1>
+  <h1>{% if setup %}Set up{% else %}Sign in{% endif %}</h1>
   <p class="dim small">
     {% if setup %}
-      First run — choose the admin password for this updata instance.
+      First run — choose the admin username and password for this updata instance.
     {% else %}
-      This instance is password-protected. User: <b class="mono">{{ user }}</b>.
+      This instance is password-protected.
     {% endif %}
   </p>
   {% if error %}<div class="flash flash-err" style="margin:10px 0">{{ error }}</div>{% endif %}
   <form class="hostform" method="post">
     <div class="fgrid" style="grid-template-columns:1fr">
+      <label>Username
+        <input type="text" name="username" value="{{ user }}" required
+               autocomplete="username"
+               {% if setup %}autofocus{% endif %}>
+      </label>
       <label>Password
-        <input type="password" name="password" required autofocus
+        <input type="password" name="password" required
+               {% if not setup %}autofocus{% endif %}
                autocomplete="{% if setup %}new-password{% else %}current-password{% endif %}">
       </label>
       {% if totp %}
@@ -31,7 +37,7 @@
       {% endif %}
     </div>
     <div class="form-actions">
-      <button class="btn" type="submit">{% if setup %}Set password &amp; sign in{% else %}Sign in{% endif %}</button>
+      <button class="btn" type="submit">{% if setup %}Set up &amp; sign in{% else %}Sign in{% endif %}</button>
     </div>
   </form>
 </div>
