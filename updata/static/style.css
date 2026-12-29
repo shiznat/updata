@@ -543,3 +543,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .oo-mark { color: var(--accent); margin-bottom: 14px; }
 #offline-overlay h1 { font-size: 22px; margin: 0 0 8px; }
 #offline-overlay p { margin: 0 0 20px; }
+
+/* scheduled checks: day/time mode rows (v0.85.0) */
+.sched-time-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+#sched-custom label { margin-right: 10px; white-space: nowrap; }

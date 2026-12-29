@@ -2844,6 +2844,89 @@ def test_app():
           and 'value="12' in r.get_data(as_text=True))
     check("stats interval round-trip", 'value="30' in r.get_data(as_text=True))
 
+    # -- scheduled checks (v0.85.0): day/time mode -------------------------
+    # unit-level: day patterns and slot matching
+    import types
+    import datetime as _dt
+    lt_tue = types.SimpleNamespace(tm_wday=1, tm_year=2026, tm_mon=12, tm_mday=29)
+    lt_sat = types.SimpleNamespace(tm_wday=5, tm_year=2026, tm_mon=12, tm_mday=26)
+    check("sched: daily matches any day",
+          app_mod._sched_day_ok({"pattern": "daily"}, lt_tue))
+    check("sched: weekdays gate",
+          app_mod._sched_day_ok({"pattern": "weekdays"}, lt_tue)
+          and not app_mod._sched_day_ok({"pattern": "weekdays"}, lt_sat))
+    check("sched: weekends gate",
+          app_mod._sched_day_ok({"pattern": "weekends"}, lt_sat)
+          and not app_mod._sched_day_ok({"pattern": "weekends"}, lt_tue))
+    check("sched: custom day set",
+          app_mod._sched_day_ok({"pattern": "custom", "days": [1, 3]}, lt_tue)
+          and not app_mod._sched_day_ok({"pattern": "custom", "days": [2, 4]}, lt_tue))
+    _ord = _dt.date(2026, 12, 29).toordinal()
+    check("sched: every2 parity",
+          app_mod._sched_day_ok({"pattern": "every2", "anchor": _ord}, lt_tue)
+          and not app_mod._sched_day_ok({"pattern": "every2", "anchor": _ord - 1}, lt_tue))
+    # slot matching: fake the clock at local 06:00:30
+    _e600 = time.mktime((2026, 12, 29, 6, 0, 30, 0, 0, -1))
+    _e610 = time.mktime((2026, 12, 29, 6, 1, 30, 0, 0, -1))
+    _e600d2 = time.mktime((2026, 12, 30, 6, 0, 30, 0, 0, -1))
+    _orig_time = app_mod.time
+    try:
+        _clock = [_e600]
+        app_mod.time = types.SimpleNamespace(
+            time=lambda: _clock[0],
+            localtime=lambda t=None: time.localtime(_clock[0]))
+        _lf = {}
+        _sch = {"mode": "schedule", "times": ["06:00"], "pattern": "daily"}
+        check("sched: slot fires at the time", app_mod._sched_due(_sch, _lf))
+        check("sched: no double-fire within the minute",
+              not app_mod._sched_due(_sch, _lf))
+        _clock[0] = _e610
+        check("sched: other minute doesn't match",
+              not app_mod._sched_due(_sch, _lf))
+        _clock[0] = _e600d2
+        check("sched: next day fires again", app_mod._sched_due(_sch, _lf))
+    finally:
+        app_mod.time = _orig_time
+    # save round-trip through the UI — junk times filtered, days stored
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "sched_mode": "schedule",
+        "sched_times": ["06:00", "18:30", "25:99", ""],
+        "sched_pattern": "weekdays",
+        "sched_days": ["1", "3"],
+    }, follow_redirects=True)
+    check("schedule saved", "saved" in r.get_data(as_text=True))
+    _sc = _json.loads(Path(notifyfile.name).read_text()).get("schedule", {})
+    check("schedule: stored spec",
+          _sc.get("mode") == "schedule" and _sc.get("times") == ["06:00", "18:30"]
+          and _sc.get("pattern") == "weekdays" and _sc.get("days") == [1, 3],
+          str(_sc))
+    body = client.get("/settings").get_data(as_text=True)
+    check("schedule: UI round-trip",
+          'value="schedule" selected' in body
+          and 'name="sched_times" value="06:00"' in body
+          and 'name="sched_times" value="18:30"' in body
+          and 'value="weekdays" selected' in body
+          and re.search(r'name="sched_days" value="1"\s+checked', body) is not None,
+          "—")
+    # every2 stamps a parity anchor on save
+    r = client.post("/notifications", data={
+        "webhook_url": "https://discord.example.test/hook2",
+        "enabled": "on", "interval_hours": "12", "stats_interval": "30",
+        "cat_security": "on", "cat_kernel": "on", "cat_reboot": "on",
+        "cat_firmware": "on", "cat_qpkg": "on",
+        "sched_mode": "schedule", "sched_times": ["06:00"],
+        "sched_pattern": "every2",
+    }, follow_redirects=True)
+    check("every2 save", "saved" in r.get_data(as_text=True))
+    _sc2 = _json.loads(Path(notifyfile.name).read_text()).get("schedule", {})
+    check("every2: anchor stamped on save",
+          _sc2.get("pattern") == "every2"
+          and _sc2.get("anchor") == _dt.date.today().toordinal(), str(_sc2))
+
     # stats interval clamps into 15..3600
     r = client.post("/notifications", data={
         "webhook_url": "https://discord.example.test/hook2",

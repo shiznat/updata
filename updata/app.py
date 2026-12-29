@@ -1,8 +1,10 @@
 """Flask app: dashboard, host detail, host management, reboots, job API."""
 
+import datetime
 import getpass
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -324,6 +326,55 @@ def auto_update_targets(host, result) -> list[str]:
     if not sel:
         return [i.name for i in items]
     return [i.name for i in items if _origin_matches(i.origin, sel)]
+
+
+# -- scheduled-check helpers (v0.85.0) --------------------------------------
+# Two scheduling modes live in the notify config: the original interval
+# ("every N hours") and day/time mode — fixed local times × a day pattern
+# (daily / every 2 days / weekdays / weekends / a custom day set). The
+# scheduler loop ticks every 30s and asks these.
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _sched_day_ok(sched: dict, lt) -> bool:
+    """Does the day `lt` (a time.struct_time) match the schedule's pattern?"""
+    pat = sched.get("pattern") or "daily"
+    if pat == "daily":
+        return True
+    if pat == "weekdays":
+        return lt.tm_wday < 5
+    if pat == "weekends":
+        return lt.tm_wday >= 5
+    if pat == "every2":
+        # parity of the calendar day against the anchor saved with the
+        # pattern — every 2 days counts from the day it was chosen
+        anchor = int(sched.get("anchor") or 0)
+        ordinal = datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday).toordinal()
+        return (ordinal - anchor) % 2 == 0
+    # custom: an explicit Mon=0..Sun=6 set
+    days = sched.get("days")
+    if not isinstance(days, list) or not days:
+        return False
+    return lt.tm_wday in days
+
+
+def _sched_due(sched: dict, last_fire: dict) -> bool:
+    """True when a slot time matches the current local minute and hasn't
+    fired within the last 60s (the loop ticks every 30s, so a slot window
+    spans at most two ticks)."""
+    now = time.time()
+    lt = time.localtime(now)
+    hm = "%02d:%02d" % (lt.tm_hour, lt.tm_min)
+    due = False
+    for slot in sched.get("times") or []:
+        if slot != hm or not _sched_day_ok(sched, lt):
+            continue
+        if now - last_fire.get(slot, 0.0) < 60:
+            continue
+        last_fire[slot] = now
+        due = True
+    return due
 
 
 def create_app() -> Flask:
@@ -1498,6 +1549,13 @@ def create_app() -> Flask:
             st["counts_s"] = (
                 ", ".join(f"{n} {k}" for k, n in st.get("counts", {}).items()) or "—"
             )
+        # scheduled checks (v0.85.0): interval mode or day/time mode
+        sched = cfg.get("schedule") or {}
+        sched_mode = ("schedule" if sched.get("mode") == "schedule"
+                      else "interval")
+        sched_times = sched.get("times") or [""]
+        sched_pattern = sched.get("pattern") or "daily"
+        sched_days = sched.get("days") or []
         # the discord service's config feeds the settings form; offline
         # alerts get their own block
         svc_discord = next((s for s in cfg.get("services", [])
@@ -1530,6 +1588,8 @@ def create_app() -> Flask:
             cfg=cfg, state=state, categories=CATEGORIES,
             sa=cfg["system_alerts"], oa=cfg["offline_alerts"],
             svc_discord=svc_discord,
+            sched_mode=sched_mode, sched_times=sched_times,
+            sched_pattern=sched_pattern, sched_days=sched_days,
             notify_hosts=notify_hosts, host_eff=host_eff,
             host_cats=host_cats,
             # the endpoint-access guide lives in the settings access tab
@@ -1692,6 +1752,23 @@ def create_app() -> Flask:
                 raise ValueError
         except ValueError:
             interval = 0
+        # -- scheduled checks (v0.85.0): mode, slot times, day pattern ---
+        sched_mode = f.get("sched_mode")
+        if sched_mode not in ("interval", "schedule"):
+            sched_mode = "interval"
+        times = sorted({t.strip() for t in f.getlist("sched_times")
+                        if _TIME_RE.match((t or "").strip())})
+        pattern = f.get("sched_pattern") or "daily"
+        if pattern not in ("daily", "every2", "weekdays", "weekends",
+                           "custom"):
+            pattern = "daily"
+        days = sorted({int(d) for d in f.getlist("sched_days")
+                       if d.isdigit() and 0 <= int(d) <= 6})
+        sched = {"mode": sched_mode, "times": times,
+                 "pattern": pattern, "days": days}
+        if pattern == "every2":
+            # parity anchor — every 2 days counts from the day saved
+            sched["anchor"] = datetime.date.today().toordinal()
         try:
             stats_iv = int(max(15, min(3600,
                                        float(f.get("stats_interval") or 60))))
@@ -1700,6 +1777,7 @@ def create_app() -> Flask:
         cfg = {
             "enabled": f.get("enabled") == "on",
             "interval_hours": interval,
+            "schedule": sched,
             "stats_interval": stats_iv,
             "idle_stats_interval": _num("idle_stats_interval", 300, 60, 3600),
             "categories": cats,
@@ -1740,23 +1818,36 @@ def create_app() -> Flask:
                 + "#notifications")
         return redirect(url_for("settings_page", msg="saved") + "#notifications")
 
-    # -- scheduled checks (interval_hours > 0) -------------------------------------------
+    # -- scheduled checks --------------------------------------------------
+    # Two modes: interval (every N hours — the original) and day/time
+    # (fixed local times × a day pattern). The loop ticks every 30s either
+    # way; interval mode keeps its first-tick-fires behaviour.
 
     def _scheduler_loop() -> None:
-        """Every 30s: if interval_hours > 0 and due, check all idle hosts."""
+        """Every 30s: fire due scheduled checks across idle hosts."""
         next_run = 0.0
+        last_fire: dict = {}
         while True:
             time.sleep(30)
             try:
-                ih = float(notify.config().get("interval_hours") or 0)
+                cfg = notify.config()
             except Exception:  # noqa: BLE001
                 continue
-            if ih <= 0:
-                next_run = 0.0
-                continue
-            now = time.time()
-            if now >= next_run:
-                next_run = now + ih * 3600
+            sched = cfg.get("schedule") or {}
+            due = False
+            if sched.get("mode") == "schedule":
+                due = _sched_due(sched, last_fire)
+            else:
+                try:
+                    ih = float(cfg.get("interval_hours") or 0)
+                except (TypeError, ValueError):
+                    ih = 0.0
+                if ih > 0:
+                    now = time.time()
+                    if now >= next_run:
+                        next_run = now + ih * 3600
+                        due = True
+            if due:
                 for h in store.all():
                     if getattr(h, "self", False):
                         continue

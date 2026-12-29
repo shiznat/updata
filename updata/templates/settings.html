@@ -465,14 +465,54 @@ document.querySelectorAll('[data-test]').forEach(btn => {
       <input type="checkbox" name="enabled" {% if cfg.enabled %}checked{% endif %}>
       notifications enabled
     </label>
-    <label>Scheduled checks — interval in hours <span class="dim">(0 = manual only)</span>
-      <input name="interval_hours" type="number" step="0.5" min="0" value="{{ cfg.interval_hours }}">
+    <label>Scheduled checks
+      <select name="sched_mode" id="sched-mode">
+        <option value="interval" {% if sched_mode == "interval" %}selected{% endif %}>Interval — every N hours</option>
+        <option value="schedule" {% if sched_mode == "schedule" %}selected{% endif %}>Days &amp; times</option>
+      </select>
     </label>
+    <div id="sched-interval" {% if sched_mode != "interval" %}hidden{% endif %}>
+      <label>Interval in hours <span class="dim">(0 = manual only)</span>
+        <input name="interval_hours" type="number" step="0.5" min="0" value="{{ cfg.interval_hours }}">
+      </label>
+      <p class="dim small" style="margin:6px 0 0">
+        Checks run at this rate around the clock — open UI or not — and
+        findings notify through your services.
+      </p>
+    </div>
+    <div id="sched-days" {% if sched_mode != "schedule" %}hidden{% endif %}>
+      <span class="dim small">Run at (local time):</span>
+      <div id="sched-times">
+        {% for t in sched_times %}
+        <div class="sched-time-row">
+          <input type="time" name="sched_times" value="{{ t }}">
+          <button type="button" class="btn small sched-rm">Remove</button>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="button" class="btn small" id="sched-add">+ Add another time</button>
+      <label>Days
+        <select name="sched_pattern" id="sched-pattern">
+          {% for val, lab in [("daily", "Every day"), ("every2", "Every 2 days"), ("weekdays", "Weekdays (Mon–Fri)"), ("weekends", "Weekends (Sat–Sun)"), ("custom", "Custom days…")] %}
+          <option value="{{ val }}" {% if val == sched_pattern %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div id="sched-custom" {% if sched_pattern != "custom" %}hidden{% endif %}>
+        {% for i, dn in [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")] %}
+        <label class="inline"><input type="checkbox" name="sched_days" value="{{ i }}"
+               {% if i in sched_days %}checked{% endif %}> {{ dn }}</label>
+        {% endfor %}
+      </div>
+      <p class="dim small" style="margin:6px 0 0">
+        Checks run at these times on the chosen days — open UI or not — and
+        findings notify through your services. Every 2 days counts from the
+        day this was saved.
+      </p>
+    </div>
     <p class="dim small" style="margin:6px 0 0">
-      Checks run at this rate around the clock — open UI or not — and
-      findings notify through your services. For an on-demand pass, use
-      <b>Check all</b> on the dashboard or <b>Check for updates</b> on a
-      host page.
+      For an on-demand pass, use <b>Check all</b> on the dashboard or
+      <b>Check for updates</b> on a host page.
     </p>
   </div>
 
@@ -534,6 +574,48 @@ document.querySelectorAll(".settings-tab").forEach(function (btn) {
   if (btn) btn.click();
   var el = document.getElementById(h);
   if (el && el.offsetParent !== null) el.scrollIntoView();
+})();
+(function () {
+  // scheduled checks (v0.85.0): mode switch, day-pattern switch, time rows
+  var mode = document.getElementById("sched-mode");
+  if (!mode) return;
+  var iv = document.getElementById("sched-interval");
+  var dy = document.getElementById("sched-days");
+  function syncMode() {
+    iv.hidden = mode.value !== "interval";
+    dy.hidden = mode.value !== "schedule";
+  }
+  mode.addEventListener("change", syncMode);
+  syncMode();
+  var pat = document.getElementById("sched-pattern");
+  var custom = document.getElementById("sched-custom");
+  function syncPat() { custom.hidden = pat.value !== "custom"; }
+  pat.addEventListener("change", syncPat);
+  syncPat();
+  var rows = document.getElementById("sched-times");
+  document.getElementById("sched-add").addEventListener("click", function () {
+    var row = document.createElement("div");
+    row.className = "sched-time-row";
+    var inp = document.createElement("input");
+    inp.type = "time";
+    inp.name = "sched_times";
+    var rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn small sched-rm";
+    rm.textContent = "Remove";
+    row.appendChild(inp);
+    row.appendChild(rm);
+    rows.appendChild(row);
+  });
+  rows.addEventListener("click", function (e) {
+    if (!e.target.classList.contains("sched-rm")) return;
+    var row = e.target.closest(".sched-time-row");
+    if (rows.querySelectorAll(".sched-time-row").length > 1) {
+      row.remove();
+    } else {
+      row.querySelector("input").value = "";
+    }
+  });
 })();
 </script>
 
