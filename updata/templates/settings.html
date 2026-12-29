@@ -500,7 +500,7 @@ document.querySelectorAll('[data-test]').forEach(btn => {
       </label>
       <div id="sched-custom" {% if sched_pattern != "custom" %}hidden{% endif %}>
         {% for i, dn in [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")] %}
-        <label class="inline"><input type="checkbox" name="sched_days" value="{{ i }}"
+        <label class="checkline"><input type="checkbox" name="sched_days" value="{{ i }}"
                {% if i in sched_days %}checked{% endif %}> {{ dn }}</label>
         {% endfor %}
       </div>
