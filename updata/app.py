@@ -164,6 +164,7 @@ class HostState:
     reboot_pkgs: list = field(default_factory=list)
     restart_pending: bool = False  # HA: an applied update needs a restart
     restart_kind: str = "host"  # "host" | "core" — which restart is pending
+    restart_flagged_at: float | None = None  # when the flag was raised
     seen: list = field(default_factory=list)  # [name, kind, origin] triples ever seen
     system: dict | None = None  # latest stats snapshot (sampler thread)
 
@@ -381,6 +382,7 @@ def create_app() -> Flask:
         st.reboot_pkgs = d.get("reboot_pkgs") or []
         st.restart_pending = bool(d.get("restart_pending"))
         st.restart_kind = d.get("restart_kind") or "host"
+        st.restart_flagged_at = d.get("restart_flagged_at")
         st.seen = [list(p) for p in d.get("seen") or []
                    if isinstance(p, list) and len(p) in (2, 3)]
     app.extensions["states"] = states
@@ -458,6 +460,7 @@ def create_app() -> Flask:
     def store_result(job, host: Host, result: CheckResult) -> None:
         st = states[host.name]
         old_items = st.items  # previous listing — drop detection below
+        prev_checked = st.checked_at  # v0.84.0: baseline for flag staleness
         st.items = result.items
         st.info = result.info
         st.error = result.error
@@ -486,8 +489,34 @@ def create_app() -> Flask:
                 if not st.restart_pending:
                     st.restart_pending = True
                     st.restart_kind = "host" if os_drop else "core"
+                    # v0.84.0: track when the flag was raised. The drop —
+                    # and any restart that loaded it — happened after the
+                    # previous check, so that check is the baseline a later
+                    # check compares Core's boot time against.
+                    st.restart_flagged_at = prev_checked
                 elif os_drop:
                     st.restart_kind = "host"  # a host reboot supersedes
+        # v0.84.0: a check clears a stale core-restart flag. The core
+        # update entity is recreated when Core boots; if it booted after
+        # the flag was raised, the applied updates are loaded and the flag
+        # is wrong — a restart done outside updata (the HA UI, `ha core
+        # restart`) never clears it otherwise. A flag with no tracked raise
+        # time predates the tracking; clear it too when the boot time is
+        # readable. Host-kind flags need HAOS-boot evidence a token-only
+        # check can't see — the reboot job and the dismiss button own those.
+        if (st.restart_pending and st.restart_kind == "core"
+                and result.core_booted_at):
+            flagged = st.restart_flagged_at
+            if flagged is None or result.core_booted_at > flagged:
+                st.restart_pending = False
+                st.restart_kind = "host"
+                st.restart_flagged_at = None
+                why = ("raised before flag tracking started"
+                       if flagged is None else
+                       "core booted after the flag was raised")
+                job.line("restart flag cleared by check — %s" % why)
+                hist.record(host.name, "restart_cleared",
+                            detail="check: %s" % why)
         # source memory: the auto-update picker must never shrink, so
         # every origin a check ever found accumulates here (alongside
         # the item name + kind)
@@ -730,6 +759,7 @@ def create_app() -> Flask:
         if st is not None and (st.restart_pending or st.reboot_required):
             st.restart_pending = False
             st.restart_kind = "host"
+            st.restart_flagged_at = None
             st.reboot_required = False
             st.reboot_pkgs = []
             persist_states()
@@ -789,6 +819,7 @@ def create_app() -> Flask:
         if st is not None and ok:
             st.restart_pending = False
             st.restart_kind = "host"
+            st.restart_flagged_at = None
             persist_states()
         job.verified = ok
         hist.record(host.name, "core_restart", verified=ok, detail=detail)
@@ -1121,6 +1152,7 @@ def create_app() -> Flask:
             abort(409, "no restart pending on this host")
         st.restart_pending = False
         st.restart_kind = "host"
+        st.restart_flagged_at = None
         persist_states()
         hist.record(h.name, "restart_cleared",
                     detail="flag cleared — restarted outside updata")

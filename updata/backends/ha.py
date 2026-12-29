@@ -29,6 +29,7 @@ running HA version still comes from ``/api/`` for the info panel.
 import json
 import time
 import urllib.request
+from datetime import datetime, timezone
 
 from . import Backend, CheckResult, UpdateItem
 from updata.hosts import ha_port
@@ -113,6 +114,25 @@ def ha_current_version(host) -> str | None:
     return None
 
 
+def _last_changed_epoch(s: dict) -> float | None:
+    """Epoch seconds of a state object's ``last_changed``, or None.
+
+    The core update entity is recreated when Core boots, so its
+    last_changed is the boot time — the restart evidence a token-only
+    check can see, no SSH needed (v0.84.0).
+    """
+    raw = str(s.get("last_changed") or "")
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
 def _categorize(entity_id: str, attrs: dict) -> str:
     """core / addon / marketplace / firmware / integration.
 
@@ -164,6 +184,14 @@ class HaBackend(Backend):
                       "(check the address and token)")
         ups = [s for s in states if isinstance(s, dict)
                and str(s.get("entity_id", "")).startswith("update.")]
+        # v0.84.0: when did Core last boot? The core update entity is
+        # recreated on every boot, so its last_changed is the evidence a
+        # check uses to clear a stale restart-pending flag.
+        core_booted = None
+        for s in ups:
+            if s.get("entity_id") == "update.home_assistant_core_update":
+                core_booted = _last_changed_epoch(s)
+                break
         items: list[UpdateItem] = []
         counts: dict[str, int] = {}
         for s in ups:
@@ -200,7 +228,7 @@ class HaBackend(Backend):
                 info[_INFO_LABEL[cat]] = str(counts[cat])
         if not items:
             job.line("Home Assistant stack is up to date")
-        return CheckResult(items=items, info=info)
+        return CheckResult(items=items, info=info, core_booted_at=core_booted)
 
     # -- upgrade --------------------------------------------------------
     def upgrade(self, job, names: list[str]) -> None:

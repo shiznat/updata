@@ -55,6 +55,7 @@ class StateStore:
                 "reboot_pkgs": st.reboot_pkgs,
                 "restart_pending": st.restart_pending,
                 "restart_kind": st.restart_kind,
+                "restart_flagged_at": st.restart_flagged_at,
                 "seen": st.seen,
             }
         tmp = self.path.with_name(self.path.name + ".tmp")

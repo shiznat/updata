@@ -4217,6 +4217,7 @@ def test_state():
             self.reboot_pkgs = kw.get("reboot_pkgs", [])
             self.restart_pending = kw.get("restart_pending", False)
             self.restart_kind = kw.get("restart_kind", "host")
+            self.restart_flagged_at = kw.get("restart_flagged_at")
             self.seen = kw.get("seen", [])
             self.system = {"cpu_pct": 99}  # must NOT be persisted
 
@@ -4226,6 +4227,7 @@ def test_state():
         info={"kernel": "6.8"}, checked_at=123.0,
         reboot_required=True, reboot_pkgs=["linux-image"],
         restart_pending=True, restart_kind="core",
+        restart_flagged_at=456.0,
         seen=[["bash", "package"]])})
     raw = json.loads(Path(d + "/state.json").read_text())
     check("items serialized", raw["h1"]["items"][0]["name"] == "bash")
@@ -4234,6 +4236,7 @@ def test_state():
     check("reboot pkgs persisted", raw["h1"]["reboot_pkgs"] == ["linux-image"])
     check("restart flag persisted", raw["h1"]["restart_pending"] is True
           and raw["h1"]["restart_kind"] == "core")
+    check("flag raise time persisted", raw["h1"]["restart_flagged_at"] == 456.0)
     check("seen memory persisted", raw["h1"]["seen"] == [["bash", "package"]])
     check("system snapshot not persisted", "system" not in raw["h1"])
     ss2 = StateStore(d + "/state.json")
@@ -4377,16 +4380,20 @@ def test_ha():
 
     posted: list = []
 
-    def _st(eid, state, iv, lv, **attrs):
+    def _st(eid, state, iv, lv, last_changed=None, **attrs):
         a = {"installed_version": iv, "latest_version": lv}
         a.update(attrs)
-        return {"entity_id": eid, "state": state, "attributes": a}
+        s = {"entity_id": eid, "state": state, "attributes": a}
+        if last_changed:
+            s["last_changed"] = last_changed
+        return s
 
     # the update.* entity set: core + addon + marketplace + firmware pending,
     # with supervisor / os / garage-lights and an integration-provided
     # update entity up to date alongside them
     PENDING = [
         _st("update.home_assistant_core_update", "on", "2026.12.3", "2026.12.4",
+            last_changed="2026-12-29T02:57:25.206614+00:00",
             release_url="https://www.home-assistant.io/blog/2026-12-04/"),
         _st("update.home_assistant_supervisor_update", "off",
             "2026.12.4", "2026.12.4"),
@@ -4440,6 +4447,12 @@ def test_ha():
         res = HaBackend(h22).check(J())
         check("states: no error", res.error is None, str(res.error))
         check("states: 4 items", len(res.items) == 4, str(len(res.items)))
+        # v0.84.0: the core entity's last_changed is the boot evidence —
+        # 2026-12-29T02:57:25.206614+00:00 = epoch 1798513045.206614
+        check("states: core boot evidence",
+              res.core_booted_at is not None
+              and abs(res.core_booted_at - 1798513045.206614) < 1e-4,
+              str(res.core_booted_at))
         names = [i.name for i in res.items]
         check("states: core item",
               "update.home_assistant_core_update" in names, str(names))
@@ -5047,6 +5060,66 @@ def test_core_restart():
     check("drop: apt host skipped",
           states["apt-box"].restart_pending is False,
           str(states["apt-box"].restart_pending))
+
+    # -- v0.84.0: a check clears a stale core-restart flag ---------------
+    # the core entity is recreated when Core boots; a boot newer than the
+    # flag's raise time proves the restart happened outside updata
+    states["ha-box"].items = []
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    states["ha-box"].restart_flagged_at = 1000.0
+    sr(J(), ha_host, CheckResult(items=[], core_booted_at=2000.0))
+    check("flag: core booted after raise -> cleared",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+
+    # boot older than the raise -> the restart is still owed
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    states["ha-box"].restart_flagged_at = 3000.0
+    sr(J(), ha_host, CheckResult(items=[], core_booted_at=2000.0))
+    check("flag: boot before raise -> stays",
+          states["ha-box"].restart_pending is True,
+          str(states["ha-box"].restart_pending))
+
+    # legacy flag (raised before tracking existed) -> cleared when the
+    # boot time is readable
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    states["ha-box"].restart_flagged_at = None
+    sr(J(), ha_host, CheckResult(items=[], core_booted_at=2000.0))
+    check("flag: legacy flag -> cleared by check",
+          states["ha-box"].restart_pending is False,
+          str(states["ha-box"].restart_pending))
+
+    # legacy flag, no boot evidence -> stays (the dismiss button's job)
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "core"
+    states["ha-box"].restart_flagged_at = None
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("flag: legacy, no evidence -> stays",
+          states["ha-box"].restart_pending is True,
+          str(states["ha-box"].restart_pending))
+
+    # host-kind flag -> the reboot job / dismiss button own it
+    states["ha-box"].restart_pending = True
+    states["ha-box"].restart_kind = "host"
+    states["ha-box"].restart_flagged_at = 1000.0
+    sr(J(), ha_host, CheckResult(items=[], core_booted_at=2000.0))
+    check("flag: host kind -> check leaves it",
+          states["ha-box"].restart_pending is True,
+          str(states["ha-box"].restart_pending))
+
+    # drop detection stamps the raise time with the previous check
+    states["ha-box"].items = [item("update.foo")]
+    states["ha-box"].restart_pending = False
+    states["ha-box"].restart_kind = "host"
+    states["ha-box"].restart_flagged_at = None
+    states["ha-box"].checked_at = 500.0
+    sr(J(), ha_host, CheckResult(items=[]))
+    check("flag: drop stamps raise time",
+          states["ha-box"].restart_flagged_at == 500.0,
+          str(states["ha-box"].restart_flagged_at))
 
     # -- core_restart backend method -------------------------------------
     orig_get, orig_post = ha_mod._http_get, ha_mod._http_post

@@ -44,6 +44,10 @@ class CheckResult:
     error: str | None = None
     reboot_required: bool = False
     reboot_pkgs: list[str] = field(default_factory=list)
+    # HA: epoch seconds the core update entity was (re)created — i.e. when
+    # Core last booted. A check uses it to prove a core restart happened
+    # after the restart-pending flag was raised (v0.84.0).
+    core_booted_at: float | None = None
 
 
 class Backend:
