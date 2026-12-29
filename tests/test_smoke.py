@@ -1230,9 +1230,9 @@ def test_auth():
           r.status_code == 302 and "/login" in r.headers.get("Location", ""), str(r.status_code))
     r = c.get("/login")
     check("setup page on first run", "Set up" in r.get_data(as_text=True))
-    check("setup page asks for a username",
+    check("setup page asks for a username, no prefill",
           'name="username"' in r.get_data(as_text=True)
-          and 'value="admin"' in r.get_data(as_text=True))
+          and 'value="admin"' not in r.get_data(as_text=True))
     r = c.post("/login", data={"username": "admin", "password": "short", "password2": "first-run-pass"})
     check("short pw rejected", r.status_code == 400
           and "at least 8" in r.get_data(as_text=True))
@@ -3194,7 +3194,8 @@ def test_app():
     check("gate redirects", r.status_code == 302
           and "/login" in r.headers.get("Location", ""), str(r.status_code))
     r = c2.get("/login")
-    check("login page (configured)", "Sign in" in r.get_data(as_text=True))
+    check("login page (configured)", "Sign in" in r.get_data(as_text=True)
+          and 'value="admin"' not in r.get_data(as_text=True))
     r = c2.post("/login", data={"username": "admin", "password": "wrong"})
     check("wrong password 401", r.status_code == 401, str(r.status_code))
     r = c2.post("/login", data={"username": "admin", "password": "smoke-test-pass"}, follow_redirects=True)

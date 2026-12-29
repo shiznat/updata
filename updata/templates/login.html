@@ -15,13 +15,11 @@
   <form class="hostform" method="post">
     <div class="fgrid" style="grid-template-columns:1fr">
       <label>Username
-        <input type="text" name="username" value="{{ user }}" required
-               autocomplete="username"
-               {% if setup %}autofocus{% endif %}>
+        <input type="text" name="username" required autofocus
+               autocomplete="username">
       </label>
       <label>Password
         <input type="password" name="password" required
-               {% if not setup %}autofocus{% endif %}
                autocomplete="{% if setup %}new-password{% else %}current-password{% endif %}">
       </label>
       {% if totp %}
