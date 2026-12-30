@@ -5715,6 +5715,65 @@ test_stats()
 test_qnap_storage_filter()
 test_idle_interval()
 test_sessions()
+def test_multi_backend():
+    """Host with a second backend: parse, load, views, item tagging."""
+    from updata.app import parse_host_form
+    from updata.hosts import load_hosts
+    from updata.backends import UpdateItem, get_backends
+    from updata.store import host_to_dict
+    import tempfile, os
+
+    h, errs = parse_host_form({
+        "name": "AdGuard-LXC", "host": "10.0.0.248", "type": "agh",
+        "user": "shiznat", "backend2_type": "apt",
+        "backend2_user": "root", "backend2_key_file": "~/.ssh/id_ed25519",
+    })
+    check("multi-backend: parse ok", not errs and h is not None, str(errs))
+    check("multi-backend: two specs", h is not None and len(h.backends) == 2)
+    if h is not None and len(h.backends) == 2:
+        check("multi-backend: primary agh", h.backends[0]["type"] == "agh")
+        check("multi-backend: second apt root key",
+              h.backends[1]["type"] == "apt"
+              and h.backends[1]["user"] == "root"
+              and h.backends[1]["key_file"] == "~/.ssh/id_ed25519")
+        views = [h.view_for(s) for s in h.backend_specs()]
+        check("multi-backend: views carry own creds",
+              views[0].type == "agh" and views[0].user == "shiznat"
+              and views[1].type == "apt" and views[1].user == "root"
+              and views[1].port == 22)
+        bs = get_backends(h)
+        check("multi-backend: get_backends order",
+              [b.type_name for b in bs] == ["agh", "apt"],
+              str([b.type_name for b in bs]))
+        d = host_to_dict(h)
+        check("multi-backend: serialized",
+              len(d.get("backends") or []) == 2)
+    h1, _ = parse_host_form({"name": "plain", "host": "10.0.0.1",
+                             "type": "apt"})
+    check("multi-backend: single stays single",
+          h1 is not None and not h1.backends
+          and len(get_backends(h1)) == 1)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        f.write("hosts:\n  - name: AdGuard-LXC\n    host: 10.0.0.248\n"
+                "    user: shiznat\n    type: agh\n    backends:\n"
+                "      - type: agh\n        user: shiznat\n"
+                "      - type: apt\n        user: root\n"
+                "        key_file: ~/.ssh/id_ed25519\n")
+        path = f.name
+    try:
+        loaded = load_hosts(path)
+        lh = loaded[0] if loaded else None
+        check("multi-backend: yaml load",
+              lh is not None and lh.type == "agh" and len(lh.backends) == 2
+              and lh.backends[1]["type"] == "apt")
+    finally:
+        os.unlink(path)
+    i = UpdateItem(name="x", old_version="1", new_version="2", origin="o",
+                   backend="apt")
+    check("multi-backend: item backend tag",
+          UpdateItem(**i.to_dict()).backend == "apt")
+
+
 test_mfa()
 test_app()
 test_hosts()
@@ -5729,6 +5788,7 @@ test_auto_restart()
 test_qpkg_feeds()
 test_host_alerts()
 test_agh()
+test_multi_backend()
 
 print()
 if failures:

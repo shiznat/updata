@@ -76,6 +76,45 @@
              value="">
     </label>
   </div>
+  <div class="fgrid second-backend">
+    <span class="dim small">Second backend <span class="dim">(e.g. apt for an agh host's LXC base — leave as “none” for a single-backend host)</span></span>
+    {% set b2 = host.backends[1] if host and (host.backends | length) > 1 else {} %}
+    <label>Backend 2 type
+      <select name="backend2_type">
+        <option value="" {% if not b2 %}selected{% endif %}>none</option>
+        <option value="apt" {% if b2.get('type') == 'apt' %}selected{% endif %}>apt — Debian/Ubuntu/Proxmox VE</option>
+        <option value="qnap" {% if b2.get('type') == 'qnap' %}selected{% endif %}>qnap — QTS/QuTS hero firmware</option>
+        <option value="ha" {% if b2.get('type') == 'ha' %}selected{% endif %}>ha — Home Assistant</option>
+        <option value="agh" {% if b2.get('type') == 'agh' %}selected{% endif %}>agh — AdGuard Home</option>
+      </select>
+    </label>
+    <label>Backend 2 user
+      <input name="backend2_user" value="{{ b2.get('user', 'root') }}">
+    </label>
+    <label>Backend 2 port
+      <input name="backend2_port" value="{{ b2.get('port', 22) }}">
+    </label>
+    <label>Backend 2 key file
+      <input name="backend2_key_file" placeholder="~/.ssh/id_ed25519"
+             value="{{ b2.get('key_file', '') }}">
+    </label>
+    <label>Backend 2 password
+      <input type="password" name="backend2_password"
+             placeholder="{{ 'blank = keep current' if host else 'optional (prefer key)' }}">
+    </label>
+    <label>Backend 2 sudo password
+      <input type="password" name="backend2_sudo_password"
+             placeholder="{{ 'blank = keep current' if host else 'only if sudo is not NOPASSWD' }}">
+    </label>
+    <label>Backend 2 access token
+      <input type="password" name="backend2_token"
+             placeholder="{{ 'blank = keep current' if host else 'HA only' }}">
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="backend2_sudo" {% if b2.get('sudo') %}checked{% endif %}>
+      sudo — backend 2 user is not root
+    </label>
+  </div>
   <div class="hostopts">
     <span class="dim small">Options</span>
     <label class="checkline" data-types="apt qnap"{% if cur in ('ha', 'agh') %} hidden{% endif %}>

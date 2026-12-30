@@ -26,8 +26,11 @@ class UpdateItem:
     # HA category (core | addon | marketplace | firmware | integration) —
     # drop detection keys on it: only core/marketplace/integration drops
     # need a restart. "" for the other backends and items listed before
-    # the field existed (counted as restart-worthy — conservative).
+    # field existed (counted as restart-worthy — conservative).
     cat: str = ""
+    # which backend listed this item ("" for single-backend hosts and
+    # items listed before the field existed). job_upgrade groups by it.
+    backend: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -40,6 +43,7 @@ class UpdateItem:
             "updatable": self.updatable,
             "url": self.url,
             "cat": self.cat,
+            "backend": self.backend,
         }
 
 
@@ -181,7 +185,7 @@ class DockerSockGuard:
         }
 
 
-def get_backend(host) -> Backend:
+def _make_backend(host) -> Backend:
     t = (getattr(host, "type", None) or "apt").lower()
     if t == "apt":
         from .apt import AptBackend
@@ -200,3 +204,17 @@ def get_backend(host) -> Backend:
 
         return AghBackend(host)
     raise ValueError(f"unknown host type: {t!r} (host {host.name})")
+
+
+def get_backend(host) -> Backend:
+    """The primary backend (kept for single-backend callers)."""
+    return _make_backend(host)
+
+
+def get_backends(host) -> list[Backend]:
+    """One backend per connection spec — primary first. A host with no
+    explicit `backends` list gets exactly one (its primary type), so
+    existing behaviour is unchanged."""
+    specs = host.backend_specs() if hasattr(host, "backend_specs") else [
+        {"type": getattr(host, "type", "apt") or "apt"}]
+    return [_make_backend(host.view_for(spec)) for spec in specs]

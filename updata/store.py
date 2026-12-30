@@ -64,6 +64,11 @@ def host_to_dict(h: Host) -> dict:
         d["auto_sources"] = list(h.auto_sources)
     if h.sort and h.sort != "security":
         d["sort"] = h.sort
+    if len(h.backends) > 1:
+        d["backends"] = [
+            {k: v for k, v in b.items()
+             if v not in (None, "", False, 22)}
+            for b in h.backends]
     return d
 
 

@@ -71,3 +71,18 @@ hosts:
     type: agh
     password: yourpassword
     labels: [dns]
+
+  # Two backends on one card: the first spec is the host's own type
+  # (here agh over the web API), the second is another service on the
+  # same address (here the LXC's apt via root + key). Items from both
+  # appear on one card; Update all runs each backend's own upgrade.
+  # - name: adguard-lxc
+  #   host: 10.0.0.248
+  #   user: shiznat
+  #   type: agh
+  #   backends:
+  #     - type: agh
+  #       user: shiznat
+  #     - type: apt
+  #       user: root
+  #       key_file: ~/.ssh/id_ed25519

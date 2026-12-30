@@ -29,7 +29,7 @@ from . import __version__, apt, ssh
 from .auth import (AuthManager, generate_recovery_codes,
                    generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
-from .backends import CheckResult, UpdateItem, get_backend
+from .backends import CheckResult, UpdateItem, get_backend, get_backends
 from .history import History
 from .hosts import Host, agh_port, ha_port
 from .keys import KeyManager
@@ -253,6 +253,40 @@ def parse_host_form(f, existing: Host | None = None):
         auto_sources=auto_sources,
         sort=sort,
     )
+    # second backend (e.g. apt for an agh host's LXC base) — only when
+    # a different type is picked; on edit, blank passwords keep the
+    # existing backend's values
+    b2_type = (f.get("backend2_type") or "").strip().lower()
+    if b2_type in ("apt", "qnap", "ha", "agh") and b2_type != htype:
+        try:
+            b2_port = int(f.get("backend2_port") or 22)
+            if not 1 <= b2_port <= 65535:
+                raise ValueError
+        except ValueError:
+            b2_port = 22
+        prev = {}
+        if existing is not None and len(existing.backends) > 1:
+            prev = existing.backends[1]
+        b2_pw = f.get("backend2_password") or None
+        b2_spw = f.get("backend2_sudo_password") or None
+        if existing is not None:
+            if b2_pw is None:
+                b2_pw = prev.get("password")
+            if b2_spw is None:
+                b2_spw = prev.get("sudo_password")
+        host.backends = [
+            {"type": htype, "user": user, "key_file": host.key_file,
+             "password": pw, "port": port, "sudo": sudo,
+             "sudo_password": spw, "token": tok},
+            {"type": b2_type,
+             "user": (f.get("backend2_user") or "root").strip() or "root",
+             "key_file": (f.get("backend2_key_file") or "").strip() or None,
+             "password": b2_pw,
+             "port": b2_port,
+             "sudo": f.get("backend2_sudo") == "on",
+             "sudo_password": b2_spw,
+             "token": (f.get("backend2_token") or "").strip() or None},
+        ]
     return (None if errors else host), errors
 
 
@@ -545,8 +579,9 @@ def create_app() -> Flask:
         # v0.81.0: a backend whose check() can see reboot state owns the
         # flag; one that cannot (qnap — update.sh's verdict lives on the
         # job) must not have a flagged reboot erased by its next check.
-        if result.reboot_required or getattr(
-                get_backend(host), "detects_reboot", True):
+        if result.reboot_required or any(
+                getattr(b, "detects_reboot", True)
+                for b in get_backends(host)):
             st.reboot_required = result.reboot_required
             st.reboot_pkgs = result.reboot_pkgs
         # v0.77.0: restart-pending detection for HA hosts. An item the
@@ -625,10 +660,42 @@ def create_app() -> Flask:
 
     # -- job bodies --------------------------------------------------------------
 
+    def run_checks(job, host_obj) -> CheckResult:
+        """Check every backend, merging into one result. Items are
+        tagged with their backend; info keys are prefixed when there
+        is more than one backend so they don't collide. One backend
+        failing doesn't blank the others."""
+        backends = get_backends(host_obj)
+        merged = CheckResult()
+        errors = []
+        for b in backends:
+            try:
+                r = b.check(job)
+            except Exception as exc:  # noqa: BLE001
+                job.line(f"{b.type_name}: check failed: {exc}")
+                errors.append(f"{b.type_name}: {exc}")
+                continue
+            for i in r.items:
+                i.backend = b.type_name
+            merged.items.extend(r.items)
+            prefix = f"{b.type_name}: " if len(backends) > 1 else ""
+            merged.info.update(
+                {prefix + k: v for k, v in r.info.items()})
+            merged.reboot_required = (merged.reboot_required
+                                      or r.reboot_required)
+            merged.reboot_pkgs = list(
+                dict.fromkeys(merged.reboot_pkgs + r.reboot_pkgs))
+            if r.core_booted_at:
+                merged.core_booted_at = r.core_booted_at
+            if r.error:
+                errors.append(f"{b.type_name}: {r.error}")
+        if errors:
+            merged.error = "; ".join(errors)
+        return merged
+
     def job_check(job) -> None:
-        backend = get_backend(job.host_obj)
         try:
-            result = backend.check(job)
+            result = run_checks(job, job.host_obj)
         except Exception as exc:  # noqa: BLE001
             states[job.host].error = f"{type(exc).__name__}: {exc}"
             persist_states()
@@ -688,7 +755,8 @@ def create_app() -> Flask:
     app.extensions["auto_restart_chain"] = _auto_restart_chain
 
     def job_upgrade(job) -> None:
-        backend = get_backend(job.host_obj)
+        backends = get_backends(job.host_obj)
+        backend = backends[0]  # primary — the HA re-check thread below
         st = states.get(job.host)
         pkgs = job.packages
         if st is not None and not pkgs:
@@ -708,7 +776,20 @@ def create_app() -> Flask:
             job.line(f"Update all: applying {len(pkgs)} listed item(s) "
                      "from the last check")
             job.packages = pkgs  # verify + history see what was applied
-        backend.upgrade(job, pkgs)
+        # group the selection by backend (items carry their backend tag
+        # from the last check; unknown names fall to the primary)
+        by_name = {i.name: i.backend for i in (st.items if st else [])}
+        groups: dict[str, list[str]] = {}
+        for name in pkgs:
+            groups.setdefault(by_name.get(name) or backends[0].type_name,
+                              []).append(name)
+        for b in backends:
+            names = groups.get(b.type_name)
+            if names:
+                if len(backends) > 1:
+                    job.line(f"upgrading via {b.type_name}: "
+                             f"{len(names)} item(s)")
+                b.upgrade(job, names)
         # v0.81.0: the job's reboot flag (kernel/firmware) goes on record
         # before the post-update check runs — a qnap check cannot see it,
         # and store_result's guard keeps it from being erased
@@ -722,9 +803,10 @@ def create_app() -> Flask:
         # the upgrade — the classic case is an old pve-kernel package after
         # a kernel upgrade — so apt hosts get an autoremove here, best-
         # effort: it never fails the upgrade and never blocks the verify.
-        if (job.rc == 0
-                and getattr(job.host_obj, "type", "apt") == "apt"):
-            h = ssh.SSHHost(job.host_obj)
+        apt_backend = next((b for b in backends
+                           if b.type_name == "apt"), None)
+        if job.rc == 0 and apt_backend is not None:
+            h = ssh.SSHHost(apt_backend.host)
             job.line("apt-get autoremove (orphan cleanup)")
             try:
                 arc = h.stream(apt.AUTOREMOVE_CMD, job.line, sudo=True)
@@ -736,12 +818,25 @@ def create_app() -> Flask:
         # refresh listing + verify the updates actually applied
         result = None
         try:
-            result = backend.check(job)
+            result = run_checks(job, job.host_obj)
             store_result(job, job.host_obj, result)
             job.line(f"post-update: {len(result.items)} item(s) remaining")
         except Exception as exc:  # noqa: BLE001
             job.line(f"post-update refresh failed: {exc}")
-        if job.rc == 0 and result is not None:
+        if job.rc == 0 and result is not None and len(backends) > 1:
+            details = []
+            ok_all = True
+            for b in backends:
+                names = groups.get(b.type_name)
+                if not names:
+                    continue
+                ok, detail = b.verify(job, names, result.items)
+                ok_all = ok_all and ok
+                details.append(f"{b.type_name}: {detail}")
+            job.verified = ok_all
+            job.line("VERIFY: " + "; ".join(details)
+                     if details else "VERIFY skipped: no backend items")
+        elif job.rc == 0 and result is not None:
             ok, detail = backend.verify(job, job.packages, result.items)
             job.verified = ok
             job.line(f"VERIFY: {detail}")
