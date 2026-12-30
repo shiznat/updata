@@ -62,9 +62,13 @@
       {% else %}
         {% set sec = st.items | selectattr('security') | list | length %}
         {% set fw = st.items | selectattr('kind', 'equalto', 'firmware') | selectattr('updatable') | list %}
+        {% set agh = st.items | selectattr('kind', 'equalto', 'agh') | selectattr('updatable') | list %}
+        {% set core = st.items | selectattr('kind', 'equalto', 'ha') | selectattr('cat', 'equalto', 'core') | selectattr('updatable') | list %}
         <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
         {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
         {% if fw %}<span class="stat-chip fw" title="QTS firmware update pending ({{ fw[0].old_version }} → {{ fw[0].new_version }})">firmware</span>{% endif %}
+        {% if agh %}<span class="stat-chip agh" title="AdGuard Home update pending ({{ agh[0].old_version }} → {{ agh[0].new_version }})">AdGuard Home</span>{% endif %}
+        {% if core %}<span class="stat-chip core" title="Home Assistant Core update pending ({{ core[0].old_version }} → {{ core[0].new_version }})">Core</span>{% endif %}
       {% endif %}
     </div>
     {% if st.system %}
@@ -136,9 +140,13 @@
       {% set updatable = st.items | selectattr('updatable') | list %}
       {% set sec = st.items | selectattr('security') | list | length %}
       {% set fw = st.items | selectattr('kind', 'equalto', 'firmware') | selectattr('updatable') | list %}
+      {% set agh = st.items | selectattr('kind', 'equalto', 'agh') | selectattr('updatable') | list %}
+      {% set core = st.items | selectattr('kind', 'equalto', 'ha') | selectattr('cat', 'equalto', 'core') | selectattr('updatable') | list %}
       <span class="stat-chip{% if updatable %} pending{% else %} zero{% endif %}" title="packages upgradable"><b>{{ updatable | length }}</b>upgradable</span>
       {% if sec %}<span class="stat-chip sec" title="{{ sec }} security update(s) among the listed items">security</span>{% endif %}
       {% if fw %}<span class="stat-chip fw" title="QTS firmware update pending ({{ fw[0].old_version }} → {{ fw[0].new_version }})">firmware</span>{% endif %}
+      {% if agh %}<span class="stat-chip agh" title="AdGuard Home update pending ({{ agh[0].old_version }} → {{ agh[0].new_version }})">AdGuard Home</span>{% endif %}
+      {% if core %}<span class="stat-chip core" title="Home Assistant Core update pending ({{ core[0].old_version }} → {{ core[0].new_version }})">Core</span>{% endif %}
     {% endif %}
   </div>
   {% endif %}

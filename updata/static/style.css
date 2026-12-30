@@ -158,6 +158,8 @@ a.tag-link:hover { text-decoration: underline; }
    updatable firmware update gets a red chip — the significant update is
    visible at a glance, before clicking Update all */
 .stat-chip.fw { border-color: #5a3030; color: var(--red); }
+.stat-chip.agh { border-color: #5a3030; color: var(--red); }
+.stat-chip.core { border-color: #5a3030; color: var(--red); }
 .stat-chip.reboot { border-color: #443518; color: var(--amber); }
 /* hero treatment when packages are pending (v0.68.0): accent number +
    dark accent border (the .tag-feed precedent) + a faint tint; zero
