@@ -783,7 +783,10 @@ def create_app() -> Flask:
         for name in pkgs:
             groups.setdefault(by_name.get(name) or backends[0].type_name,
                               []).append(name)
-        for b in backends:
+        # apt runs first: the AGH binary update restarts AGH and blips
+        # DNS, so it goes last, after the package run has settled
+        for b in sorted(backends,
+                        key=lambda b: 0 if b.type_name == "apt" else 1):
             names = groups.get(b.type_name)
             if names:
                 if len(backends) > 1:
