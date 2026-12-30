@@ -5767,11 +5767,14 @@ def test_multi_backend():
         check("multi-backend: yaml load",
               lh is not None and lh.type == "agh" and len(lh.backends) == 2
               and lh.backends[1]["type"] == "apt")
-        # the primary spec inherits the top-level port + password
+        # the primary spec inherits the top-level port + password;
+        # the apt spec (different type) defaults to SSH port 22
         check("multi-backend: primary inherits top-level",
               lh is not None and lh.port == 80 and lh.password == "webpw"
               and lh.backends[0]["port"] == 80
-              and lh.backends[0]["password"] == "webpw")
+              and lh.backends[0]["password"] == "webpw"
+              and lh.backends[1]["port"] == 22
+              and lh.backends[1]["password"] is None)
     finally:
         os.unlink(path)
     i = UpdateItem(name="x", old_version="1", new_version="2", origin="o",
