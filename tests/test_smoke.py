@@ -5755,7 +5755,8 @@ def test_multi_backend():
           and len(get_backends(h1)) == 1)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         f.write("hosts:\n  - name: AdGuard-LXC\n    host: 10.0.0.248\n"
-                "    user: shiznat\n    type: agh\n    backends:\n"
+                "    port: 80\n    user: shiznat\n    type: agh\n"
+                "    password: webpw\n    backends:\n"
                 "      - type: agh\n        user: shiznat\n"
                 "      - type: apt\n        user: root\n"
                 "        key_file: ~/.ssh/id_ed25519\n")
@@ -5766,6 +5767,11 @@ def test_multi_backend():
         check("multi-backend: yaml load",
               lh is not None and lh.type == "agh" and len(lh.backends) == 2
               and lh.backends[1]["type"] == "apt")
+        # the primary spec inherits the top-level port + password
+        check("multi-backend: primary inherits top-level",
+              lh is not None and lh.port == 80 and lh.password == "webpw"
+              and lh.backends[0]["port"] == 80
+              and lh.backends[0]["password"] == "webpw")
     finally:
         os.unlink(path)
     i = UpdateItem(name="x", old_version="1", new_version="2", origin="o",

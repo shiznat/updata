@@ -138,15 +138,19 @@ def load_hosts(path: str | None = None) -> list[Host]:
         specs = []
         for b in h.get("backends") or []:
             if isinstance(b, dict) and b.get("type"):
+                # a spec inherits the host's top-level credentials unless
+                # it overrides them (the primary spec usually mirrors the
+                # top-level entry, e.g. the agh web user + password)
                 specs.append({
                     "type": str(b["type"]).strip().lower(),
-                    "user": b.get("user") or "root",
-                    "key_file": b.get("key_file") or None,
-                    "password": b.get("password") or None,
-                    "port": int(b.get("port") or 22),
-                    "sudo": bool(b.get("sudo")),
-                    "sudo_password": b.get("sudo_password") or None,
-                    "token": b.get("token") or None,
+                    "user": b.get("user") or h.get("user", "root"),
+                    "key_file": b.get("key_file") or h.get("key_file"),
+                    "password": b.get("password") or h.get("password"),
+                    "port": int(b.get("port") or h.get("port") or 22),
+                    "sudo": bool(b.get("sudo", h.get("sudo", False))),
+                    "sudo_password": (b.get("sudo_password")
+                                      or h.get("sudo_password")),
+                    "token": b.get("token") or h.get("token"),
                 })
         primary = specs[0] if specs else {}
         hosts.append(
