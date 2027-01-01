@@ -31,7 +31,8 @@ from . import __version__, apt, ssh
 from .auth import (AuthManager, generate_recovery_codes,
                    generate_totp_secret, recovery_code_hash, totp_qr_svg,
                    totp_uri, verify_totp)
-from .backends import CheckResult, UpdateItem, get_backend, get_backends
+from .backends import (CheckResult, OS_ENTITY_ID, UpdateItem, get_backend,
+                       get_backends)
 from .history import History
 from .hosts import Host, agh_port, ha_port
 from .keys import KeyManager
@@ -597,6 +598,21 @@ def create_app() -> Flask:
             new_names = {i.name for i in result.items if i.updatable}
             dropped = [i for i in old_items
                        if i.updatable and i.name not in new_names]
+            # v0.95.1: an OS-entity drop only counts as applied when the
+            # entity's installed version actually moved. The check lists
+            # only state-on entities, so a transient off flicker (a
+            # supervisor restart, entity recreation) would otherwise read
+            # as an apply and flag a needless host reboot. An unknown
+            # version (entity gone entirely) keeps the old conservative
+            # behaviour.
+            if result.os_installed is not None:
+                kept = [i for i in dropped
+                        if i.name != OS_ENTITY_ID
+                        or i.old_version != result.os_installed]
+                if len(kept) != len(dropped):
+                    job.line("OS entity left the listing without a version "
+                             "change — still pending, no restart flagged")
+                dropped = kept
             # v0.84.1: only drops that actually need a restart raise the
             # flag. An add-on update lands in its own container (the
             # Supervisor restarts it on install); device firmware lands on
@@ -626,6 +642,19 @@ def create_app() -> Flask:
                     st.restart_flagged_at = prev_checked
                 elif os_drop:
                     st.restart_kind = "host"  # a host reboot supersedes
+                elif (st.restart_kind == "host"
+                        and st.restart_flagged_at is not None
+                        and result.core_booted_at is not None
+                        and result.core_booted_at > st.restart_flagged_at):
+                    # v0.95.1: a core-only drop against a pending host
+                    # flag. Core booted after the flag was raised, so the
+                    # host already rebooted outside updata — the stale
+                    # host flag would send the fleet's "Reboot flagged"
+                    # down the full-reboot path when only a core restart
+                    # is needed. Downgrade to core.
+                    st.restart_kind = "core"
+                    job.line("restart flag downgraded to core — host "
+                             "rebooted after the flag was raised")
         # v0.84.0: a check clears a stale core-restart flag. The core
         # update entity is recreated when Core boots; if it booted after
         # the flag was raised, the applied updates are loaded and the flag
@@ -752,9 +781,12 @@ def create_app() -> Flask:
         elif kind == "host" or job.reboot_required:
             job._restart_chained = True
             job.line("auto-restart: host reboot required — queuing reboot")
-            mgr.submit(job.host, "reboot", job_reboot, host_obj=job.host_obj)
+            rj = mgr.submit(job.host, "reboot", job_reboot,
+                            host_obj=job.host_obj)
+            rj.auto = True  # history records the real trigger (v0.95.1)
 
     app.extensions["auto_restart_chain"] = _auto_restart_chain
+    app.extensions["jobs"] = mgr
 
     def job_upgrade(job) -> None:
         backends = get_backends(job.host_obj)
@@ -942,7 +974,9 @@ def create_app() -> Flask:
             job.line("host did not come back within 15 minutes — check it manually")
             job.verified = False
             job.rc = 1
-            hist.record(host.name, "reboot", reason="manual", verified=False)
+            hist.record(host.name, "reboot",
+                        reason="auto" if job.auto else "manual",
+                        verified=False)
             return
         job.line("host is back online")
         # a host reboot reloads everything — clear any pending core restart
@@ -996,7 +1030,9 @@ def create_app() -> Flask:
         except Exception as exc:  # noqa: BLE001
             job.line(f"post-reboot refresh failed: {exc}")
         job.verified = verified
-        hist.record(host.name, "reboot", reason="manual", verified=verified)
+        hist.record(host.name, "reboot",
+                    reason="auto" if job.auto else "manual",
+                    verified=verified)
 
     def job_core_restart(job) -> None:
         """Restart HA Core (the container) — the light reboot path, for an

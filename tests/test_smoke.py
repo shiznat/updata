@@ -5800,6 +5800,132 @@ def test_multi_backend():
           UpdateItem(**i.to_dict()).backend == "apt")
 
 
+
+def test_reboot_kind():
+    print("reboot-kind decisions (v0.95.1):")
+    import os
+    import tempfile
+
+    import updata.app as app_mod
+    from updata.backends import OS_ENTITY_ID, CheckResult, UpdateItem
+    from updata.jobs import Job
+
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    tmp.write(
+        "hosts:\n"
+        "  - name: ha-kind\n"
+        "    host: 10.0.0.70\n"
+        "    type: ha\n"
+        "    token: tok\n"
+        "    auto_reboot: true\n"
+    )
+    tmp.close()
+    db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    db.close()
+    os.unlink(db.name)
+    datadir = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = tmp.name
+    os.environ["UPDATA_DB"] = db.name
+    os.environ["UPDATA_DATA"] = datadir
+    os.environ["UPDATA_PASSWORD"] = "smoke-test-pass"
+
+    app = app_mod.create_app()
+    store_result = app.extensions["store_result"]
+    states = app.extensions["states"]
+    store = app.extensions["store"]
+    host = store.get("ha-kind")
+    st = states["ha-kind"]
+
+    OS = OS_ENTITY_ID
+    CORE = "update.home_assistant_core_update"
+
+    def os_item(ver):
+        return UpdateItem(name=OS, old_version=ver, new_version="19.0",
+                          origin="home assistant", kind="ha", cat="core")
+
+    def core_item(ver):
+        return UpdateItem(name=CORE, old_version=ver,
+                          new_version="2026.12.5",
+                          origin="home assistant", kind="ha", cat="core")
+
+    def j():
+        return Job("t-kind", "ha-kind", "check", host_obj=host)
+
+    # 1. the OS entity flickers out of the listing without a version
+    #    change (transient off state) — no restart flagged
+    st.items = [os_item("18.4")]
+    st.restart_pending = False
+    store_result(j(), host, CheckResult(items=[], os_installed="18.4"))
+    check("flicker: no flag without a version change",
+          not st.restart_pending, str(st.restart_pending))
+
+    # 2. the OS update applied (installed version moved) — host flag
+    st.items = [os_item("18.4")]
+    st.restart_pending = False
+    st.restart_flagged_at = None
+    store_result(j(), host, CheckResult(items=[], os_installed="19.0"))
+    check("applied OS: host flag",
+          st.restart_pending and st.restart_kind == "host",
+          f"{st.restart_pending}/{st.restart_kind}")
+
+    # 3. the OS entity vanished entirely (version unknown) — the old
+    #    conservative behaviour: still a host flag
+    st.items = [os_item("18.4")]
+    st.restart_pending = False
+    st.restart_flagged_at = None
+    store_result(j(), host, CheckResult(items=[], os_installed=None))
+    check("unknown OS version: conservative host flag",
+          st.restart_pending and st.restart_kind == "host",
+          f"{st.restart_pending}/{st.restart_kind}")
+
+    # 4. a stuck host flag plus a core-only drop, with Core booted after
+    #    the flag was raised (the host rebooted outside updata) — the
+    #    flag downgrades to core, and the boot evidence then clears it:
+    #    the external reboot already loaded everything applied
+    st.restart_pending = True
+    st.restart_kind = "host"
+    st.restart_flagged_at = 1000.0
+    st.items = [core_item("2026.12.4")]
+    j4 = j()
+    store_result(j4, host,
+                 CheckResult(items=[], core_booted_at=2000.0,
+                             os_installed="19.0"))
+    check("stuck host flag: downgraded then cleared by boot evidence",
+          not st.restart_pending,
+          f"{st.restart_pending}/{st.restart_kind}")
+    check("downgrade logged before the clear",
+          any("downgraded to core" in l["text"] for l in j4.log),
+          str([l["text"] for l in j4.log]))
+
+    # 5. no downgrade while the reboot is still genuinely pending (Core
+    #    booted before the flag was raised)
+    st.restart_pending = True
+    st.restart_kind = "host"
+    st.restart_flagged_at = 2000.0
+    st.items = [core_item("2026.12.4")]
+    store_result(j(), host,
+                 CheckResult(items=[], core_booted_at=1000.0,
+                             os_installed="19.0"))
+    check("no downgrade: reboot still pending",
+          st.restart_pending and st.restart_kind == "host",
+          f"{st.restart_pending}/{st.restart_kind}")
+
+    # 6. the auto chain marks its reboot job auto, so history records
+    #    the real trigger instead of always "manual"
+    states["ha-kind"].restart_pending = True
+    states["ha-kind"].restart_kind = "host"
+    arc = app.extensions["auto_restart_chain"]
+    j2 = Job("t-auto", "ha-kind", "upgrade", host_obj=host)
+    arc(j2)
+    rj = [x for x in app.extensions["jobs"].jobs.values()
+          if x.host == "ha-kind" and x.kind == "reboot"]
+    check("auto chain marks the reboot job", bool(rj) and rj[0].auto,
+          str([(x.id, x.kind, x.auto)
+               for x in app.extensions["jobs"].jobs.values()]))
+
+    os.unlink(tmp.name)
+
+
 test_mfa()
 test_app()
 test_hosts()
@@ -5811,6 +5937,7 @@ test_state()
 test_ha()
 test_core_restart()
 test_auto_restart()
+test_reboot_kind()
 test_qpkg_feeds()
 test_host_alerts()
 test_agh()

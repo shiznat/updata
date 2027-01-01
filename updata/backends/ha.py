@@ -31,7 +31,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-from . import Backend, CheckResult, UpdateItem
+from . import (Backend, CheckResult, UpdateItem, OS_ENTITY_ID)
 from updata.hosts import ha_port
 
 # The three supervisor-managed components, by their fixed update entity id.
@@ -192,6 +192,16 @@ class HaBackend(Backend):
             if s.get("entity_id") == "update.home_assistant_core_update":
                 core_booted = _last_changed_epoch(s)
                 break
+        # v0.95.1: the OS entity's installed version, read regardless of
+        # state — drop detection needs it to tell an applied OS update
+        # from a transient off flicker.
+        os_installed = None
+        for s in ups:
+            if s.get("entity_id") == OS_ENTITY_ID:
+                iv = str((s.get("attributes") or {}).get("installed_version")
+                         or "")
+                os_installed = iv or None
+                break
         items: list[UpdateItem] = []
         counts: dict[str, int] = {}
         for s in ups:
@@ -232,7 +242,9 @@ class HaBackend(Backend):
                 info[_INFO_LABEL[cat]] = str(counts[cat])
         if not items:
             job.line("Home Assistant stack is up to date")
-        return CheckResult(items=items, info=info, core_booted_at=core_booted)
+        return CheckResult(items=items, info=info,
+                           core_booted_at=core_booted,
+                           os_installed=os_installed)
 
     # -- upgrade --------------------------------------------------------
     def upgrade(self, job, names: list[str]) -> None:

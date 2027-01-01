@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from .. import apt as apt_mod
 
 
+# The OS update entity's fixed id — drop detection keys the host-reboot
+# case on it (v0.95.1).
+OS_ENTITY_ID = "update.home_assistant_operating_system_update"
+
+
 @dataclass
 class UpdateItem:
     name: str
@@ -58,6 +63,12 @@ class CheckResult:
     # Core last booted. A check uses it to prove a core restart happened
     # after the restart-pending flag was raised (v0.84.0).
     core_booted_at: float | None = None
+    # HA: the OS update entity's installed version, read regardless of its
+    # state. Drop detection compares it against a dropped OS item's old
+    # version: only a real version change counts as "OS applied" (v0.95.1)
+    # — the check lists only state-on entities, so a transient off flicker
+    # would otherwise read as an apply and flag a needless host reboot.
+    os_installed: str | None = None
 
 
 class Backend:

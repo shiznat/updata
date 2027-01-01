@@ -20,6 +20,9 @@ class Job:
         self.finished: float | None = None
         self.rc: int | None = None
         self.reboot_required = False
+        # v0.95.1: set when the auto-restart chain queued this reboot, so
+        # history records the real trigger instead of always "manual".
+        self.auto = False
         self.verified: bool | None = None  # None = not assessed
         self.installed: list[dict] = []  # packages the upgrade stream installed
         # v0.78.0 docker.sock guard outcome (apt/qnap upgrades): set when
