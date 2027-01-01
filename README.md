@@ -277,6 +277,23 @@ public key with a copy button + fingerprint, a per-host install guide, and a
 private key path. Regenerating invalidates every host until the new public key
 is reinstalled — the UI warns you.
 
+### Stats API token
+
+`/api/stats` (the runner's own CPU/mem/disk snapshot + the sampler's latest
+per-host snapshots) is session-gated like the rest of the API — except for
+one consumer: the homepage dashboard's Raspberry Pi card, which polls it
+stateless. Settings → **Stats API token** holds a shared secret for that
+one endpoint: send it as the `X-Updata-Stats-Key` header and the request
+passes without a session.
+
+```
+curl -s -H "X-Updata-Stats-Key: <token>" http://<updata>:8099/api/stats
+```
+
+An empty token keeps the endpoint fully gated (session only). The token is
+editable or regenerable from the settings page; it is stored in
+`data/settings.json`.
+
 ### Linux / Proxmox VE / Ubuntu / Debian
 
 Recommended: a least-privilege `updata` user + the key. updata runs the

@@ -3173,9 +3173,14 @@ def test_app():
           and "d.rev > RENDERED_REV" in body
           and "RENDERED_REV = null" in body, body[:200])
 
-    # /api/stats (v0.79.0): open JSON stats — the local box's own snapshot
-    # (STATS_CMD read locally, no SSH) + the sampler's latest per-host
-    # snapshots. Gate-exempt like the static files (the homepage polls it).
+    # /api/stats (v0.79.0, token gate v0.95.0): the local box's own
+    # snapshot (STATS_CMD read locally, no SSH) + the sampler's latest
+    # per-host snapshots. Session-gated like the rest of the API; the
+    # homepage's Pi card polls it stateless with a shared stats token.
+    _sp = Path(authdir) / "settings.json"
+    _scfg = _json.loads(_sp.read_text()) if _sp.exists() else {}
+    _scfg["stats_token"] = "stats-token-123"
+    _sp.write_text(_json.dumps(_scfg))
     r = client.get("/api/stats")
     check("api_stats authenticated 200", r.status_code == 200,
           str(r.status_code))
@@ -3192,6 +3197,18 @@ def test_app():
     r = cstats.get("/api/stats")
     check("api_stats gated (session required)", r.status_code == 401,
           str(r.status_code))
+    r = cstats.get("/api/stats",
+                   headers={"X-Updata-Stats-Key": "stats-token-123"})
+    check("api_stats stats-token 200", r.status_code == 200,
+          str(r.status_code))
+    r = cstats.get("/api/stats",
+                   headers={"X-Updata-Stats-Key": "wrong-token"})
+    check("api_stats wrong stats-token 401", r.status_code == 401,
+          str(r.status_code))
+    r = client.get("/settings")
+    check("settings page carries the stats token",
+          'value="stats-token-123"' in r.get_data(as_text=True),
+          "token field missing")
 
     # -- auth gate (fresh clients) --
     c2 = app.test_client()

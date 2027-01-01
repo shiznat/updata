@@ -2,11 +2,13 @@
 
 import datetime
 import getpass
+import hmac
 import json
 import logging
 import logging.handlers
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -1382,10 +1384,11 @@ def create_app() -> Flask:
     def api_stats():
         """This box's own snapshot — STATS_CMD read locally, no SSH
         round-trip — plus the sampler's latest per-host snapshots.
-        Session-gated like the rest of the API: the homepage dashboard
-        polls it for its Raspberry Pi card. Any request counts as
-        activity, so an open consumer keeps the sampler in its active
-        tick rate."""
+        Session-gated like the rest of the API, with one exception: a
+        shared stats token (X-Updata-Stats-Key header, settings page)
+        lets the homepage dashboard's Raspberry Pi card poll it without
+        a session. Any request counts as activity, so an open consumer
+        keeps the sampler in its active tick rate."""
         snap = None
         try:
             p = subprocess.run(STATS_CMD, shell=True, capture_output=True,
@@ -1564,6 +1567,14 @@ def create_app() -> Flask:
                 return None
             session.clear()  # revoked or idle-expired: elsewhere-login,
                              # password change, or 30 min of no requests
+        # v0.95.0: /api/stats accepts a shared stats token instead of a
+        # session — the homepage dashboard's Pi card polls it stateless
+        # (X-Updata-Stats-Key header). Empty token = endpoint stays gated.
+        if request.path == "/api/stats":
+            tok = settings.stats_token()
+            supplied = request.headers.get("X-Updata-Stats-Key") or ""
+            if tok and hmac.compare_digest(supplied, tok):
+                return None
         if request.path.startswith("/api/"):
             return jsonify(error="auth required"), 401
         return redirect(url_for("login"))
@@ -1746,6 +1757,7 @@ def create_app() -> Flask:
             "settings.html",
             username=settings.username(),
             port=settings.port(),
+            stats_token=settings.stats_token(),
             paths=paths,
             totp=auth.totp_enabled(),
             recovery_count=len(auth.recovery_codes()),
@@ -1786,6 +1798,18 @@ def create_app() -> Flask:
                 return redirect(url_for("settings_page", err="unknown accent"))
             settings.set_accent(name)
             return redirect(url_for("settings_page", msg=f"accent: {name}"))
+        if action == "stats_token":
+            tok = (f.get("stats_token") or "").strip()
+            if not tok:
+                return redirect(url_for(
+                    "settings_page",
+                    err="stats token: enter a value or use Regenerate"))
+            settings.set_stats_token(tok)
+            return redirect(url_for("settings_page", msg="stats token saved"))
+        if action == "stats_token_gen":
+            settings.set_stats_token(secrets.token_urlsafe(24))
+            return redirect(url_for("settings_page",
+                                    msg="stats token regenerated"))
         if action == "server":
             try:
                 port = int(f.get("port") or 0)

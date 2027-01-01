@@ -113,3 +113,16 @@ class SettingsManager:
         cfg = self._load()
         cfg["accent"] = name if name in ACCENT_NAMES else "orange"
         self._save(cfg)
+
+    # -- stats API token (v0.95.0) ------------------------------------------------
+    # Shared secret for the one gate-exempt endpoint (/api/stats): the
+    # homepage dashboard's Raspberry Pi card polls it without a session
+    # and sends it as X-Updata-Stats-Key. Empty = endpoint stays gated.
+
+    def stats_token(self) -> str:
+        return str(self._load().get("stats_token") or "")
+
+    def set_stats_token(self, token: str) -> None:
+        cfg = self._load()
+        cfg["stats_token"] = token
+        self._save(cfg)

@@ -108,6 +108,22 @@
       </div>
     </form>
 
+    <h2 class="form-title" style="margin-top:26px">Stats API token</h2>
+    <form class="hostform" method="post">
+      <input type="hidden" name="action" value="stats_token">
+      <div class="fgrid" style="grid-template-columns:1fr">
+        <label>Token <span class="dim">(sent as X-Updata-Stats-Key by the homepage
+          Pi card; empty token keeps /api/stats session-gated)</span>
+          <input name="stats_token" type="text" spellcheck="false"
+                 value="{{ stats_token }}" autocomplete="off">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">Save token</button>
+        <button class="btn" type="submit" name="action" value="stats_token_gen">Regenerate</button>
+      </div>
+    </form>
+
   </div>
 
   <div>
