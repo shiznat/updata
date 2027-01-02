@@ -15,8 +15,9 @@
 #   sudo_password  — only needed if sudo is NOT passwordless (NOPASSWD)
 #   labels         — freeform tags shown on the dashboard
 #   type           — "apt" (default: Debian/Ubuntu/Proxmox VE),
-#                    "qnap" (QTS/QuTS hero firmware), or
-#                    "ha" (Home Assistant — REST API; optional SSH for host stats)
+#                    "qnap" (QTS/QuTS hero firmware), "ha" (Home Assistant —
+#                    REST API; optional SSH for host stats), or "agh"
+#                    (AdGuard Home — REST API, user+password)
 #
 # ha-only:
 #   token          — Home Assistant long-lived access token
@@ -31,7 +32,7 @@
 #                    blank/absent keys inherit the global set
 #
 # sudo tip — on the target, /etc/sudoers.d/updata:
-#   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /bin/cat
+#   youruser ALL=(root) NOPASSWD: /usr/bin/apt-get *, /usr/bin/apt *, /bin/cat *
 
 hosts:
   - name: proxmox1

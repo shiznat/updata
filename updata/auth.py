@@ -90,8 +90,11 @@ def verify_totp(secret_b32: str, code: str, window: int = 1) -> bool:
         return False
     now = time.time()
     for offset in range(-window, window + 1):
-        if hmac.compare_digest(
-                totp_code(secret_b32, now + offset * TOTP_STEP), code):
+        try:
+            expected = totp_code(secret_b32, now + offset * TOTP_STEP)
+        except Exception:  # noqa: BLE001 - corrupt secret: never matches
+            return False
+        if hmac.compare_digest(expected, code):
             return True
     return False
 

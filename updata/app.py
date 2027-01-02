@@ -495,13 +495,18 @@ def create_app() -> Flask:
         _audit_path = Path(os.environ.get("UPDATA_DATA") or
                            str(BASE_DIR / "data")) / "updata.log"
         _audit_path.parent.mkdir(parents=True, exist_ok=True)
-        _audit_path.chmod(0o600) if _audit_path.exists() else None
         _fh = logging.handlers.RotatingFileHandler(
             _audit_path, maxBytes=1024 * 1024, backupCount=3)
         _fh.setFormatter(logging.Formatter(
             "%(asctime)s %(message)s"))
         audit.addHandler(_fh)
         audit.propagate = False
+        # chmod AFTER the handler created the file — a fresh log would
+        # otherwise keep the umask's world-readable mode
+        try:
+            _audit_path.chmod(0o600)
+        except OSError:
+            pass
     mgr = jobs_mod.JobManager()
 
     # self-reboot verification across restart: if a reboot of THIS host was
@@ -572,8 +577,24 @@ def create_app() -> Flask:
         except Exception:  # noqa: BLE001
             pass
 
+    # per-host locks serialising store_result's read-modify-write against
+    # concurrent writers (a scheduler check vs the upgrade refresh vs the
+    # HA re-check thread all mutate the same HostState)
+    _state_locks: dict[str, threading.Lock] = {}
+    _state_locks_guard = threading.Lock()
+
+    def _host_state_lock(name: str) -> threading.Lock:
+        with _state_locks_guard:
+            return _state_locks.setdefault(name, threading.Lock())
+
     def store_result(job, host: Host, result: CheckResult) -> None:
-        st = states[host.name]
+        with _host_state_lock(host.name):
+            _store_result(job, host, result)
+
+    def _store_result(job, host: Host, result: CheckResult) -> None:
+        st = states.get(host.name)
+        if st is None:
+            return  # host deleted while the job ran — nothing to store
         old_items = st.items  # previous listing — drop detection below
         prev_checked = st.checked_at  # v0.84.0: baseline for flag staleness
         st.items = result.items
@@ -728,8 +749,10 @@ def create_app() -> Flask:
         try:
             result = run_checks(job, job.host_obj)
         except Exception as exc:  # noqa: BLE001
-            states[job.host].error = f"{type(exc).__name__}: {exc}"
-            persist_states()
+            st = states.get(job.host)
+            if st is not None:  # host deleted mid-check — nothing to mark
+                st.error = f"{type(exc).__name__}: {exc}"
+                persist_states()
             raise
         store_result(job, job.host_obj, result)
         job.line(f"{len(result.items)} update item(s) found")
@@ -819,6 +842,7 @@ def create_app() -> Flask:
                               []).append(name)
         # apt runs first: the AGH binary update restarts AGH and blips
         # DNS, so it goes last, after the package run has settled
+        first_err = 0
         for b in sorted(backends,
                         key=lambda b: 0 if b.type_name == "apt" else 1):
             names = groups.get(b.type_name)
@@ -827,6 +851,12 @@ def create_app() -> Flask:
                     job.line(f"upgrading via {b.type_name}: "
                              f"{len(names)} item(s)")
                 b.upgrade(job, names)
+                # every backend sets job.rc itself — keep the first
+                # failure so a later backend's success can't clobber it
+                if job.rc and not first_err:
+                    first_err = job.rc
+        if first_err:
+            job.rc = first_err
         # v0.81.0: the job's reboot flag (kernel/firmware) goes on record
         # before the post-update check runs — a qnap check cannot see it,
         # and store_result's guard keeps it from being erased
@@ -901,11 +931,18 @@ def create_app() -> Flask:
                 last_n = None
                 for _ in range(6):
                     time.sleep(60)
+                    # the host may have been deleted while this thread
+                    # slept — store_result would KeyError on a missing
+                    # states entry, killing the thread silently
+                    if job.host not in states:
+                        return
                     try:
                         r2 = backend.check(job)
                     except Exception as exc:  # noqa: BLE001
                         job.line(f"re-check failed: {exc}")
                         r2 = None
+                    if job.host not in states:
+                        return
                     if r2 is not None and not r2.error:
                         last_n = len(r2.items)
                         store_result(job, job.host_obj, r2)
@@ -1336,7 +1373,9 @@ def create_app() -> Flask:
     @app.route("/h/<name>/upgrade", methods=["POST"])
     def host_upgrade(name):
         h = get_host(name)
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
         pkgs = data.get("packages") or []
         if not data.get("all") and not pkgs:
             abort(400, "no packages selected")
@@ -1633,8 +1672,13 @@ def create_app() -> Flask:
             # address can't hammer the password check: after 5 misses
             # in a minute, each attempt waits 2s (invisible when you
             # type it right the first time)
-            _fails = [t for t in _login_fails.get(request.remote_addr, [])
-                      if time.time() - t < 60]
+            _now = time.time()
+            for _ip in list(_login_fails):  # prune stale entries
+                _login_fails[_ip] = [t for t in _login_fails[_ip]
+                                     if _now - t < 60]
+                if not _login_fails[_ip]:
+                    del _login_fails[_ip]
+            _fails = _login_fails.get(request.remote_addr, [])
             _login_fails[request.remote_addr] = _fails
             if len(_fails) >= 5:
                 time.sleep(2)

@@ -20,7 +20,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 HEADER = """\
 # updata host inventory — managed from the web UI (/hosts) or by hand.
 # Fields: name, host, port, user, key_file, password, sudo, sudo_password,
-#         labels, type (apt|qnap|ha),
+#         labels, type (apt|qnap|ha|agh),
 #         token (ha only), alerts (per-host threshold overrides),
 #         self (the machine updata runs on — off the fleet list),
 #         auto_update / auto_reboot / auto_sources (auto-update opt-in;

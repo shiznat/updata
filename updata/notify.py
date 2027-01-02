@@ -45,7 +45,7 @@ from .stats import alert_thresholds
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 CATEGORIES = ("security", "kernel", "reboot", "firmware", "qpkg", "plex",
-              "ha")
+              "ha", "agh")
 
 KERNEL_RE = re.compile(
     r"^(linux-image|linux-headers|linux-modules|linux-generic|pve-kernel|kernel)"
@@ -60,6 +60,7 @@ CATEGORY_TYPES = {
     "apt": ("security", "kernel", "reboot"),
     "qnap": ("firmware", "qpkg", "plex", "reboot"),
     "ha": ("ha",),
+    "agh": ("agh",),
 }
 
 
@@ -395,6 +396,12 @@ class NotifyManager:
             if ha:
                 findings["ha"] = [
                     f"{i.name} {i.old_version} → {i.new_version}" for i in ha
+                ]
+        if cats.get("agh"):
+            ag = [i for i in result.items if i.kind == "agh" and i.updatable]
+            if ag:
+                findings["agh"] = [
+                    f"{i.name} {i.old_version} → {i.new_version}" for i in ag
                 ]
         return findings
 

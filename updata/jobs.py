@@ -78,9 +78,13 @@ class JobManager:
                         and now - j.finished > 86400]:
                 del self.jobs[jid]
             if len(self.jobs) > 200:
-                oldest = sorted(self.jobs.values(),
-                                key=lambda j: j.started)[:-200]
-                for j in oldest:
+                # evict the oldest FINISHED jobs only — a running job
+                # must stay in the registry or the UI loses track of it
+                finished = sorted(
+                    (j for j in self.jobs.values()
+                     if j.status != "running"),
+                    key=lambda j: j.started)
+                for j in finished[:len(self.jobs) - 200]:
                     del self.jobs[j.id]
             job = Job(uuid.uuid4().hex[:8], host, kind, host_obj=host_obj,
                       packages=packages)

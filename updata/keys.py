@@ -74,11 +74,16 @@ class KeyManager:
         self.private_path.unlink(missing_ok=True)
         self.public_path.unlink(missing_ok=True)
         if shutil.which("ssh-keygen"):
-            subprocess.run(
-                ["ssh-keygen", "-t", "ed25519", "-f", str(self.private_path),
-                 "-N", "", "-C", comment],
-                check=True, capture_output=True, text=True, timeout=30,
-            )
+            try:
+                subprocess.run(
+                    ["ssh-keygen", "-t", "ed25519", "-f", str(self.private_path),
+                     "-N", "", "-C", comment],
+                    check=True, capture_output=True, text=True, timeout=30,
+                )
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"ssh-keygen failed (rc={exc.returncode}): "
+                    f"{(exc.stderr or '').strip()[:200]}") from exc
         else:
             self._generate_cryptography(comment)
         os.chmod(self.private_path, 0o600)

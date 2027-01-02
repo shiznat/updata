@@ -887,27 +887,31 @@ def test_sudo_tagging():
     sh_bare = REAL_SSHHOST(bare_host)
     sh_priv = REAL_SSHHOST(pwhost)
     check("wrap: sudo=False forces bare",
-          sh_sudo.wrap("df -P", sudo=False) == "df -P")
+          sh_sudo.wrap("df -P", sudo=False) == ("df -P", None))
     check("wrap: sudo=True wraps with no sh -c (alias allows apt directly)",
-          sh_bare.wrap("apt-get update", sudo=True) == "sudo -n apt-get update")
+          sh_bare.wrap("apt-get update", sudo=True)
+          == ("sudo -n apt-get update", None))
     check("wrap: sudo=None follows host flag (sudo host wraps)",
           sh_sudo.wrap("df") == sh_sudo.wrap("df", sudo=True))
     check("wrap: sudo=None follows host flag (bare host stays bare)",
-          sh_bare.wrap("df") == "df")
+          sh_bare.wrap("df") == ("df", None))
     check("wrap: env assignment hoisted before sudo (env_keep preserves it)",
           sh_bare.wrap("DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade",
                        sudo=True)
-          == "DEBIAN_FRONTEND=noninteractive sudo -n apt-get -y dist-upgrade")
-    check("wrap: sudo_password feeds via a 0600 temp file (no sh -c)",
-          "mktemp" in sh_priv.wrap("apt-get update", sudo=True)
-          and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True)
-          and "sh -c" not in sh_priv.wrap("apt-get update", sudo=True))
+          == ("DEBIAN_FRONTEND=noninteractive sudo -n apt-get -y dist-upgrade",
+              None))
+    check("wrap: sudo_password feeds via stdin (not on the command line)",
+          "mktemp" in sh_priv.wrap("apt-get update", sudo=True)[0]
+          and "sudo -S" in sh_priv.wrap("apt-get update", sudo=True)[0]
+          and "sh -c" not in sh_priv.wrap("apt-get update", sudo=True)[0]
+          and spw not in sh_priv.wrap("apt-get update", sudo=True)[0]
+          and sh_priv.wrap("apt-get update", sudo=True)[1] == spw + "\n")
     check("wrap: sudo_password hoists env before sudo -S",
           "DEBIAN_FRONTEND=noninteractive sudo -S"
           in sh_priv.wrap("DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade",
-                          sudo=True))
+                          sudo=True)[0])
     check("wrap: sudo=False beats sudo_password",
-          sh_priv.wrap("df -P", sudo=False) == "df -P")
+          sh_priv.wrap("df -P", sudo=False) == ("df -P", None))
 
     # -- backend call sites: reads run bare, root ops get wrapped ----------
     ssh_mod.SSHHost = FakeSSH
@@ -3117,7 +3121,8 @@ def test_app():
     check("per-host: category toggle stores the inherited set",
           hosts_cfg.get("qnap1", {}).get("categories") == {
               "security": True, "kernel": True, "reboot": True,
-              "firmware": True, "qpkg": False, "plex": False, "ha": False},
+              "firmware": True, "qpkg": False, "plex": False, "ha": False,
+              "agh": False},
           str(hosts_cfg.get("qnap1")))
 
     # /api/ping: the open-page heartbeat (gated like the other /api routes)

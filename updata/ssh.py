@@ -6,7 +6,6 @@ subprocess instead of SSH, so the runner needs no loopback SSH setup.
 
 import os
 import re
-import shlex
 import subprocess
 import threading
 import time
@@ -73,8 +72,12 @@ class SSHHost:
             pass
         return client
 
-    def wrap(self, cmd: str, sudo: bool | None = None) -> str:
+    def wrap(self, cmd: str, sudo: bool | None = None) -> tuple[str, str | None]:
         """Wrap a command for sudo when configured.
+
+        Returns ``(command, stdin_data)`` — ``stdin_data`` carries the sudo
+        password when one is configured, so it never rides the command
+        line (which the target's ``ps`` shows for the whole command).
 
         sudo=None follows the host's flag (legacy behaviour: every command
         wrapped); True forces the wrap; False forces bare — the least-privilege
@@ -90,26 +93,26 @@ class SSHHost:
         if sudo is None:
             sudo = h.sudo
         if not sudo:
-            return cmd
-        q = shlex.quote
+            return cmd, None
         m = _ENV_ASSIGN_RE.match(cmd)
         env = m.group(1) if m else ""
         if m:
             cmd = cmd[m.end():]
         if h.sudo_password:
-            # via a 0600 temp file, not the command line: the password
-            # would otherwise sit visible in `ps` for the whole command
-            return (f"_f=$(mktemp); printf '%s\\n' {q(h.sudo_password)} > \"$_f\"; "
-                    f"{env}sudo -S -p '' {cmd} < \"$_f\"; rm -f \"$_f\"")
-        return f"{env}sudo -n {cmd}"
+            # password fed over the channel's stdin into a 0600 temp file —
+            # never the command line, which the target's ps shows
+            return (f"_f=$(mktemp); cat > \"$_f\"; "
+                    f"{env}sudo -S -p '' {cmd} < \"$_f\"; rm -f \"$_f\"",
+                    h.sudo_password + "\n")
+        return f"{env}sudo -n {cmd}", None
 
     # -- local execution (the self host) ---------------------------------------
 
     def _run_local(self, cmd: str, timeout: int, sudo: bool | None = None) -> tuple[int, str, str]:
-        wrapped = self.wrap(cmd, sudo)
+        wrapped, stdin_pw = self.wrap(cmd, sudo)
         try:
             p = subprocess.run(wrapped, shell=True, capture_output=True,
-                               text=True, timeout=timeout)
+                               text=True, timeout=timeout, input=stdin_pw)
             return p.returncode, p.stdout, p.stderr
         except subprocess.TimeoutExpired as exc:
             def _s(x):
@@ -120,9 +123,15 @@ class SSHHost:
 
     def _stream_local(self, cmd: str, on_line, idle_timeout: int = 3600,
                       sudo: bool | None = None) -> int:
-        wrapped = self.wrap(cmd, sudo)
-        p = subprocess.Popen(wrapped, shell=True, stdout=subprocess.PIPE,
+        wrapped, stdin_pw = self.wrap(cmd, sudo)
+        p = subprocess.Popen(wrapped, shell=True,
+                             stdin=subprocess.PIPE if stdin_pw is not None
+                             else None,
+                             stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, bufsize=1)
+        if stdin_pw is not None and p.stdin is not None:
+            p.stdin.write(stdin_pw)
+            p.stdin.close()
         done = threading.Event()
 
         def _reader() -> None:
@@ -148,7 +157,12 @@ class SSHHost:
             return self._run_local(cmd, timeout, sudo)
         client = self._connect()
         try:
-            _, stdout, stderr = client.exec_command(self.wrap(cmd, sudo), timeout=timeout)
+            wrapped, stdin_pw = self.wrap(cmd, sudo)
+            chan_in, stdout, stderr = client.exec_command(wrapped,
+                                                          timeout=timeout)
+            if stdin_pw is not None:
+                chan_in.write(stdin_pw)
+                chan_in.channel.shutdown_write()
             out = stdout.read().decode(errors="replace")
             err = stderr.read().decode(errors="replace")
             rc = stdout.channel.recv_exit_status()
@@ -166,7 +180,11 @@ class SSHHost:
             return self._stream_local(cmd, on_line, idle_timeout, sudo)
         client = self._connect()
         try:
-            _, stdout, stderr = client.exec_command(self.wrap(cmd, sudo))
+            wrapped, stdin_pw = self.wrap(cmd, sudo)
+            chan_in, stdout, stderr = client.exec_command(wrapped)
+            if stdin_pw is not None:
+                chan_in.write(stdin_pw)
+                chan_in.channel.shutdown_write()
             stdout.channel.settimeout(idle_timeout)
             stderr.channel.settimeout(idle_timeout)
             buf_out = ""
