@@ -100,9 +100,13 @@ class SSHHost:
             cmd = cmd[m.end():]
         if h.sudo_password:
             # password fed over the channel's stdin into a 0600 temp file —
-            # never the command line, which the target's ps shows
-            return (f"_f=$(mktemp); cat > \"$_f\"; "
-                    f"{env}sudo -S -p '' {cmd} < \"$_f\"; rm -f \"$_f\"",
+            # never the command line, which the target's ps shows. The trap
+            # covers every exit path (failed sudo, killed session, interrupt)
+            # so no stray temp file is left behind.
+            return (f"_f=$(mktemp); "
+                    f"trap 'rm -f \"$_f\" 2>/dev/null' EXIT HUP INT TERM; "
+                    f"cat > \"$_f\"; "
+                    f"{env}sudo -S -p '' {cmd} < \"$_f\"",
                     h.sudo_password + "\n")
         return f"{env}sudo -n {cmd}", None
 

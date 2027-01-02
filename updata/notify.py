@@ -18,7 +18,7 @@ Config lives in data/notify.json (0600, gitignored):
   enabled, interval_hours (0 = manual only),
   services [{type: discord, webhook_url, enabled} |
             {type: telegram, bot_token, chat_id, enabled}, …],
-  categories {security, kernel, reboot, firmware, qpkg, ha},
+  categories {security, kernel, reboot, firmware, qpkg, plex, ha, agh},
   system_alerts {enabled, disk_pct, cpu_pct, cpu_minutes, mem_pct},
   offline_alerts {enabled, after_minutes},
   hosts {name: {categories, system_alerts, offline_alerts}} — per-host
