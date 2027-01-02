@@ -5931,6 +5931,76 @@ def test_reboot_kind():
     os.unlink(tmp.name)
 
 
+def test_multi_backend_reboot():
+    """v0.95.2: a multi-backend host reboots over its SSH-capable spec —
+    a primary-agh host's top-level creds are the web ones, useless for
+    SSH, so the reboot job must pick the apt spec's credentials."""
+    import os
+    import tempfile
+    from updata import app as app_mod
+    hosts_yaml = tempfile.NamedTemporaryFile("w", suffix=".yaml",
+                                             delete=False)
+    hosts_yaml.write(
+        "hosts:\n"
+        "  - name: mixbox\n    host: 10.0.0.248\n    port: 80\n"
+        "    user: shiznat\n    type: agh\n    password: webpw\n"
+        "    backends:\n"
+        "      - type: agh\n        user: shiznat\n"
+        "      - type: apt\n        user: root\n"
+        "        key_file: ~/.ssh/id_ed25519\n")
+    hosts_yaml.close()
+    old_env = {k: os.environ.get(k) for k in
+               ("UPDATA_DATA", "UPDATA_HOSTS", "UPDATA_PASSWORD")}
+    os.environ["UPDATA_DATA"] = tempfile.mkdtemp()
+    os.environ["UPDATA_HOSTS"] = hosts_yaml.name
+    os.environ["UPDATA_PASSWORD"] = "***"
+    try:
+        app = app_mod.create_app()
+        app.testing = True
+        c = app.test_client()
+        c.post("/login", data={"username": "admin",
+                               "password": "***"})
+        # the reboot job's SSHHost must carry the apt spec's creds,
+        # not the primary's web ones — spy installed BEFORE the submit
+        # so the job thread's construction is captured
+        seen = []
+        orig_sshhost = ssh_mod.SSHHost
+
+        class SpySSH(orig_sshhost):
+            def __init__(self, h):
+                seen.append((h.name, h.type, h.user, h.port))
+                super().__init__(h)
+
+        ssh_mod.SSHHost = SpySSH
+        r = c.post("/h/mixbox/reboot")
+        check("multi-backend reboot: route allows it",
+              r.status_code == 200, str(r.status_code))
+        rid = r.get_json()["job"]["id"]
+        job = {}
+        try:
+            for _ in range(50):
+                job = c.get(f"/api/jobs/{rid}").get_json()["job"]
+                if job["status"] != "running":
+                    break
+                time.sleep(0.1)
+        finally:
+            ssh_mod.SSHHost = orig_sshhost
+        check("multi-backend reboot: job done", job["status"] == "done",
+              job["status"])
+        check("multi-backend reboot: SSHHost got the apt spec",
+              any(t == "apt" and u == "root" and p == 22
+                  for (_, t, u, p) in seen), str(seen))
+        check("multi-backend reboot: reboot recorded",
+              "mixbox" in FakeSSH.rebooted)
+    finally:
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        os.unlink(hosts_yaml.name)
+
+
 test_mfa()
 test_app()
 test_hosts()
@@ -5947,6 +6017,7 @@ test_qpkg_feeds()
 test_host_alerts()
 test_agh()
 test_multi_backend()
+test_multi_backend_reboot()
 
 print()
 if failures:

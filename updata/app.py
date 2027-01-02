@@ -925,8 +925,14 @@ def create_app() -> Flask:
         # a manual Check. Each round logs to the job (reopen the shell to
         # watch it) and refreshes the stored state; only a clean check
         # counts — an unreachable API keeps the last good snapshot.
+        # Fires whenever ANY backend is ha (a secondary HA spec on a
+        # multi-backend host gets the same self-heal as a primary one).
+        ha_backend = next((b for b in backends
+                           if getattr(b, "type_name", "") == "ha"), None)
         if (job.rc == 0 and result is not None and result.items
-                and getattr(job.host_obj, "type", "apt") == "ha"):
+                and ha_backend is not None):
+            backend = ha_backend
+
             def _ha_recheck():
                 last_n = None
                 for _ in range(6):
@@ -968,9 +974,27 @@ def create_app() -> Flask:
         # re-check thread chains it once the stack is up to date.
         _auto_restart_chain(job)
 
+    def _ssh_reboot_spec(host):
+        """The first backend spec with an SSH reboot path — apt/qnap always;
+        ha only when it carries SSH credentials. None when the host can
+        only be rebooted from its own UI (agh, token-only ha)."""
+        for s in host.backend_specs():
+            t = (s.get("type") or "apt").lower()
+            if t in ("apt", "qnap"):
+                return s
+            if t == "ha" and (s.get("key_file") or s.get("password")):
+                return s
+        return None
+
     def job_reboot(job) -> None:
         host = job.host_obj
-        h = ssh.SSHHost(host)
+        # the reboot runs over SSH — use the first backend spec that has
+        # an SSH path (a primary-agh host's top-level creds are the web
+        # ones, useless for SSH)
+        spec = _ssh_reboot_spec(host)
+        specs = host.backend_specs()
+        h = ssh.SSHHost(host.view_for(spec)
+                        if spec is not None and spec is not specs[0] else host)
         backend = get_backend(host)
         # boot id before, so we can prove the reboot actually happened
         boot_before = None
@@ -1387,12 +1411,14 @@ def create_app() -> Flask:
     @app.route("/h/<name>/reboot", methods=["POST"])
     def host_reboot(name):
         h = get_host(name)
-        if h.type == "agh":
-            abort(400, "AGH host — the update restarts AGH itself; there is "
-                       "no SSH reboot path")
-        if h.ha_token_only:
-            abort(400, "token-only HA host — the reboot job issues reboot over "
-                       "SSH; add an SSH key or password, or reboot from the HAOS UI")
+        if not _ssh_reboot_spec(h):
+            if h.type == "agh":
+                abort(400, "AGH host — the update restarts AGH itself; there is "
+                           "no SSH reboot path")
+            if h.ha_token_only:
+                abort(400, "token-only HA host — the reboot job issues reboot over "
+                           "SSH; add an SSH key or password, or reboot from the HAOS UI")
+            abort(400, "no backend on this host has an SSH reboot path")
         if mgr.active_for_host(h.name):
             abort(409, "a job is already running on this host")
         job = mgr.submit(h.name, "reboot", job_reboot, host_obj=h)
